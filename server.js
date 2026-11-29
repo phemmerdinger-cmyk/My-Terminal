@@ -2656,7 +2656,7 @@ async function mtTick() {
 const SELF_URL = process.env.RENDER_EXTERNAL_URL || (process.env.RENDER_EXTERNAL_HOSTNAME ? `https://${process.env.RENDER_EXTERNAL_HOSTNAME}` : process.env.SELF_URL || "");
 if (DEPLOY.runJobs && /^https:\/\//.test(SELF_URL) && !process.env.AP_TEST) {
   const selfUrl = SELF_URL.replace(/\/+$/, "") + "/api/health";
-  setInterval(() => { if (DM.awakeWindow()) fetch(selfUrl, { signal: AbortSignal.timeout(20_000) }).catch(() => {}); }, 9 * 60_000).unref();
+  setInterval(() => { if (DM.keepAwake(process.env)) fetch(selfUrl, { signal: AbortSignal.timeout(20_000) }).catch(() => {}); }, 9 * 60_000).unref();
 }
 if (DEPLOY.runJobs) setTimeout(() => { mtTick().catch((e) => diagErr("my", e)); setInterval(() => mtTick().catch((e) => diagErr("my", e)), 60e3); }, process.env.AP_TEST ? 4000 : 50_000);
 async function mtView() {

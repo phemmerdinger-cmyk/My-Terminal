@@ -125,4 +125,10 @@ function awakeWindow(now = Date.now()) {
   const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday), min = (+p.hour % 24) * 60 + +p.minute;
   return wd >= 1 && wd <= 5 && min >= AWAKE.from && min < AWAKE.to;
 }
-module.exports = { AWAKE, awakeWindow, HQ_API, hqAccess, hqPage, MODES, MIN_TOKEN, parseMode, tokenOk, access, pageRedirect, isRemoteRoute, clientIp };
+// Whether the server should keep itself awake (ping its own address) right now. Default: 24/7, so the site never
+// sleeps; one free Render service running all month is ≤ 744 of the 750 free hours, so only ONE service may do this.
+// KEEP_AWAKE=bot-hours goes back to waking only during bot hours. This does not change when the bots and spider work.
+function keepAwake(env = {}, now = Date.now()) {
+  return String(env.KEEP_AWAKE || "").trim().toLowerCase() === "bot-hours" ? awakeWindow(now) : true;
+}
+module.exports = { AWAKE, awakeWindow, keepAwake,HQ_API, hqAccess, hqPage, MODES, MIN_TOKEN, parseMode, tokenOk, access, pageRedirect, isRemoteRoute, clientIp };

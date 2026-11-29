@@ -3,6 +3,12 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Render 24/7 on the free plan (2026-11-29)
+- One Render service only: `petersfinanceterminal` (my-terminal-28tq.onrender.com) runs Market Desk + Bot HQ (`/hq`); every other service stays suspended. One service running all month is ≤ 744 of the 750 free hours.
+- `deploy-mode-core.keepAwake(env)`: the server pings its own address every 9 minutes around the clock (was weekday bot hours only). `KEEP_AWAKE=bot-hours` restores the old window. Bot and spider duty hours are unchanged.
+- `keep-warm.yml` wakes the site every 10 minutes, every day. Tests: `tests/deploy-mode-core.test.js`.
+- Google Cloud attempt: Bryant's Workspace blocks project creation; a project `market-desk-xi8pfu` exists on the owner's Gmail but has no billing account, so nothing runs there.
+
 ### Free Gemini for the Coach chat and the Research Assistant (2026-11-24)
 - `gemini-core.js` + `gemini()` in server.js: Google Gemini free tier via `GEMINI_API_KEY` (Google AI Studio, no card; keep billing off). Picks the newest plain Flash model the key can use (`/models`), daily cap `GEMINI_DAILY_CAP` (default 300), 20 s timeout, friendly errors.
 - Coach chat: Gemini reads the message into a checked instruction (`toParse` whitelists intents, bots, tickers, numbers) that still goes through coach-orders-core's rules; questions/small talk are answered from a live summary of the bots, the Coach's fixes and the owner's instructions. Falls back to the rule interpreter when Gemini is off, fails or hits its cap. Chat shows which mode is on and today's usage.

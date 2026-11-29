@@ -100,6 +100,15 @@ test("bot hours: awake Mon–Fri 6 AM – 5 PM New York, asleep otherwise (EST a
   assert.equal(at("2026-11-28T15:00:00Z"), false, "Saturday");
 });
 
+test("keep awake: 24/7 by default, bot hours only with KEEP_AWAKE=bot-hours", () => {
+  const D = require("../deploy-mode-core.js"), sat = Date.parse("2026-11-28T15:00:00Z"), night = Date.parse("2026-11-25T07:00:00Z"), tue = Date.parse("2026-11-24T15:00:00Z");
+  assert.equal(D.keepAwake({}, sat), true, "Saturday, default");
+  assert.equal(D.keepAwake({}, night), true, "2 AM, default");
+  assert.equal(D.keepAwake({ KEEP_AWAKE: " Bot-Hours " }, sat), false);
+  assert.equal(D.keepAwake({ KEEP_AWAKE: "bot-hours" }, night), false);
+  assert.equal(D.keepAwake({ KEEP_AWAKE: "bot-hours" }, tue), true);
+});
+
 test("owner site: a public server with SITE_PASSWORD serves the full desk behind the password, and still takes the desk token", () => {
   const D = require("../deploy-mode-core.js");
   assert.equal(D.parseMode({ MODE: "public", SITE_PASSWORD: "pw" }).ownerSite, true);
