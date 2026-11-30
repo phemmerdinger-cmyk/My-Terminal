@@ -8,6 +8,7 @@
 # The VM installs Node 22 + Caddy (free HTTPS on <ip>.sslip.io), runs server.js as a service, and every 5 minutes pulls
 # main and re-reads its secrets (like Render's auto-deploy). Secrets are typed here once and stored in the VM's
 # metadata (visible only to this Oracle account); nothing is written to the repo.
+# Custom free name: DOMAIN=marketdesk.duckdns.org bash <(curl …) — point the name's A record at the printed IP first.
 # Re-running is safe: it reuses what exists; answer "y" to "update secrets" to change them (no SSH needed).
 set -euo pipefail
 
@@ -89,10 +90,11 @@ cat > /usr/local/bin/market-desk-env <<'ENV'
 # Writes /etc/market-desk.env from the instance metadata. Exit 0 = unchanged, 10 = changed.
 doc=$(curl -fsS -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/) || exit 0
 get() { printf '%s' "$doc" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s),k=process.argv[1];process.stdout.write(String((j.extendedMetadata||{})[k]||(j.metadata||{})[k]||""))})' "$1"; }
-b64=$(get md-env); host=$(get md-host)
-[ -n "$host" ] || host="$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]' | tr . -).sslip.io"
+b64=$(get md-env); hosts=$(get md-host)   # space-separated; the first is the main address
+[ -n "$hosts" ] || hosts="$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]' | tr . -).sslip.io"
+host=${hosts%% *}
 new=$(mktemp); { [ -n "$b64" ] && printf '%s' "$b64" | base64 -d; echo; echo "SELF_URL=https://$host"; } | grep -v '^$' > "$new"
-printf '%s {\n  encode gzip\n  reverse_proxy 127.0.0.1:3000 {\n    header_up True-Client-IP {remote_host}\n  }\n}\n' "$host" > /etc/caddy/Caddyfile.new
+printf '%s {\n  encode gzip\n  reverse_proxy 127.0.0.1:3000 {\n    header_up True-Client-IP {remote_host}\n  }\n}\n' "$(printf '%s' "$hosts" | sed 's/ \+/, /g')" > /etc/caddy/Caddyfile.new
 changed=0
 if ! cmp -s "$new" /etc/market-desk.env; then install -m 600 "$new" /etc/market-desk.env; changed=1; fi
 if ! cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; then mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; systemctl reload caddy 2>/dev/null || systemctl restart caddy; fi
@@ -176,6 +178,8 @@ if [ -z "$ID" ]; then
 fi
 IP=$(oci compute instance list-vnics --instance-id "$ID" --query 'data[0]."public-ip"' --raw-output)
 HOST="${IP//./-}.sslip.io"
+DOMAIN="${DOMAIN:-$(oci compute instance get --instance-id "$ID" --query 'data."extended-metadata"."md-host"' --raw-output 2>/dev/null | awk '$1 !~ /sslip\.io$/ {print $1}' || true)}"
+[ -n "$DOMAIN" ] && [ "$DOMAIN" != "null" ] && HOST="$DOMAIN $HOST"   # custom name first (point its DNS A record at $IP)
 EXT="{\"md-host\":\"$HOST\""; [ -n "$ENVB64" ] && EXT+=",\"md-env\":\"$ENVB64\""; EXT+="}"
 if [ -z "$ENVB64" ]; then   # keep the secrets already stored
   OLD=$(oci compute instance get --instance-id "$ID" --query 'data."extended-metadata"."md-env"' --raw-output 2>/dev/null || true)
@@ -184,8 +188,10 @@ fi
 printf '%s' "$EXT" >"$TMP/ext.json"
 oci compute instance update --instance-id "$ID" --extended-metadata "file://$TMP/ext.json" --force >/dev/null
 
-say "Done. In about 5 minutes Market Desk will be at:  https://$HOST"
-echo "Bot HQ:  https://$HOST/hq"
+MAIN=${HOST%% *}
+say "Done. In about 5 minutes Market Desk will be at:  https://$MAIN"
+echo "Server IP: $IP   (also https://${IP//./-}.sslip.io)"
+echo "Bot HQ:  https://$MAIN/hq"
 echo "Secret changes reach the server within 5 minutes (it re-reads them with each auto-update)."
-echo "Laptop:  set PUBLIC_URL=https://$HOST (instead of the onrender.com address)."
+echo "Laptop:  set PUBLIC_URL=https://$MAIN (instead of the onrender.com address)."
 echo "Then suspend the Render service so the bots don't run in two places."
