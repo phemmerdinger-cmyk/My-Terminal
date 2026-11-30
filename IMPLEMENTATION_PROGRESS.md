@@ -3,6 +3,11 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Oracle Cloud Always Free hosting (2026-11-30)
+- Render's free plan caps outbound bandwidth at 5 GB/month; Market Desk sent ~5.2 GB Nov 6–26 and the workspace was suspended. Oracle Always Free allows up to 10 TB/month and never sleeps.
+- `deploy/oracle-cloud.sh` (run in OCI Cloud Shell): VCN + internet gateway + public subnet (ports 22/80/443), one Always Free VM — Ampere A1 Flex 1 OCPU/6 GB, falling back to the AMD E2.1.Micro — Ubuntu 24.04, Node 22 + Caddy HTTPS on `<ip>.sslip.io`, iptables opened for 80/443. Secrets are typed once and kept in instance extended metadata; the VM's 5-minute timer pulls main and re-reads secrets (restart only on change), so updating secrets needs no SSH. No ANTHROPIC key is asked for ($0).
+- Only one host may run the bots: once Oracle is live, suspend Render and point keep-warm/PUBLIC_URL at the new address. Free-only Oracle accounts can have idle VMs reclaimed (95th-pct CPU, network and, on A1, memory all under 20% for 7 days).
+
 ### Render 24/7 on the free plan (2026-11-29)
 - One Render service only: `petersfinanceterminal` (my-terminal-28tq.onrender.com) runs Market Desk + Bot HQ (`/hq`); every other service stays suspended. One service running all month is ≤ 744 of the 750 free hours.
 - `deploy-mode-core.keepAwake(env)`: the server pings its own address every 9 minutes around the clock (was weekday bot hours only). `KEEP_AWAKE=bot-hours` restores the old window. Bot and spider duty hours are unchanged.
