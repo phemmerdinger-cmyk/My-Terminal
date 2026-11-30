@@ -52,10 +52,11 @@ ID=$(q oci compute instance list -c "$C" --display-name "$NAME" --lifecycle-stat
 if [ -n "$ID" ]; then read -rp "The server already exists. Update its secrets? [y/N] " UPD; else UPD=y; fi
 ENVB64=""
 if [ "${UPD,,}" = "y" ]; then
-  say "Paste each value from Render (press Enter to leave one empty). Typing is hidden."
+  say "Paste each value from Render, then press Enter (Enter alone skips one). The paste stays hidden; a ✓ confirms it. Paste: right-click → Paste, or Ctrl+Shift+V."
   ENVFILE="$TMP/env"; { echo "MODE=public"; echo "PORT=3000"; } >"$ENVFILE"
   for K in SITE_PASSWORD DESK_TOKEN FINNHUB_API_KEY GEMINI_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN SEC_USER_AGENT GITHUB_TOKEN; do
-    read -rsp "$K: " V; echo; [ -n "$V" ] && printf '%s=%s\n' "$K" "$V" >>"$ENVFILE"
+    read -rsp "$K: " V; V="${V//$'\r'/}"
+    if [ -n "$V" ]; then printf '%s=%s\n' "$K" "$V" >>"$ENVFILE"; echo " ✓ got it (${#V} characters)"; else echo " – skipped"; fi
   done
   ENVB64=$(base64 -w0 "$ENVFILE")
 fi
