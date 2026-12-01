@@ -57,3 +57,34 @@ test("browser errors group by message; issues have stable titles", () => {
   assert.ok(i.title.startsWith(`[doctor] ${c[0].key}:`)); assert.deepEqual(i.labels, ["doctor"]); assert.match(i.body, /npm test/);
   assert.deepEqual(D.checkAi({ on: true, lastError: "503" }).map((x) => D.healFor(x).action), ["repick-ai-model"]);
 });
+
+test("intent checks: a bot that runs but doesn't do its job is reported, with the owner's expectations", () => {
+  const now = Date.parse("2026-12-01T18:30:00Z"), day = 864e5; // Tue 1:30 PM ET
+  const base = { now, phase: "regular", today: "2026-12-01", etMin: 13 * 60 + 30 };
+  const keys = (s, o) => D.checkIntent({ ...base, ...s }, o).map((x) => x.key);
+  // quiet bots: Quant last traded 7 days ago (5 weekdays) > 4; day trader traded yesterday
+  const s = { quant: { start: now - 30 * day, lastTrade: now - 7 * day }, day: { start: now - 30 * day, lastTrade: now - day, barsOk: 500, barsFail: 3, scans: 200 } };
+  assert.deepEqual(keys(s), ["intent-quant-quiet"]);
+  assert.deepEqual(keys(s, { quant: { maxQuietWeekdays: 10 } }), [], "the owner can loosen an expectation");
+  // day trader scanning but getting no price bars during market hours = a real bug for the fixer
+  const nb = D.checkIntent({ ...base, day: { start: now - day, lastTrade: now - day, barsOk: 0, barsFail: 40, scans: 120 } });
+  assert.equal(nb[0].key, "intent-day-no-bars"); assert.equal(nb[0].fix, "code");
+  // quant: planned rebalance from yesterday still pending during today's session; a stored error
+  assert.ok(keys({ quant: { start: now - day, lastTrade: now - day, pending: { executeDay: "2026-11-30" }, lastError: "Missed window" } }).includes("intent-quant-missed"));
+  assert.ok(keys({ quant: { start: now - day, lastTrade: now, lastError: "x" } }).includes("intent-quant-error"));
+  // all cash outside risk-off
+  assert.ok(keys({ quant: { start: now - 5 * day, lastTrade: now, cashPct: 97, regime: "Risk-on" } }).includes("intent-quant-cash"));
+  assert.ok(!keys({ quant: { start: now - 5 * day, lastTrade: now, cashPct: 97, regime: "Risk-off" } }).includes("intent-quant-cash"));
+  // the Spider sitting on a queue for an hour on duty; a mostly-failing data source; a second live server
+  assert.ok(keys({ spider: { queue: 5, idleMin: 75, onDuty: true } }).includes("intent-spider-stuck"));
+  assert.ok(!keys({ spider: { queue: 5, idleMin: 75, onDuty: false } }).includes("intent-spider-stuck"));
+  assert.deepEqual(keys({ sources: [{ name: "SEC EDGAR", ok: 22, fail: 62 }, { name: "Yahoo", ok: 99, fail: 1 }] }), ["intent-source:SEC EDGAR"]);
+  const two = D.checkIntent({ ...base, otherServer: { host: "my-terminal-28tq.onrender.com", ageMin: 3 } });
+  assert.equal(two[0].key, "intent-two-servers"); assert.match(two[0].text, /onrender/);
+  // the shared risk desk locked after a drawdown: every bot is blocked until the owner reviews it
+  const lk = D.checkIntent({ ...base, desk: { mode: "locked", reason: "Desk drawdown lock — owner review required" } });
+  assert.equal(lk[0].key, "intent-desk-locked"); assert.match(lk[0].text, /Review drawdown lock/);
+  assert.deepEqual(D.checkIntent({ ...base, desk: { mode: "armed" } }), []);
+  // outside market hours nothing about bars is said
+  assert.deepEqual(D.checkIntent({ ...base, phase: "closed", day: { start: now - day, lastTrade: now, barsOk: 0, scans: 0 } }), []);
+});

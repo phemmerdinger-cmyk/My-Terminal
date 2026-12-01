@@ -3,6 +3,11 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### System Doctor checks "doing its job", not just "not crashed"; strategy scout (2026-12-01)
+- Why the swing bot and day trader stopped trading (~Nov 19): the shared desk's `peakLockAt` drawdown lock ($1,000 below the $90k high-water) blocks every new entry until the owner presses "Review drawdown lock" (AI Lab). Working as designed, so the old Doctor (crash checks only) never flagged it.
+- `doctor-core.checkIntent` + `EXPECT` (override with env `DOCTOR_EXPECT` JSON): quiet bots (no trade in N weekdays), quant error / missed rebalance / parked in cash outside risk-off, day trader scanning without 1-minute bars, Spider queue stuck on duty, data source under 50% success, desk drawdown lock, and a second server writing the same Upstash (heartbeat key `pft:doctor:heartbeat`). New fix type "review" ("Not doing its job" in Bot HQ). `drIntentFacts()` in server.js gathers the facts; expectations are in `/api/doctor`.
+- Spider `strategy_scout` (every 12 h, and when the Backtest Lab is opened): free feeds (arXiv q-fin.TR/PM, Quantocracy, Alpha Architect, Quantpedia) → `strategy-scout-core.js` keeps posts describing a testable strategy, tags the family and the closest Backtest Lab rule → "Strategy idea" discoveries (cat `research`, group `strategies`), each link once. No AI, $0.
+
 ### Time-series momentum from published research (Quant Lab + Quant trader v4) (2026-11-30)
 - Source: Moskowitz, Ooi & Pedersen, "Time Series Momentum", Journal of Financial Economics 104(2), 2012 (Tobias Moskowitz, Yale SOM). Rule: sign of the 12-month excess return over T-bills; size 40% ÷ ex-ante vol (EWMA, 60-day center of mass) per 1/N slot; monthly. Built from the published description; no code or data copied.
 - `public/tsmom-core.js` (UMD, tests in `tests/tsmom-core.test.js`): `excessReturn`, `ewmaVol`, `weights`. Our version is long-only and unlevered (negative signal = cash, not a short; each slot ≤ 1×; book ≤ 100%) and says so wherever it's shown.

@@ -159,3 +159,17 @@ test("agent hours: an owner request for a job already waiting in the queue still
   await run(sp, 20);
   assert.ok(sp._internal.ST.stats.jobs >= 1, "it runs without waiting for duty hours");
 });
+
+test("strategy scout: research feeds become strategy-idea discoveries linked to the Backtest Lab, each only once", async () => {
+  const T0 = Date.parse("2026-11-11T16:00:00Z");
+  const feeds = async () => [{ feed: { key: "quantocracy", name: "Quantocracy" }, items: [
+    { title: "A time-series momentum strategy for sector ETFs (backtest)", link: "https://example.org/tsmom", summary: "Trend following with volatility scaling", time: T0 - 864e5 },
+    { title: "Quant podcast episode 12", link: "https://example.org/pod", time: T0 } ] }];
+  const { sp } = await spider({ deps: { strategyFeeds: feeds } });
+  await sp.runNow("strategy_scout");
+  const items = sp.discoveries({ limit: 50 }).items.filter((d) => d.cat === "research");
+  assert.equal(items.length, 1); assert.match(items[0].headline, /Strategy idea: A time-series momentum/);
+  assert.match(items[0].interp.text, /Time-series momentum/); assert.equal(items[0].sources[0].url, "https://example.org/tsmom");
+  await sp.runNow("strategy_scout");
+  assert.equal(sp.discoveries({ limit: 50 }).items.filter((d) => d.cat === "research").length, 1, "the same post isn't reported twice");
+});

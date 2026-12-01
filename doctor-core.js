@@ -69,6 +69,56 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- "working the way Peter wants", not just "not crashed"
+  // Each bot has a job. These checks compare what it actually did with what it's supposed to do, using the owner's
+  // expectations (defaults below; override any of them with the DOCTOR_EXPECT environment variable, as JSON).
+  // fix: "code" = filed for the fixer, "review" = reported on the System Health page for a decision, "none" = owner action.
+  const EXPECT = Object.freeze({
+    quant: { maxQuietWeekdays: 4, maxCashPct: 90 },        // trades at least every ~week; not parked in cash unless risk-off
+    day: { maxQuietWeekdays: 3, barsBy: 10 * 60 },         // a trade at least every 3 weekdays; 1-minute bars flowing by 10:00 ET
+    swing: { maxQuietWeekdays: 5 },
+    spider: { stuckMin: 60 },                               // queue waiting but no job finished for an hour on duty
+    sources: { minSuccessPct: 50, minCalls: 10 },
+  });
+  const merge = (over) => { const o = {}; for (const k of Object.keys(EXPECT)) o[k] = { ...EXPECT[k], ...((over && over[k]) || {}) }; return o; };
+  function weekdaysSince(t0, now) { // full weekdays between t0 and now (market holidays count, so it can nudge a day early)
+    if (!(t0 > 0)) return Infinity; let n = 0;
+    for (let d = new Date(t0); (d = new Date(d.getTime() + 864e5)) <= new Date(now);) { const wd = d.getUTCDay(); if (wd && wd !== 6) n++; }
+    return n;
+  }
+  // s = { now, phase, etMin, quant: {start, lastTrade, pending, lastError, cashPct, regime}, day: {start, lastTrade, barsOk, barsFail, scans},
+  //       swing: {start, lastTrade}, spider: {queue, jobsSinceMin, onDuty}, sources: [{name, ok, fail}], otherServer: {host, ageMin} }
+  function checkIntent(s, overrides) {
+    const E = merge(overrides), out = [], now = s.now, ph = s.phase;
+    const quiet = (bot, b, max, label) => {
+      if (!b || !(b.start > 0)) return;
+      const since = weekdaysSince(b.lastTrade || b.start, now);
+      if (since > max) out.push(f(`intent-${bot}-quiet`, "warn", "bots", "review", `${label} hasn't traded in ${since === Infinity ? "ever" : since + " weekdays"} (you expect a trade at least every ${max})`, { bot, weekdays: since, lastTrade: b.lastTrade || null }));
+    };
+    quiet("quant", s.quant, E.quant.maxQuietWeekdays, "Quant trader");
+    quiet("day", s.day, E.day.maxQuietWeekdays, "Day trader");
+    quiet("swing", s.swing, E.swing.maxQuietWeekdays, "Swing bot");
+    const q = s.quant || {};
+    if (q.lastError) out.push(f("intent-quant-error", "bug", "bots", "code", `Quant trader's last run said: ${String(q.lastError).slice(0, 160)}`, { error: String(q.lastError).slice(0, 300) }));
+    if (q.pending && ph === "regular" && s.today && q.pending.executeDay < s.today) out.push(f("intent-quant-missed", "bug", "bots", "code", `Quant trader's rebalance for ${q.pending.executeDay} was never placed`, { executeDay: q.pending.executeDay }));
+    if (q.cashPct > E.quant.maxCashPct && q.regime && !/off/i.test(q.regime) && weekdaysSince(q.start, now) >= 2) out.push(f("intent-quant-cash", "warn", "bots", "review", `Quant trader is ${Math.round(q.cashPct)}% cash in a ${q.regime} market`, { cashPct: Math.round(q.cashPct), regime: q.regime }));
+    const d = s.day || {};
+    if (s.day && ph === "regular" && s.etMin >= E.day.barsBy) {
+      if (!(d.barsOk > 0) && d.scans > 0) out.push(f("intent-day-no-bars", "bug", "bots", "code", `Day trader has scanned ${d.scans} times today but received no 1-minute price bars${d.barsFail ? ` (${d.barsFail} failed)` : ""}`, { scans: d.scans, barsFail: d.barsFail || 0 }));
+      else if (d.barsFail > d.barsOk && d.barsFail >= 20) out.push(f("intent-day-bars-failing", "warn", "bots", "code", `Most of the day trader's price requests are failing today (${d.barsFail} failed, ${d.barsOk} ok)`, { barsOk: d.barsOk, barsFail: d.barsFail }));
+      if (!(d.scans > 0)) out.push(f("intent-day-not-scanning", "bug", "bots", "code", "Day trader hasn't scanned the market today", {}));
+    }
+    const sp = s.spider;
+    if (sp && sp.onDuty && sp.queue > 0 && sp.idleMin >= E.spider.stuckMin) out.push(f("intent-spider-stuck", "warn", "spider", "review", `The Spider has ${sp.queue} research jobs waiting but finished none in ${Math.round(sp.idleMin)} min`, { queue: sp.queue, idleMin: Math.round(sp.idleMin) }));
+    for (const x of s.sources || []) {
+      const n = (x.ok || 0) + (x.fail || 0), pct = n ? (100 * (x.ok || 0)) / n : 100;
+      if (n >= E.sources.minCalls && pct < E.sources.minSuccessPct) out.push(f(`intent-source:${x.name}`, "warn", "data", "review", `${x.name} is answering only ${Math.round(pct)}% of requests (${x.fail} failed)`, { source: x.name, pct: Math.round(pct) }));
+    }
+    if (s.desk && s.desk.mode === "locked") out.push(f("intent-desk-locked", "bug", "bots", "none", `${s.desk.reason || "The risk desk is locked"}: the swing bot, day trader and quant can't open any trade until you press "Review drawdown lock" (AI Lab)`, { mode: s.desk.mode }));
+    if (s.otherServer && s.otherServer.ageMin < 15) out.push(f("intent-two-servers", "bug", "bots", "none", `Another server (${s.otherServer.host}) is running the same bots on the same saved data — suspend it so trades aren't doubled`, { host: s.otherServer.host }));
+    return out;
+  }
+
   // server 5xx responses per route over the last 15 minutes
   function checkServer(errors, { now }) {
     const by = {};
@@ -111,5 +161,5 @@
       labels: ["doctor"] };
   }
 
-  return { phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, healFor, issueFor };
+  return { phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
 });

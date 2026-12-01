@@ -7,7 +7,7 @@
     feed: { group: "all", mine: false, min: 0, q: "", sort: "latest", sig: "", seen: null }, graph: null, sel: null, chat: [], busy: false,
     ctxSent: "", ctxTimer: null, lastDisc: null, toastAt: 0, genAt: 0, pfAt: 0, pfSig: "", apAt: 0 };
   const STATE = { researching: "Researching", analyzing: "Analyzing", connecting: "Connecting information", discovering: "Discovering", updating: "Updating intelligence", idle: "Idle", error: "Error", offline: "Disconnected" };
-  const CATN = { portfolio: "Portfolio", market: "Market", sector: "Sector", news: "News", macro: "Macro", policy: "Policy", earnings: "Earnings", filing: "SEC filing", fundamentals: "Fundamentals", insider: "Insiders", mover: "Unusual move", pattern: "Pattern", company: "Research note", ai_trader: "AI Trader" };
+  const CATN = { portfolio: "Portfolio", market: "Market", sector: "Sector", news: "News", macro: "Macro", policy: "Policy", earnings: "Earnings", filing: "SEC filing", fundamentals: "Fundamentals", insider: "Insiders", mover: "Unusual move", pattern: "Pattern", company: "Research note", ai_trader: "AI Trader", research: "Strategy idea" };
   const et = (t, o) => (t ? new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", ...(o || { hour: "numeric", minute: "2-digit" }) }) : "—");
   const etD = (t) => et(t, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const since = (t) => { if (!t) return "never"; const s = (Date.now() - t) / 1000; return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; };
@@ -412,7 +412,7 @@
   // When you open another section the spider walks over to it, starts the matching research job on the server
   // (one real request, rate-limited), crawls over the charts and tables on that page while the job runs, and
   // reports the job's actual result when the server finishes it.
-  const PAGE_JOB = { quant: ["portfolio_scan"], news: ["news_sweep"], data: ["market_pulse"], nyse: ["market_pulse"], analysis: ["market_pulse"], macro: ["macro_check"], portfolio: ["portfolio_scan"], risk: ["portfolio_scan"], aitrade: ["ai_trader_sync"], filings: ["filings_watch"] };
+  const PAGE_JOB = { backtest: ["strategy_scout"], quant: ["portfolio_scan"], news: ["news_sweep"], data: ["market_pulse"], nyse: ["market_pulse"], analysis: ["market_pulse"], macro: ["macro_check"], portfolio: ["portfolio_scan"], risk: ["portfolio_scan"], aitrade: ["ai_trader_sync"], filings: ["filings_watch"] };
   const FOL = { asked: {}, job: null, jobLabel: "", page: null };
   const pageLabel = (t) => { const g = typeof groupOf === "function" ? groupOf(t) : ""; const it = (NAV.find(([k]) => k === g) || [, []])[1].find(([k]) => k === t); return `${GNAME[g] || g} › ${it ? it[1] : t}`; };
   function symFor(t) { const v = t === "research" ? S.rq && S.rq.sym : t === "fin" ? ($("finSym") || {}).value : t === "dcf" ? ($("dcfSym") || {}).value : null; const s = String(v || "").toUpperCase().trim(); return /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !/[\^=]/.test(s) ? s : null; }

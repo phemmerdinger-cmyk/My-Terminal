@@ -71,7 +71,7 @@ const THEMES = [
 ];
 // how long a discovery stays in memory (days), by category
 const EXPIRY = { news: 4, mover: 7, market: 3, sector: 4, pattern: 7, policy: 21, macro: 45, earnings: 30, filing: 120, fundamentals: 400, insider: 60, company: 30, portfolio: 14, ai_trader: 7 };
-const CAT_BASE = { policy: 0.7, macro: 0.6, earnings: 0.6, market: 0.6, portfolio: 0.6, pattern: 0.55, filing: 0.5, insider: 0.5, mover: 0.5, fundamentals: 0.5, ai_trader: 0.5, sector: 0.45, news: 0.4, company: 0.35 };
+const CAT_BASE = { research: 0.45, policy: 0.7, macro: 0.6, earnings: 0.6, market: 0.6, portfolio: 0.6, pattern: 0.55, filing: 0.5, insider: 0.5, mover: 0.5, fundamentals: 0.5, ai_trader: 0.5, sector: 0.45, news: 0.4, company: 0.35 };
 // source reliability used by the priority engine (official primary sources first)
 const RELIABILITY = { sec: 1, fred: 1, fed: 1, bls: 1, treasury: 1, exchange: 0.85, calendar: 0.8, news: 0.6, internal: 0.9 };
 
@@ -90,6 +90,7 @@ const JOBS = {
   insiders: { label: (s) => `Scanning ${s} insider trades (Form 4)`, area: "Research › 10-K crawler", go: (s) => `#filings/${s}/insiders`, timeout: 240, rel: "sec", sym: true },
   investigate_mover: { label: (s) => `Evaluating possible catalysts for ${s}`, area: "Research › Stock research", timeout: 75, rel: "exchange", sym: true },
   company_snapshot: { label: (s) => `Researching ${s}`, area: "Research › Stock research", timeout: 180, rel: "internal", sym: true },
+  strategy_scout: { label: "Scouting new quant & hedge-fund strategy research", area: "Quant › Backtest Lab", go: "#backtest", ttl: [720, 720], timeout: 120, rel: "news" },
   explore: { label: "Exploring the broader market for research gaps", area: "Markets › Heatmap", go: "#nyse", ttl: [20, 45], timeout: 30, rel: "internal" },
   ai_trader_sync: { label: "Sending research to AI Trader", area: "AI Lab › AI vs S&P 500", go: "#aitrade", ttl: [10, 60], timeout: 30, rel: "internal" },
   hypothesis_review: { label: "Checking whether earlier hypotheses held up", area: "THE WEB › Research memory", ttl: [360, 360], timeout: 150, rel: "exchange" },
@@ -116,7 +117,7 @@ function createSpider(deps) {
   const listeners = new Set();
   function fresh() {
     return { v: 1, created: now(), context: { portfolios: [], watchlist: [], active: null, updated: 0 }, queue: [], lastRun: {}, researched: {}, jobs: [], hour: [],
-      seen: { filings: {}, policy: {}, macro: {}, earn: {} }, funda: {}, exposure: null, market: null, macro: null, earnings: null, newsDigest: null, trader: null, explore: [],
+      seen: { filings: {}, policy: {}, macro: {}, earn: {}, scout: {} }, funda: {}, exposure: null, market: null, macro: null, earnings: null, newsDigest: null, trader: null, explore: [],
       ctrl: { paused: false, freq: 1, extra: [], sectors: [], off: [], notify: true },
       stats: { day: "", jobs: 0, discoveries: 0, errors: 0, total: 0 }, hyp: { supported: 0, refuted: 0, inconclusive: 0 }, seq: 0 };
   }
@@ -921,6 +922,28 @@ function createSpider(deps) {
       return { summary: bits.slice(0, 3).join(", ") };
     },
 
+    async strategy_scout(c) {
+      if (!deps.strategyFeeds) return { summary: "strategy feeds not connected" };
+      c.phase("fetch", "Reading arXiv quantitative finance, Quantocracy, Alpha Architect and Quantpedia");
+      const feeds = await deps.strategyFeeds();
+      c.phase("analyze", "Keeping posts that describe a testable trading strategy");
+      const seen = ST.seen.scout || (ST.seen.scout = {});
+      const SC = require("../strategy-scout-core.js"), ideas = SC.scout(feeds, { now: now(), seen, limit: 6 });
+      for (const x of ideas) {
+        seen[x.link] = now();
+        const lab = x.backtest ? SC.LAB_NAMES[x.backtest] : null;
+        c.discover({ key: `scout:${x.link}`, cat: "research", headline: `Strategy idea: ${x.title}`,
+          summary: `${x.families.join(" · ")} — from ${x.source}${x.academic ? " (academic paper, not peer-reviewed until published)" : ""}.${x.summary ? " " + x.summary.slice(0, 300) : ""}`,
+          facts: [{ text: `Published ${x.time ? new Date(x.time).toISOString().slice(0, 10) : "recently"} by ${x.source}`, src: x.source, at: x.time }],
+          interp: { text: lab ? `Closest rule in your Backtest Lab: ${lab}. Test it there on your own tickers before trusting the paper's numbers.` : "No matching rule in the Backtest Lab yet; read the method and decide whether it's worth building.", kind: "interpretation" },
+          mag: 0.35, tone: 0, conf: x.academic ? 0.6 : 0.5, sources: [{ name: x.source, url: x.link, at: x.time }],
+          links: [{ label: "Backtest Lab", go: "#backtest" }] });
+      }
+      // forget links after 120 days so memory stays small
+      for (const [k, t] of Object.entries(seen)) if (now() - t > 120 * 864e5) delete seen[k];
+      return { summary: `${feeds.reduce((a, f) => a + (f.items || []).length, 0)} posts read · ${ideas.length} new strategy idea${ideas.length === 1 ? "" : "s"}` };
+    },
+
     async explore(c) {
       c.phase("analyze", "Looking for S&P 500 companies the Spider hasn't researched recently");
       const T = new Set(tracked()), snap = (ST.market && ST.market.movers) || [];
@@ -1087,7 +1110,7 @@ function createSpider(deps) {
       storage: store.info(),
     };
   }
-  const CAT_GROUP = { stocks: ["company", "mover", "filing", "insider", "fundamentals", "news"], sectors: ["sector", "pattern"], macro: ["macro", "policy", "market"], earnings: ["earnings"], portfolio: ["portfolio"], ai: ["ai_trader"] };
+  const CAT_GROUP = { stocks: ["company", "mover", "filing", "insider", "fundamentals", "news"], sectors: ["sector", "pattern"], macro: ["macro", "policy", "market"], earnings: ["earnings"], portfolio: ["portfolio"], ai: ["ai_trader"], strategies: ["research"] };
   function discoveries(o = {}) {
     let L = DISC.slice();
     if (o.group && CAT_GROUP[o.group]) L = L.filter((d) => CAT_GROUP[o.group].includes(d.cat));

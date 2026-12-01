@@ -3526,6 +3526,32 @@ async function drFile(x) {
     else DR.githubError = `GitHub ${r.status}: ${String(j.message || "").slice(0, 120)}`;
   } catch (e) { DR.githubError = String(e.message || e).slice(0, 160); }
 }
+// "Working the way the owner wants": the facts each bot's job is judged on (doctor-core checkIntent).
+const DR_ID = require("crypto").randomBytes(6).toString("hex"), DR_HOST = (process.env.SELF_URL || process.env.RENDER_EXTERNAL_URL || require("os").hostname()).replace(/^https?:\/\//, "");
+function drExpect() { try { return process.env.DOCTOR_EXPECT ? JSON.parse(process.env.DOCTOR_EXPECT) : null; } catch { return null; } }
+const lastT = (L) => (L || []).reduce((m, x) => Math.max(m, +x.t || 0), 0) || null;
+async function drIntentFacts(now, t, ph) {
+  // per-day baselines for the day trader's cumulative counters
+  if (!DR.base || DR.base.day !== t.day) DR.base = { day: t.day, barsOk: BOTDIAG.day.barsOk, barsFail: BOTDIAG.day.barsFail, scans: BOTDIAG.day.scans || 0 };
+  const st = SPIDER ? SPIDER.status() : null, jobs = st ? st.stats.jobs : 0;
+  if (!DR.spider || DR.spider.jobs !== jobs) DR.spider = { jobs, at: now };
+  // two servers on one Upstash: each run leaves a heartbeat; another fresh one means a second copy is live
+  let otherServer = null;
+  if (UP_URL && UP_TOKEN) try {
+    const hb = JSON.parse((await upCmd(["GET", "pft:doctor:heartbeat"])) || "null");
+    if (hb && hb.id !== DR_ID && now - hb.at < 15 * 60e3) otherServer = { host: hb.host, ageMin: (now - hb.at) / 60e3 };
+    await upCmd(["SET", "pft:doctor:heartbeat", JSON.stringify({ id: DR_ID, host: DR_HOST, at: now }), "EX", 3600]);
+  } catch {}
+  let cashPct = null; try { const v = qtValue({}); if (v > 0) cashPct = (100 * QT.cash) / v; } catch {}
+  const qd = (QT.decisions || [])[0];
+  return { now, phase: ph, today: t.day, etMin: t.min,
+    quant: qtLoaded ? { start: QT.firstTrade || QT.start, lastTrade: lastT(QT.trades), pending: QT.pending, lastError: QT.lastError, cashPct, regime: qd ? qd.regime : null } : null,
+    day: dtLoaded ? { start: DT.start, lastTrade: lastT(DT.trades), barsOk: BOTDIAG.day.barsOk - DR.base.barsOk, barsFail: BOTDIAG.day.barsFail - DR.base.barsFail, scans: (BOTDIAG.day.scans || 0) - DR.base.scans } : null,
+    swing: apLoaded ? { start: AP.start, lastTrade: lastT(AP.trades) } : null,
+    spider: st ? { queue: (st.queue || []).length, idleMin: (now - DR.spider.at) / 60e3, onDuty: DM.awakeWindow(now) } : null,
+    sources: HEALTH.view().sources.map((x) => ({ name: x.name, ok: x.ok, fail: x.fail })), otherServer,
+    desk: (() => { try { const v = deskRisk.view(); return v ? { mode: v.mode, reason: v.reason } : null; } catch { return null; } })() };
+}
 async function drTick(force = false) {
   if (!force && !DM.awakeWindow()) return;
   const now = Date.now(), t = etParts(), ph = DRC.phase({ ...t, holiday: NYSE_HOLIDAYS.has(t.day) }), ctx = { now, phase: ph, awake: DM.awakeWindow(now) };
@@ -3535,13 +3561,15 @@ async function drTick(force = false) {
   found.push(...DRC.checkBots({ swingTick: BOTDIAG.swing.lastTick, dayTick: BOTDIAG.day.lastTick, pmAt: pmLastAt, pmPhaseOn: PMC.phase({ ...t, holiday: NYSE_HOLIDAYS.has(t.day) }) !== "off",
     errors: { swing: BOTDIAG.swing.errors, day: BOTDIAG.day.errors } }, ctx));
   found.push(...DRC.checkServer(DR_5XX, ctx), ...DRC.checkClient(DR.client, ctx), ...DRC.checkAi(geminiInfo()));
+  try { found.push(...DRC.checkIntent(await drIntentFacts(now, t, ph), drExpect())); } catch (e) { found.push({ key: "intent-check-failed", sev: "warn", area: "bots", fix: "code", text: "The 'working as intended' checks failed: " + String(e.message || e).slice(0, 120), evidence: {} }); }
   const prev = Object.fromEntries(DR.findings.map((x) => [x.key, x]));
   DR.findings = found.map((x) => ({ ...x, first: prev[x.key] ? prev[x.key].first : now }));
   for (const x of DR.findings) { if (x.fix === "auto") x.healed = await drHeal(x); else if (x.fix === "code") await drFile(x); }
   DR.at = now; DR.runs++;
 }
 const drView = () => ({ at: DR.at, runs: DR.runs, awake: DM.awakeWindow(), findings: DR.findings.map((x) => ({ ...x, issue: DR.issues[x.key] || null })), heals: DR.heals.slice(0, 20),
-  github: { on: !!process.env.GITHUB_TOKEN, error: DR.githubError || null }, schedule: "every 10 min, Mon–Fri 6:00 AM–5:00 PM ET" });
+  github: { on: !!process.env.GITHUB_TOKEN, error: DR.githubError || null }, schedule: "every 10 min, Mon–Fri 6:00 AM–5:00 PM ET",
+  expectations: DRC.mergeExpect(drExpect()) });
 if (DEPLOY.runJobs) setTimeout(() => { drTick(); setInterval(drTick, 10 * 60e3).unref(); }, 3 * 60_000);
 
 // ---------------------------------------------------------------- Quant Trader (third paper bot): systematic, uses the Quant Lab's math
@@ -4599,6 +4627,9 @@ const SPIDER = process.env.SPIDER_OFF || !DEPLOY.runJobs ? null : createSpider({
   tone: (title) => apTone(title),
   matcher: (sym, name) => apMatcher(sym, name),
   sourceName: (k) => (SOURCES[k] ? SOURCES[k].name : k),
+  strategyFeeds: async () => Promise.all(require("./strategy-scout-core.js").FEEDS.map(async (feed) => {
+    try { return { feed, items: await cached("scout:" + feed.key, 60 * 60e3, async () => parseFeed(await get(feed.url, "application/atom+xml, application/rss+xml, application/xml, text/xml, */*"))) }; }
+    catch { return { feed, items: [] }; } })),
 });
 if (SPIDER) SPIDER.start(15e3, process.env.SPIDER_FIRST_DELAY_MS ? +process.env.SPIDER_FIRST_DELAY_MS : 45e3);
 const webManual = { briefing: 0, run: [] };
