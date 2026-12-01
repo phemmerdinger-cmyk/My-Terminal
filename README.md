@@ -1,6 +1,6 @@
 # Market Desk
 
-**Live site:** https://my-terminal-28tq.onrender.com
+**Live site:** https://marketdesk.duckdns.org (Oracle Cloud Always Free; old Render address retired)
 
 ## About this project
 

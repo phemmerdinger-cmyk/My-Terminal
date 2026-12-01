@@ -17,4 +17,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Wake the site
-        run: curl -fsS --max-time 90 https://my-terminal-28tq.onrender.com/api/health || true
+        run: curl -fsS --max-time 90 https://marketdesk.duckdns.org/api/health || true
