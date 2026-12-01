@@ -150,7 +150,7 @@ BOOT
 # ---- create the server (or update the secrets of the existing one)
 if [ -z "$ID" ]; then
   [ -f ~/.ssh/id_rsa.pub ] || ssh-keygen -q -t rsa -b 4096 -N "" -f ~/.ssh/id_rsa   # lets you `ssh ubuntu@<ip>` from Cloud Shell
-  printf '{"ssh_authorized_keys":"%s","user_data":"%s","md-env":"%s"}' "$(tr -d '\n' < ~/.ssh/id_rsa.pub)" "$(base64 -w0 "$TMP/boot.sh")" "$ENVB64" >"$TMP/meta.json"
+  printf '{"ssh_authorized_keys":"%s","user_data":"%s"}' "$(tr -d '\n' < ~/.ssh/id_rsa.pub)" "$(base64 -w0 "$TMP/boot.sh")" >"$TMP/meta.json"   # md-env lives only in extended metadata (a key may not be in both)
   printf '{"md-env":"%s"}' "$ENVB64" >"$TMP/ext.json"
   ADS=$(oci iam availability-domain list -c "$C" --query "join(' ', data[*].name)" --raw-output)
   img() { oci compute image list -c "$C" --operating-system "Canonical Ubuntu" --operating-system-version "24.04" --shape "$1" \
@@ -160,7 +160,7 @@ if [ -z "$ID" ]; then
     oci compute instance launch -c "$C" --availability-domain "$ad" --shape "$shape" "$@" --image-id "$image" \
       --subnet-id "$SUB" --assign-public-ip true --display-name "$NAME" \
       --metadata "file://$TMP/meta.json" --extended-metadata "file://$TMP/ext.json" \
-      --wait-for-state RUNNING --query 'data.id' --raw-output 2>"$TMP/err" || { tail -1 "$TMP/err" >&2; return 1; }
+      --wait-for-state RUNNING --query 'data.id' --raw-output 2>"$TMP/err" || { grep -m1 '"message"' "$TMP/err" | sed 's/^ *//' >&2; return 1; }
   }
   say "Creating the free server (tries Arm A1 first, then the AMD micro VM)"
   A1IMG=$(img VM.Standard.A1.Flex)
