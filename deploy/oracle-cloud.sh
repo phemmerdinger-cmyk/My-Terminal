@@ -49,16 +49,31 @@ fi
 # ---- secrets (copy them from Render → petersfinanceterminal → Environment)
 ID=$(q oci compute instance list -c "$C" --display-name "$NAME" --lifecycle-state RUNNING --query 'data[0].id')
 [ "$ID" = "null" ] && ID=""
-if [ -n "$ID" ]; then read -rp "The server already exists. Update its secrets? [y/N] " UPD; else UPD=y; fi
-ENVB64=""
+KEYS="SITE_PASSWORD DESK_TOKEN FINNHUB_API_KEY GEMINI_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN SEC_USER_AGENT GITHUB_TOKEN"
+# Secrets can also come from a file, so nobody has to paste into the terminal: create ~/market-desk.env in the
+# Oracle Code Editor (Developer tools → Code Editor) with lines like  SITE_PASSWORD=...  and run this again.
+SECRETS_FILE="${SECRETS_FILE:-$HOME/market-desk.env}"
+ENVB64=""; ENVFILE="$TMP/env"; : >"$ENVFILE"
+if [ -s "$SECRETS_FILE" ]; then
+  say "Reading secrets from $SECRETS_FILE"
+  for K in $KEYS; do
+    V=$(grep -m1 "^[[:space:]]*$K[[:space:]]*=" "$SECRETS_FILE" | sed -e 's/^[^=]*=//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' | tr -d '\r' || true)
+    if [ -n "$V" ]; then printf '%s=%s\n' "$K" "$V" >>"$ENVFILE"; echo " $K ✓ (${#V} characters)"; else echo " $K – not in the file, skipped"; fi
+  done
+  UPD=file
+elif [ -n "$ID" ]; then read -rp "The server already exists. Update its secrets? [y/N] " UPD; else UPD=y; fi
 if [ "${UPD,,}" = "y" ]; then
   say "Paste each value from Render, then press Enter (Enter alone skips one). The paste stays hidden; a ✓ confirms it. Paste: right-click → Paste, or Ctrl+Shift+V."
-  ENVFILE="$TMP/env"; { echo "MODE=public"; echo "PORT=3000"; } >"$ENVFILE"
-  for K in SITE_PASSWORD DESK_TOKEN FINNHUB_API_KEY GEMINI_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN SEC_USER_AGENT GITHUB_TOKEN; do
+  for K in $KEYS; do
     read -rsp "$K: " V; V="${V//$'\r'/}"
     if [ -n "$V" ]; then printf '%s=%s\n' "$K" "$V" >>"$ENVFILE"; echo " ✓ got it (${#V} characters)"; else echo " – skipped"; fi
   done
-  ENVB64=$(base64 -w0 "$ENVFILE")
+fi
+if [ "${UPD,,}" = "y" ] || [ "$UPD" = "file" ]; then
+  # With a site password: public mode (the owner site behind it). Without one: the standard mode, whose sign-in page
+  # uses the password built into server.js — public mode with no password would show nothing at all.
+  { grep -q '^SITE_PASSWORD=' "$ENVFILE" && echo "MODE=public"; echo "PORT=3000"; cat "$ENVFILE"; } >"$TMP/env.full"
+  ENVB64=$(base64 -w0 "$TMP/env.full")
 fi
 
 # ---- what the VM runs once on first boot (cloud-init)
