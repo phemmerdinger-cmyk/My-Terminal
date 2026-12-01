@@ -56,3 +56,14 @@ test("closed Quant P&L accounts for both entry and exit fees, including legacy r
   assert.equal(Q.closedPnl({ value: 550, pnl: 49.48, entryFee: 0.25 }), 49.48);
   assert.equal(Q.closedPnl({ value: 550 }), undefined);
 });
+
+test("v4 time-series momentum: nothing is held unless its 12-month return beat T-bills; a falling bond goes to T-bills", () => {
+  const px = market("up");
+  const n = px.SPY.length; let p = 100; px.TLT = Array.from({ length: n }, (_, i) => (p *= Math.exp(-0.0012 + 0.003 * Math.sin(i / 7)))); // TLT falling all year
+  const D = Q.decide(px);
+  assert.ok(!D.w.TLT, "a defensive ETF with a negative 12-month excess return is not held");
+  assert.ok(D.tsmom && /Moskowitz/.test(D.tsmom.paper));
+  for (const x of D.ranked.filter((r) => r.picked)) assert.ok(x.ts12 > 0, x.s + " picked without a positive 12-month signal");
+  const off = Q.decide(px, { tsmom: false });
+  assert.equal(off.tsmom, null);
+});

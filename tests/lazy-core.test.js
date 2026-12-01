@@ -29,12 +29,12 @@ test("the loader fetches each script once, in order, and retries after a failure
   const doc = { createElement: () => ({}), body: { appendChild: (s) => { added.push(s.src); setTimeout(() => (fail.has(s.src) ? s.onerror() : s.onload()), 0); } } };
   const loader = L.createLoader(doc);
   await assert.rejects(loader.load("quant"), /qmath/);
-  assert.deepEqual(added, ["/quant.js", "/quant-batch.js", "/quant-ui.js", "/qmath.js"]);
+  assert.deepEqual(added, ["/tsmom-core.js", "/quant.js", "/quant-batch.js", "/quant-ui.js", "/qmath.js"]);
   fail = new Set();
   await loader.load("quant");
-  assert.deepEqual(added.slice(4), ["/qmath.js", "/quant-lab.js"], "already-loaded files are not fetched again");
+  assert.deepEqual(added.slice(5), ["/qmath.js", "/quant-lab.js"], "already-loaded files are not fetched again");
   await loader.load("studio");
-  assert.deepEqual(added.slice(6), ["/studio-core.js", "/studio-strategies.js", "/studio.js", "/market-charts.js"]);
+  assert.deepEqual(added.slice(7), ["/studio-core.js", "/studio-strategies.js", "/studio.js", "/market-charts.js"]);
   assert.equal(L.GROUPS.quant.every(loader.loaded), true);
 });
 

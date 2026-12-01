@@ -12,7 +12,8 @@
     momentum: "Each month, hold the assets with the best return over the lookback (skipping the most recent month). Losers' slots stay in cash when absolute = 1.",
     meanrev: "Each week, buy the assets that fell most over a few days, but only while they're above their long-term average.", smacross: "Hold an asset while its fast moving average is above its slow one; otherwise that slot is cash.",
     rsi: "Buy when RSI falls below the buy level (oversold); sell when it recovers above the sell level.", multifactor: "Each month, rank assets on 12-1 month momentum, low volatility and trend (price vs. 200-day average); hold the top ones.",
-    riskparity: "Weight each asset by the inverse of its volatility so each contributes similar risk; rebalanced monthly.", custom: "Write your own entry and exit rules with price, sma(n), ema(n), rsi(n), ret(n), vol(n), high(n), low(n).",
+    riskparity: "Weight each asset by the inverse of its volatility so each contributes similar risk; rebalanced monthly.",
+    tsmom: "Published research (Moskowitz, Ooi & Pedersen 2012, Journal of Financial Economics; Moskowitz is at Yale SOM): each month, hold an asset only if its past 12-month return beat T-bills, sized at 40% ÷ its volatility per 1/N slot. Long-only, no leverage (the paper also shorts losers with futures).", custom: "Write your own entry and exit rules with price, sma(n), ema(n), rsi(n), ret(n), vol(n), high(n), low(n).",
   };
   const pc = (x, d = 1) => (x == null || !isFinite(x) ? "—" : (x >= 0 ? "" : "−") + Math.abs(x * 100).toFixed(d) + "%");
   const nf = (x, d = 2) => (x == null ? "—" : x === Infinity ? "∞" : (+x).toFixed(d));

@@ -113,6 +113,10 @@
         return equal(topK(sc, p.top).map((x) => x.s)); } }) },
     riskparity: { name: "Risk parity (inverse volatility)", params: { window: 63 }, grid: { window: [21, 42, 63, 126, 252] },
       make: (p, U) => ({ freq: "monthly", target: (i, c) => { const iv = U.map((s) => { const v = c.ind[s].vol(p.window, i); return [s, v ? 1 / v : null]; }).filter((x) => x[1]); const t = iv.reduce((a, x) => a + x[1], 0); return t ? Object.fromEntries(iv.map(([s, v]) => [s, v / t])) : {}; } }) },
+    // Moskowitz, Ooi & Pedersen (2012) "Time Series Momentum" — Yale SOM research; long-only, unlevered ETF version (public/tsmom-core.js)
+    tsmom: { name: "Time-series momentum (Moskowitz–Ooi–Pedersen, Yale)", params: { lookback: 252, volTarget: 0.4 }, grid: { lookback: [126, 189, 252], volTarget: [0.2, 0.3, 0.4] },
+      make: (p, U) => { const TS = typeof TSMOM !== "undefined" ? TSMOM : require("./tsmom-core.js");
+        return { freq: "monthly", target: (i, c) => TS.weights(Object.fromEntries(U.map((s) => [s, c.px[s]])), i, { lookback: p.lookback, volTarget: p.volTarget, rf: p._rf || 0 }).w }; } },
     custom: { name: "Custom rule", params: { entry: "rsi(14) < 30", exit: "rsi(14) > 55" },
       make: (p, U) => { const en = compileRule(p.entry), ex = compileRule(p.exit), held = new Set(); return { freq: "daily", changeOnly: true, reset: () => held.clear(), target: (i, c) => { for (const s of U) { if (c.px[s][i] == null) continue; if (!held.has(s) && en(c.ind[s], c.px[s], i)) held.add(s); else if (held.has(s) && ex(c.ind[s], c.px[s], i)) held.delete(s); } return Object.fromEntries([...held].map((s) => [s, 1 / U.length])); } }; } },
   };
@@ -122,7 +126,7 @@
     const U = spec.universe.filter((s) => A.px[s]), strat = STRATEGIES[spec.strategy];
     if (!strat) throw new Error("Unknown strategy");
     if (!U.length) throw new Error("No price history for the chosen symbols.");
-    const P = { ...strat.params, ...(spec.params || {}) };
+    const P = { ...strat.params, ...(spec.params || {}), _rf: spec.rf || 0 };
     if (spec.strategy === "buyhold" || spec.strategy === "rebalance") { const w = spec.weights || {}; const tot = Object.values(w).reduce((a, b) => a + Math.max(0, b), 0) || 1; P.weights = Object.fromEntries(Object.entries(w).filter(([s, v]) => v > 0 && A.px[s]).map(([s, v]) => [s, v / tot])); }
     const S = strat.make(P, U); if (S.reset) S.reset();
     const ind = spec._ind || Object.fromEntries(Object.keys(A.px).map((s) => [s, indicators(A.px[s])]));

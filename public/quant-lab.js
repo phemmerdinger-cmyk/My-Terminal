@@ -461,7 +461,7 @@
     const wts = Object.fromEntries(U.map((s, i) => [s, b.w[i] * 100]));
     const base = { universe: U, benchmark: "SPY", from, to, initial: Math.round(b.value), costs: { commissionBps: 0, spreadBps: 5, slippageBps: 2 }, limits: { maxWeight: 1, minCash: 0 }, rf: b.rf, series };
     const entries = [["rebalance", { freq: "quarterly" }, wts, "Rebalanced"], ["buyhold", {}, wts, "Buy & hold"], ["riskparity", {}, null, "Risk parity"]];
-    if (n >= 2) entries.push(["momentum", { top }, null, `Momentum ${top}`], ["multifactor", { top }, null, `Multi-factor ${top}`]); entries.push(["smacross", {}, null, "Trend 50/200"]);
+    if (n >= 2) entries.push(["momentum", { top }, null, `Momentum ${top}`], ["multifactor", { top }, null, `Multi-factor ${top}`]); entries.push(["smacross", {}, null, "Trend 50/200"], ["tsmom", {}, null, "Time-series momentum (Yale)"]);
     const rows = [];
     for (const [k, params, weights, label] of entries) { await tick(); try { const r = Q.run({ ...base, strategy: k, params, weights }); const cut = Math.floor(r.dates.length * 0.7);
       rows.push({ k, label, r, cut, ins: Q.metrics(r.dates.slice(0, cut + 1), r.equity.slice(0, cut + 1), r.bench.slice(0, cut + 1), b.rf), oos: Q.metrics(r.dates.slice(cut), r.equity.slice(cut), r.bench.slice(cut), b.rf) }); } catch (e) { rows.push({ k, label, err: e.message }); } }

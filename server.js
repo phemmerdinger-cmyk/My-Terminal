@@ -1808,9 +1808,9 @@ const STRATS = {
     hypothesis: "Confirmed ETF reversals and strong forecasts with aligned intraday momentum can earn more than modeled costs.",
     changes: ["Keep confirmed ETF reversals toward session VWAP", "Add momentum entries when a cost-qualified forecast agrees with the last one and five minutes", "Require target room of at least twice modeled round-trip costs and recheck at the exact later opening print", "Use fixed stop and target brackets, a ten-minute max hold, and the capped Day paper allocation under desk loss controls"],
     params: { costPerSide: 0.0005, borrow: 0.0001, bufferX: 0.5, riskPct: 0.0025, grossCap: 1, netCap: 1, dailyLoss: 0.01, maxBarLagSec: 90, holdMinutes: 10 } },
-  quant: { id: "daniel-macro-quant", version: 3, trader: "Quant Trader", since: "2026-11-17",
+  quant: { id: "daniel-macro-quant", version: 4, trader: "Quant Trader", since: "2026-11-17",
     hypothesis: "A regime-aware, risk-parity allocation across liquid ETFs and mega-caps (12-1 momentum, 3-month momentum, low volatility, 200-day trend filter, 15% vol target) beats the S&P on a risk-adjusted basis after 5 bps costs.",
-    changes: ["Zweig put/call nudges the equity sleeve ±10% at sentiment extremes", "v3: quality + value factor from the Fin 370 ratio units (profitability/DuPont, leverage, efficiency, valuation vs peers and prior year) added to the stock ranking at 0.25 weight; ETFs get 0"],
+    changes: ["Zweig put/call nudges the equity sleeve ±10% at sentiment extremes", "v3: quality + value factor from the Fin 370 ratio units (profitability/DuPont, leverage, efficiency, valuation vs peers and prior year) added to the stock ranking at 0.25 weight; ETFs get 0", "v4: time-series momentum (Moskowitz, Ooi & Pedersen 2012, Journal of Financial Economics) — every holding needs a 12-month return above T-bills; the bond/gold sleeve is sized 40% ÷ volatility per slot, the rest in T-bills (long-only, unlevered version of the paper)"],
     params: { fundWeight: 0.25, cost: 0.0005, minTrade: 0.015, maxW: 0.2, top: 8, volTarget: 0.15 } },
 };
 const ARCH_KEY = (bot) => `pft:archive:v1:${bot}`, ARCH_FILE = (bot) => path.join(require("os").tmpdir(), `archive-v1-${bot}.jsonl`);

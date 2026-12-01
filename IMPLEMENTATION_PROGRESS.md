@@ -3,6 +3,12 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Time-series momentum from published research (Quant Lab + Quant trader v4) (2026-11-30)
+- Source: Moskowitz, Ooi & Pedersen, "Time Series Momentum", Journal of Financial Economics 104(2), 2012 (Tobias Moskowitz, Yale SOM). Rule: sign of the 12-month excess return over T-bills; size 40% ÷ ex-ante vol (EWMA, 60-day center of mass) per 1/N slot; monthly. Built from the published description; no code or data copied.
+- `public/tsmom-core.js` (UMD, tests in `tests/tsmom-core.test.js`): `excessReturn`, `ewmaVol`, `weights`. Our version is long-only and unlevered (negative signal = cash, not a short; each slot ≤ 1×; book ≤ 100%) and says so wherever it's shown.
+- Backtest lab: new strategy "Time-series momentum (Moskowitz–Ooi–Pedersen, Yale)" with optimizer grid (lookback 126/189/252, vol target 20/30/40%); Quant Lab's strategy tournament runs it on the owner's holdings. Loaded via the quant lazy group.
+- Quant trader v4 (`STRATS.quant.version` 3 → 4, so the v3 run is archived and a fresh $30,000 run starts): every equity pick also needs a positive 12-month excess return over BIL; the IEF/TLT/GLD sleeve is sized by the paper's rule and non-trending assets go to T-bills. Regime split, factor ranking, risk parity on equities and the 15% vol target are unchanged. `decide()` returns `tsmom` (blocked names, defensive rows) and `ranked[].ts12`; `decide(px, { tsmom: false })` restores v3 behavior.
+
 ### Spider: owner requests run off duty even when the job is already queued (2026-11-30)
 - `web/spider.js` enqueue: asking for a job that the scheduler had already queued returned the waiting (non-manual) job, so off duty it sat until 6 AM. The waiting job is now marked manual and due now. Test in `tests/web.test.js`.
 

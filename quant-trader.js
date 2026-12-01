@@ -4,12 +4,15 @@
 //   2. sets the equity / defensive split from that regime
 //   3. ranks the equity universe on 12-1 month momentum, 3-month momentum and low volatility (cross-sectional z-scores),
 //      keeping only names above their 200-day average
-//   4. sizes the picks by risk parity on a 6-month covariance matrix (each ≤ 20%), sizes the defensive sleeve the same way
+//      and — v4, time-series momentum (Moskowitz, Ooi & Pedersen 2012) — only if its 12-month return beat T-bills (BIL)
+//   4. sizes the picks by risk parity on a 6-month covariance matrix (each ≤ 20%); sizes the defensive sleeve (IEF/TLT/GLD)
+//      the paper's way: 40% ÷ ex-ante volatility per 1/N slot, held only on a positive 12-month signal, the rest in T-bills
 //   5. scales risk down to a 15% annualized volatility target, parking the rest in T-bills (BIL)
 //   6. queues eligible weight changes for the next regular-session open, paying 5 bps per side
 // Paper money only. Pure functions here; server.js supplies prices and keeps the account.
 const QM = require("./public/qmath.js");
 const PCC = require("./putcall-core.js");
+const TS = require("./public/tsmom-core.js");
 
 const QT_EQUITY = ["SPY", "QQQ", "IWM", "XLK", "XLF", "XLV", "XLE", "XLI", "XLY", "XLP", "XLU", "XLB", "XLC", "XLRE", "SMH",
   "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "AVGO", "LLY", "JPM", "V", "UNH", "XOM", "COST", "WMT", "HD", "PG", "MA", "NFLX", "AMD", "CRM", "ORCL", "CAT", "GE"];
@@ -37,11 +40,16 @@ function decide(px, opts = {}) {
   const zm12 = z(raw.map((x) => x.m12)), zm3 = z(raw.map((x) => x.m3)), zlv = z(raw.map((x) => -x.vol));
   const fw = opts.fundWeight || 0, fund = opts.fund || {};
   raw.forEach((x, i) => { x.fund = fund[x.s] != null ? fund[x.s] : null; x.score = 0.5 * zm12[i] + 0.25 * zm3[i] + 0.25 * zlv[i] + fw * (x.fund || 0); }); // fund: Fin 370 ratio score −1…+1 (ETFs: none)
-  const ranked = [...raw].sort((a, b) => b.score - a.score), picks = ranked.filter((x) => x.trend).slice(0, TOP);
+  // Time-series momentum gate (Moskowitz, Ooi & Pedersen 2012): only hold what beat T-bills over the past 12 months
+  const useTS = opts.tsmom !== false, bil = px[QT_CASH] && px[QT_CASH].length === n ? px[QT_CASH] : 0;
+  raw.forEach((x) => { x.ts = TS.excessReturn(px[x.s], last, 252, bil); });
+  const ranked = [...raw].sort((a, b) => b.score - a.score), picks = ranked.filter((x) => x.trend && (!useTS || x.ts > 0)).slice(0, TOP);
   // ---- size each sleeve by risk parity on 6 months of daily returns
   const rp = (syms, cap) => { if (!syms.length) return {}; if (syms.length === 1) return { [syms[0]]: 1 }; const R = syms.map((s) => QM.returns(px[s].slice(-127))), C = QM.covMatrix(R);
     const hi = Math.max(cap, 1 / syms.length + 1e-9), w = QM.riskParity(C, 0, hi); return Object.fromEntries(syms.map((s, i) => [s, w[i]])); };
-  const wEq = rp(picks.map((x) => x.s), QT_MAX_W / Math.max(split, 0.01)), def = QT_DEFENSIVE.filter((s) => px[s]), wDef = rp(def, 1);
+  const wEq = rp(picks.map((x) => x.s), QT_MAX_W / Math.max(split, 0.01)), def = QT_DEFENSIVE.filter((s) => px[s]);
+  // defensive sleeve: the paper's sizing (40% ÷ ex-ante vol per 1/N slot, long-only, unlevered); what isn't trending goes to T-bills
+  const tsDef = useTS ? TS.weights(Object.fromEntries(def.map((s) => [s, px[s]])), last, { rf: bil }) : null, wDef = useTS ? tsDef.w : rp(def, 1);
   let w = {}; const eqShare = picks.length ? split : 0, defShare = 1 - eqShare;
   for (const [s, v] of Object.entries(wEq)) w[s] = (w[s] || 0) + v * eqShare;
   for (const [s, v] of Object.entries(wDef)) w[s] = (w[s] || 0) + v * defShare;
@@ -53,7 +61,9 @@ function decide(px, opts = {}) {
   const cash = Math.max(0, 1 - Object.values(w).reduce((a, b) => a + b, 0)); if (cash > 0.001) w[QT_CASH] = (w[QT_CASH] || 0) + cash;
   const ws = syms.map((s) => w[s]), enb = QM.enb(ws.map((x) => x / (ws.reduce((a, b) => a + b, 0) || 1)), C.map((r) => r.map((x) => x / QM.DAYS))).enb;
   return { w, regime: label, rawRegime, pcTilt: pcs.tilt, score: reg.score, ind: reg.ind, split, exVol, vol: exVol * scale, scale, enb,
-    ranked: ranked.slice(0, 15).map((x) => ({ s: x.s, score: +x.score.toFixed(2), fund: x.fund, m12: +x.m12.toFixed(4), m3: +x.m3.toFixed(4), vol: +x.vol.toFixed(4), trend: x.trend, picked: picks.includes(x) })) };
+    tsmom: useTS ? { paper: TS.PAPER, note: TS.NOTE, blocked: ranked.filter((x) => x.trend && !(x.ts > 0)).slice(0, 10).map((x) => x.s),
+      defensive: tsDef.rows.map((r) => ({ s: r.s, excess12m: r.excess == null ? null : +r.excess.toFixed(4), vol: r.vol == null ? null : +r.vol.toFixed(4), w: +r.w.toFixed(4) })) } : null,
+    ranked: ranked.slice(0, 15).map((x) => ({ s: x.s, score: +x.score.toFixed(2), fund: x.fund, m12: +x.m12.toFixed(4), m3: +x.m3.toFixed(4), ts12: x.ts == null ? null : +x.ts.toFixed(4), vol: +x.vol.toFixed(4), trend: x.trend, picked: picks.includes(x) })) };
 }
 
 // Turn target weights into orders against current holdings ({ SYM: shares }) at prices ({ SYM: price }).

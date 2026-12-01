@@ -7,7 +7,7 @@
   if (root) root.MDLazyCore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-  const QUANT = ["/quant.js", "/quant-batch.js", "/quant-ui.js", "/qmath.js", "/quant-lab.js"];
+  const QUANT = ["/tsmom-core.js", "/quant.js", "/quant-batch.js", "/quant-ui.js", "/qmath.js", "/quant-lab.js"];
   const GROUPS = Object.freeze({
     // Quant Lab and Backtest Lab (each opens itself when it loads while its tab is showing)
     quant: Object.freeze(QUANT),

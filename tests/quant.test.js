@@ -96,3 +96,12 @@ test("custom rules: valid syntax compiles, anything else is rejected", () => {
   assert.equal(typeof Q.compileRule("rsi(14) < 30 and price > sma(200)"), "function");
   assert.throws(() => Q.compileRule("process.exit()")); assert.throws(() => Q.compileRule("sma(999) > 1")); assert.throws(() => Q.compileRule(""));
 });
+
+test("time-series momentum (Moskowitz–Ooi–Pedersen): holds the asset trending up, keeps the falling one's slot in cash", () => {
+  const wig = (i) => 1 + 0.01 * Math.sin(i / 3);
+  const S = { SPY: series((i) => 100 * 1.0004 ** i * wig(i)), UP: series((i) => 100 * 1.0006 ** i * wig(i + 1)), DOWN: series((i) => 100 * 0.9994 ** i * wig(i + 2)) };
+  const r = Q.run(spec({ series: S, universe: ["UP", "DOWN"], strategy: "tsmom" }));
+  const bought = new Set(r.trades.filter((t) => t.side === "BUY").map((t) => t.sym));
+  assert.ok(bought.has("UP")); assert.ok(!bought.has("DOWN"), "never buys an asset with a negative 12-month return");
+  assert.ok(r.equity.at(-1) > 10000);
+});
