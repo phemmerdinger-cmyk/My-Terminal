@@ -3558,10 +3558,12 @@ async function drTick(force = false) {
   const found = [];
   try { const { quotes } = await getQuotes(["SPY", "AAPL", "NVDA"]); for (const s of ["SPY", "AAPL", "NVDA"]) found.push(...DRC.checkQuote(s, quotes[s], ctx)); } catch (e) { found.push({ key: "quotes-down", sev: "warn", area: "quotes", fix: "none", text: "Quotes couldn't be fetched: " + String(e.message || e).slice(0, 120), evidence: {} }); }
   try { found.push(...DRC.checkChart("SPY", await history("SPY", "1d", "1m", true), ctx)); } catch (e) { found.push({ key: "chart-fetch:SPY", sev: "warn", area: "charts", fix: "auto", text: "SPY 1D chart couldn't load: " + String(e.message || e).slice(0, 120), evidence: { sym: "SPY" } }); }
-  found.push(...DRC.checkBots({ swingTick: BOTDIAG.swing.lastTick, dayTick: BOTDIAG.day.lastTick, pmAt: pmLastAt, pmPhaseOn: PMC.phase({ ...t, holiday: NYSE_HOLIDAYS.has(t.day) }) !== "off",
+  // just after a restart the bots haven't loaded or ticked yet; judge them after 5 minutes
+  const warm = process.uptime() > 300;
+  if (warm) found.push(...DRC.checkBots({ swingTick: BOTDIAG.swing.lastTick, dayTick: BOTDIAG.day.lastTick, pmAt: pmLastAt, pmPhaseOn: PMC.phase({ ...t, holiday: NYSE_HOLIDAYS.has(t.day) }) !== "off",
     errors: { swing: BOTDIAG.swing.errors, day: BOTDIAG.day.errors } }, ctx));
   found.push(...DRC.checkServer(DR_5XX, ctx), ...DRC.checkClient(DR.client, ctx), ...DRC.checkAi(geminiInfo()));
-  try { found.push(...DRC.checkIntent(await drIntentFacts(now, t, ph), drExpect())); } catch (e) { found.push({ key: "intent-check-failed", sev: "warn", area: "bots", fix: "code", text: "The 'working as intended' checks failed: " + String(e.message || e).slice(0, 120), evidence: {} }); }
+  if (warm) try { found.push(...DRC.checkIntent(await drIntentFacts(now, t, ph), drExpect())); } catch (e) { found.push({ key: "intent-check-failed", sev: "warn", area: "bots", fix: "code", text: "The 'working as intended' checks failed: " + String(e.message || e).slice(0, 120), evidence: {} }); }
   const prev = Object.fromEntries(DR.findings.map((x) => [x.key, x]));
   DR.findings = found.map((x) => ({ ...x, first: prev[x.key] ? prev[x.key].first : now }));
   for (const x of DR.findings) { if (x.fix === "auto") x.healed = await drHeal(x); else if (x.fix === "code") await drFile(x); }
@@ -4677,7 +4679,7 @@ async function webRoute(req, res, u) {
   if (p === "run" && req.method === "POST") {
     let b = {}; try { b = await readBody(req); } catch {}
     webManual.run = webManual.run.filter((t) => Date.now() - t < 10 * 60e3); if (webManual.run.length >= 12) return send(res, 429, { error: "Too many manual research requests — try again in a few minutes." });
-    const ALLOW = new Set(["company_snapshot", "investigate_mover", "fundamentals", "insiders", "earnings_release", "portfolio_scan", "market_pulse", "news_sweep", "policy_watch", "macro_check", "earnings_watch", "filings_watch", "explore", "ai_trader_sync"]);
+    const ALLOW = new Set(["company_snapshot", "investigate_mover", "fundamentals", "insiders", "earnings_release", "portfolio_scan", "market_pulse", "news_sweep", "policy_watch", "macro_check", "earnings_watch", "filings_watch", "explore", "ai_trader_sync", "strategy_scout"]);
     const type = String(b.type || "company_snapshot"), [sym] = parseList(b.symbol, 1);
     if (!ALLOW.has(type)) return send(res, 400, { error: "unknown research type" });
     webManual.run.push(Date.now());
