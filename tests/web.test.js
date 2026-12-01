@@ -148,3 +148,14 @@ test("agent hours: off duty the Spider runs no scheduled research, but owner-pre
   duty = true; const before = sp._internal.ST.stats.jobs; await run(sp, 20);
   assert.ok(sp._internal.ST.stats.jobs > before, "on duty the queue moves again");
 });
+
+test("agent hours: an owner request for a job already waiting in the queue still runs off duty", async () => {
+  const m = makeDeps(); const sp = createSpider({ ...m.deps, workHours: () => false, store: createStore({ dir: tmp() }) }); await sp.load(); sp.setContext(PF);
+  await run(sp, 20); // off duty: the scheduler queues market_pulse etc., but nothing runs
+  const Q = sp._internal.ST.queue;
+  assert.ok(Q.some((j) => j.type === "market_pulse" && !j.manual), "a scheduled market_pulse is waiting");
+  const j = sp.enqueue("market_pulse", null, { boost: 1, force: true, reason: "you asked for this research", manual: true });
+  assert.ok(j && j.manual, "the waiting job is now marked as the owner's");
+  await run(sp, 20);
+  assert.ok(sp._internal.ST.stats.jobs >= 1, "it runs without waiting for duty hours");
+});

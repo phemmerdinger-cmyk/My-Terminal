@@ -3,6 +3,9 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Spider: owner requests run off duty even when the job is already queued (2026-11-30)
+- `web/spider.js` enqueue: asking for a job that the scheduler had already queued returned the waiting (non-manual) job, so off duty it sat until 6 AM. The waiting job is now marked manual and due now. Test in `tests/web.test.js`.
+
 ### Oracle Cloud Always Free hosting (2026-11-30)
 - Render's free plan caps outbound bandwidth at 5 GB/month; Market Desk sent ~5.2 GB Nov 6–26 and the workspace was suspended. Oracle Always Free allows up to 10 TB/month and never sleeps.
 - `deploy/oracle-cloud.sh` (run in OCI Cloud Shell): VCN + internet gateway + public subnet (ports 22/80/443), one Always Free VM — Ampere A1 Flex 1 OCPU/6 GB, falling back to the AMD E2.1.Micro — Ubuntu 24.04, Node 22 + Caddy HTTPS on `<ip>.sslip.io`, iptables opened for 80/443. Secrets are typed once and kept in instance extended metadata; the VM's 5-minute timer pulls main and re-reads secrets (restart only on change), so updating secrets needs no SSH. No ANTHROPIC key is asked for ($0).

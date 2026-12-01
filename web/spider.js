@@ -338,6 +338,7 @@ function createSpider(deps) {
     const ex = ST.queue.find((j) => j.key === key);
     if (ex) { // re-prioritize: keep the strongest reason
       if ((opts.boost || 0) > (ex.boost || 0)) { ex.boost = opts.boost; ex.reason = opts.reason || ex.reason; ex.extra = { ...(ex.extra || {}), ...(opts.extra || {}) }; }
+      if (opts.manual) { ex.manual = true; ex.notBefore = 0; } // the owner asked: run it now, even off duty
       return ex;
     }
     if (running && running.key === key) return null;
