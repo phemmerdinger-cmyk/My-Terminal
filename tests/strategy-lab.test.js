@@ -19,7 +19,11 @@ test("earnings variant uses only quarterly SEC filings from before the signal da
   assert.equal(quarterlyComparison(facts, "2026-11-03", 1000), null);
 });
 
-test("lab opens a queued pair only with both observed opens and carries the Treasury benchmark separately", async () => {
+// 2026-12-02: each main bot runs one strategy, so the lab's side experiments (pairs, rotation, pullback, earnings,
+// insider, day and swing shadows) are retired: a queued order is never filled and nothing is listed as an experiment.
+test("retired lab: a queued pair is never opened and no experiment is listed; borrow quotes and the Treasury benchmark still work", async () => {
+  const { LAB_ENABLED } = require("../strategy-lab.js");
+  assert.equal(LAB_ENABLED, false);
   const day = "2026-11-18", opening = Date.parse(day + "T14:30:00Z"), observed = opening + 65_000;
   const pairs = freshPairShadows();
   const requested = new Set();
@@ -28,28 +32,22 @@ test("lab opens a queued pair only with both observed opens and carries the Trea
   pairs.pending.push({ ok: true, action: "enter", signalTime: opening - 16 * 3_600_000, executeDay: day,
     pairId: "SPY/IVV", model: {}, orders, shortSymbol: "IVV", maxBorrowBps: 100, riskDollars: 60 });
   let state = { since: opening - 86_400_000, swing: freshSwingShadows(opening), pairs, records: [], borrow: {} };
-  let both = false;
   const lab = createStrategyLab({
     store: { get: async () => state, set: async (_, next) => { state = next; } },
     clock: () => ({ day, min: 571, trading: true, close: 960 }), now: () => observed,
-    bars: async (symbol) => {
-      requested.add(symbol);
-      return symbol === "SPY" || both ? [{ d: day, t: opening / 1000, o: 100 }] : [];
-    },
+    bars: async (symbol) => { requested.add(symbol); return [{ d: day, t: opening / 1000, o: 100 }]; },
     rates: async () => "observation_date,DGS3MO\n2026-11-17,4.25\n2026-11-18,8",
   });
   const quote = { symbol: "IVV", marketTime: opening - 1000, annualBps: 90, source: "Test broker", available: true };
   await assert.rejects(lab.saveBorrow([{ ...quote, marketTime: day + "T09:29:00" }]), /Invalid borrow quote/);
   assert.equal((await lab.saveBorrow([quote])).accepted, 1);
   await lab.tick();
-  assert.deepEqual([...requested].sort(), ["IVV", "SPY"]);
+  await lab.warmDay(day);
+  await lab.onMinute([["SPY", []]], day, 960, {});
+  assert.equal(requested.size, 0, "the retired lab fetches no prices");
   assert.equal(state.pairs.trades.length, 0);
-  both = true;
-  await lab.tick();
   const view = await lab.view();
-  assert.equal(state.pairs.trades[0].fills.length, 2);
-  assert.equal(view.experiments.find((e) => e.bot === "quant").value, 29_999.9);
-  assert.equal(view.experiments.find((e) => e.bot === "swing").cash, 30_000);
+  assert.deepEqual(view.experiments, []);
   assert.equal(view.riskFree.ratePct, 4.25);
   assert.equal(view.riskFree.cashReturn, null);
   assert.deepEqual(view.errors, []);
@@ -68,7 +66,7 @@ test("lab falls back to the Treasury's 3-month par yield when FRED is unreachabl
   assert.deepEqual(errors, []);
 });
 
-test("lab fills the extra bots' queued orders at the verified open and lists them as experiments", async () => {
+test("retired lab: the extra bots' queued orders are not filled at the open", async () => {
   const Extra = require("../extra-bots-runner.js");
   const day = "2026-11-18", opening = Date.parse(day + "T14:30:00Z"), observed = opening + 65_000;
   const extra = Extra.freshExtraBots(opening);
@@ -81,10 +79,7 @@ test("lab fills the extra bots' queued orders at the verified open and lists the
     rates: async () => "observation_date,DGS3MO\n2026-11-17,4.25",
   });
   await lab.tick();
-  const pos = state.extra.books.insider.positions.ACME;
-  assert.ok(pos && pos.shares === Math.floor(5000 / pos.entry));
-  const view = await lab.view();
-  const row = view.experiments.find((e) => e.id === "extra-insider");
-  assert.equal(row.positions, 1);
-  assert.deepEqual(view.experiments.map((e) => e.id).filter((id) => id.startsWith("extra-")), ["extra-pullback", "extra-rotation", "extra-earnings", "extra-insider"]);
+  assert.equal(state.extra.books.insider.positions.ACME, undefined);
+  assert.equal(state.extra.books.insider.pending.length, 1);
+  assert.deepEqual((await lab.view()).experiments, []);
 });

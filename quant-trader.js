@@ -1,69 +1,75 @@
-// Quant Trader — the third paper-trading bot. A systematic, rules-only allocator built on the same math as the
-// Quant Lab (public/qmath.js). Once per trading day, after the close, it:
-//   1. reads the market regime from SPY (trend, 50/200-day cross, realized volatility, drawdown) and credit (HYG/IEF)
-//   2. sets the equity / defensive split from that regime
-//   3. ranks the equity universe on 12-1 month momentum, 3-month momentum and low volatility (cross-sectional z-scores),
-//      keeping only names above their 200-day average
-//      and — v4, time-series momentum (Moskowitz, Ooi & Pedersen 2012) — only if its 12-month return beat T-bills (BIL)
-//   4. sizes the picks by risk parity on a 6-month covariance matrix (each ≤ 20%); sizes the defensive sleeve (IEF/TLT/GLD)
-//      the paper's way: 40% ÷ ex-ante volatility per 1/N slot, held only on a positive 12-month signal, the rest in T-bills
-//   5. scales risk down to a 15% annualized volatility target, parking the rest in T-bills (BIL)
-//   6. queues eligible weight changes for the next regular-session open, paying 5 bps per side
+// Quant Trader — the third paper-trading bot. ONE strategy: time-series momentum (trend following), long-only, on a
+// diversified set of asset-class ETFs. Published sources:
+//   Moskowitz, Ooi & Pedersen, "Time Series Momentum", Journal of Financial Economics 104 (2012)
+//   Hurst, Ooi & Pedersen, "A Century of Evidence on Trend-Following Investing", AQR (2017)
+//   Faber, "A Quantitative Approach to Tactical Asset Allocation", Journal of Wealth Management (2007)
+// Once per trading day, after the close, it:
+//   1. for each of 8 asset-class ETFs, compares its 12-month return with T-bills (BIL) over the same 12 months
+//   2. gives every asset a risk budget by inverse 60-day volatility (each capped at 25%)
+//   3. holds an asset only while its 12-month excess return is positive; a failing asset's slot goes to T-bills (BIL)
+//   4. scales the whole book down if its ex-ante volatility is above a 10% annual target (no leverage)
+//   5. queues weight changes of at least 1.5% for the next regular-session open, paying 5 bps per side
+// The market regime is still computed, for display only; it does not change any weight.
 // Paper money only. Pure functions here; server.js supplies prices and keeps the account.
 const QM = require("./public/qmath.js");
-const PCC = require("./putcall-core.js");
-const TS = require("./public/tsmom-core.js");
 
-const QT_EQUITY = ["SPY", "QQQ", "IWM", "XLK", "XLF", "XLV", "XLE", "XLI", "XLY", "XLP", "XLU", "XLB", "XLC", "XLRE", "SMH",
-  "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "AVGO", "LLY", "JPM", "V", "UNH", "XOM", "COST", "WMT", "HD", "PG", "MA", "NFLX", "AMD", "CRM", "ORCL", "CAT", "GE"];
-const QT_DEFENSIVE = ["IEF", "TLT", "GLD"];
+const QT_EQUITY = ["SPY", "EFA", "EEM", "VNQ"]; // US, developed ex-US, emerging-market stocks; real estate
+const QT_DEFENSIVE = ["IEF", "TLT", "GLD", "DBC"]; // 7–10y and 20y+ Treasuries, gold, broad commodities
+const QT_ASSETS = [...QT_EQUITY, ...QT_DEFENSIVE];
 const QT_CASH = "BIL";
-const QT_SIGNALS = ["HYG"]; // credit gauge for the regime (with IEF)
-const QT_START = 30000, QT_COST = 0.0005, QT_MIN_TRADE = 0.015, QT_MAX_W = 0.2, QT_TOP = 8, QT_VOL_TARGET = 0.15;
-const SPLIT = { "Risk-on trend": 1.0, "Choppy / late-cycle": 0.7, Correction: 0.4, "Risk-off / high volatility": 0.1 };
+const QT_SIGNALS = ["HYG"]; // credit gauge for the displayed regime (with IEF)
+const QT_START = 30000, QT_COST = 0.0005, QT_MIN_TRADE = 0.015, QT_MAX_W = 0.25, QT_LOOKBACK = 252, QT_VOL_WINDOW = 60, QT_VOL_TARGET = 0.10;
+const QT_TOP = QT_ASSETS.length; // kept for callers that print it; every asset is eligible, the trend decides
 
-const z = (a) => { const v = a.filter(isFinite), m = QM.mean(v), s = QM.sd(v) || 1; return a.map((x) => (isFinite(x) ? (x - m) / s : 0)); };
+// Inverse-volatility weights summing to 1, each ≤ cap (excess is shared out among the uncapped ones).
+function capped(inv, cap) {
+  const keys = Object.keys(inv), w = {}; let free = new Set(keys), left = 1;
+  for (let guard = 0; guard < keys.length + 1 && free.size; guard++) {
+    const tot = [...free].reduce((a, k) => a + inv[k], 0), over = [];
+    for (const k of free) { w[k] = left * inv[k] / tot; if (w[k] > cap) over.push(k); }
+    if (!over.length) break;
+    for (const k of over) { w[k] = cap; free.delete(k); left -= cap; }
+  }
+  return w;
+}
 
 // px: { SYM: aligned adjusted closes }, all the same length (oldest → newest). Returns target weights + the reasoning.
-// opts.putcall: the Zweig put/call reading (putcall-core.js) — nudges the equity sleeve ±10% at sentiment extremes.
+// opts.volTarget / opts.lookback: overrides used only by the toughness test.
 function decide(px, opts = {}) {
-  const n = px.SPY.length, last = n - 1, TOP = opts.top ?? QT_TOP, VT = opts.volTarget ?? QT_VOL_TARGET; // overrides: toughness test only
-  if (n < 280) throw new Error("need at least ~13 months of aligned history");
+  const n = px.SPY.length, last = n - 1, VT = opts.volTarget ?? QT_VOL_TARGET, LB = opts.lookback ?? QT_LOOKBACK;
+  if (n < Math.max(280, LB + QT_VOL_WINDOW + 2)) throw new Error("need at least ~13 months of aligned history");
   const credit = px.HYG && px.IEF ? px.HYG.map((v, i) => v / px.IEF[i]) : null;
   const reg = QM.regimeAt(px.SPY, last, credit);
-  // opts.regimeLabel(raw) lets the caller confirm a regime change before acting on it (bot-teamwork-core.confirmRegime)
+  // opts.regimeLabel(raw) lets the caller confirm a regime change; shown only, it never changes a weight here
   const rawRegime = reg.label, label = typeof opts.regimeLabel === "function" ? opts.regimeLabel(rawRegime) || rawRegime : rawRegime;
-  const pcs = PCC.splitTilt(SPLIT[label] ?? 0.5, opts.putcall, label), split = pcs.split;
-  // ---- rank equities
-  const eq = QT_EQUITY.filter((s) => px[s]), ret = (s, a, b) => px[s][last - b] / px[s][last - a] - 1;
-  const raw = eq.map((s) => { const r = QM.returns(px[s].slice(-127)); return { s, m12: ret(s, 252, 21), m3: ret(s, 63, 0), vol: QM.annVol(r), trend: px[s][last] > QM.sma(px[s], 200, last) }; });
-  const zm12 = z(raw.map((x) => x.m12)), zm3 = z(raw.map((x) => x.m3)), zlv = z(raw.map((x) => -x.vol));
-  const fw = opts.fundWeight || 0, fund = opts.fund || {};
-  raw.forEach((x, i) => { x.fund = fund[x.s] != null ? fund[x.s] : null; x.score = 0.5 * zm12[i] + 0.25 * zm3[i] + 0.25 * zlv[i] + fw * (x.fund || 0); }); // fund: Fin 370 ratio score −1…+1 (ETFs: none)
-  // Time-series momentum gate (Moskowitz, Ooi & Pedersen 2012): only hold what beat T-bills over the past 12 months
-  const useTS = opts.tsmom !== false, bil = px[QT_CASH] && px[QT_CASH].length === n ? px[QT_CASH] : 0;
-  raw.forEach((x) => { x.ts = TS.excessReturn(px[x.s], last, 252, bil); });
-  const ranked = [...raw].sort((a, b) => b.score - a.score), picks = ranked.filter((x) => x.trend && (!useTS || x.ts > 0)).slice(0, TOP);
-  // ---- size each sleeve by risk parity on 6 months of daily returns
-  const rp = (syms, cap) => { if (!syms.length) return {}; if (syms.length === 1) return { [syms[0]]: 1 }; const R = syms.map((s) => QM.returns(px[s].slice(-127))), C = QM.covMatrix(R);
-    const hi = Math.max(cap, 1 / syms.length + 1e-9), w = QM.riskParity(C, 0, hi); return Object.fromEntries(syms.map((s, i) => [s, w[i]])); };
-  const wEq = rp(picks.map((x) => x.s), QT_MAX_W / Math.max(split, 0.01)), def = QT_DEFENSIVE.filter((s) => px[s]);
-  // defensive sleeve: the paper's sizing (40% ÷ ex-ante vol per 1/N slot, long-only, unlevered); what isn't trending goes to T-bills
-  const tsDef = useTS ? TS.weights(Object.fromEntries(def.map((s) => [s, px[s]])), last, { rf: bil }) : null, wDef = useTS ? tsDef.w : rp(def, 1);
-  let w = {}; const eqShare = picks.length ? split : 0, defShare = 1 - eqShare;
-  for (const [s, v] of Object.entries(wEq)) w[s] = (w[s] || 0) + v * eqShare;
-  for (const [s, v] of Object.entries(wDef)) w[s] = (w[s] || 0) + v * defShare;
-  // ---- volatility target on the combined book (ex-ante, 6-month covariance)
-  const syms = Object.keys(w), R = syms.map((s) => QM.returns(px[s].slice(-127))), C = QM.covMatrix(R).map((r) => r.map((x) => x * QM.DAYS)), wv = syms.map((s) => w[s]);
-  const exVol = Math.sqrt(QM.pVar(wv, C)), scale = exVol > VT ? VT / exVol : 1;
-  for (const s of syms) w[s] *= scale;
+  const ret = (s, a, b = 0) => px[s][last - b] / px[s][last - a] - 1;
+  const rf = px[QT_CASH] ? ret(QT_CASH, LB) : 0;
+  // ---- signal: 12-month return in excess of T-bills; size: inverse 60-day volatility
+  const raw = QT_ASSETS.filter((s) => px[s]).map((s) => {
+    const m12 = ret(s, LB), vol = QM.annVol(QM.returns(px[s].slice(-(QT_VOL_WINDOW + 1))));
+    return { s, m12, excess: m12 - rf, m3: ret(s, 63), vol, trend: m12 - rf > 0 };
+  }).filter((x) => isFinite(x.excess) && x.vol > 0);
+  if (!raw.length) throw new Error("no asset has enough history for the trend signal");
+  const budget = capped(Object.fromEntries(raw.map((x) => [x.s, 1 / x.vol])), Math.max(QT_MAX_W, 1 / raw.length));
+  let w = {};
+  for (const x of raw) if (x.trend) w[x.s] = budget[x.s];
+  // ---- volatility target on the held book (ex-ante, 60-day covariance), never levered above 100%
+  const syms = Object.keys(w);
+  let exVol = 0, scale = 1, enb = 0, C = null;
+  if (syms.length) {
+    C = QM.covMatrix(syms.map((s) => QM.returns(px[s].slice(-(QT_VOL_WINDOW + 1))))).map((r) => r.map((x) => x * QM.DAYS));
+    exVol = Math.sqrt(QM.pVar(syms.map((s) => w[s]), C)); scale = exVol > VT ? VT / exVol : 1;
+    for (const s of syms) w[s] *= scale;
+    const ws = syms.map((s) => w[s]), tot = ws.reduce((a, b) => a + b, 0) || 1;
+    try { enb = QM.enb(ws.map((x) => x / tot), C.map((r) => r.map((x) => x / QM.DAYS))).enb; } catch { enb = syms.length; }
+  }
   for (const k of Object.keys(w)) if (!(w[k] > 1e-9)) delete w[k];
-  const cash = Math.max(0, 1 - Object.values(w).reduce((a, b) => a + b, 0)); if (cash > 0.001) w[QT_CASH] = (w[QT_CASH] || 0) + cash;
-  const ws = syms.map((s) => w[s]), enb = QM.enb(ws.map((x) => x / (ws.reduce((a, b) => a + b, 0) || 1)), C.map((r) => r.map((x) => x / QM.DAYS))).enb;
-  return { w, regime: label, rawRegime, pcTilt: pcs.tilt, score: reg.score, ind: reg.ind, split, exVol, vol: exVol * scale, scale, enb,
-    tsmom: useTS ? { paper: TS.PAPER, note: TS.NOTE, blocked: ranked.filter((x) => x.trend && !(x.ts > 0)).slice(0, 10).map((x) => x.s),
-      defensive: tsDef.rows.map((r) => ({ s: r.s, excess12m: r.excess == null ? null : +r.excess.toFixed(4), vol: r.vol == null ? null : +r.vol.toFixed(4), w: +r.w.toFixed(4) })) } : null,
-    ranked: ranked.slice(0, 15).map((x) => ({ s: x.s, score: +x.score.toFixed(2), fund: x.fund, m12: +x.m12.toFixed(4), m3: +x.m3.toFixed(4), ts12: x.ts == null ? null : +x.ts.toFixed(4), vol: +x.vol.toFixed(4), trend: x.trend, picked: picks.includes(x) })) };
+  const invested = Object.values(w).reduce((a, b) => a + b, 0), cash = Math.max(0, 1 - invested);
+  if (cash > 0.001) w[QT_CASH] = (w[QT_CASH] || 0) + cash;
+  const ranked = [...raw].sort((a, b) => b.excess - a.excess);
+  return { w, regime: label, rawRegime, pcTilt: 0, score: reg.score, ind: reg.ind, split: invested, exVol, vol: exVol * scale, scale, enb,
+    uptrends: raw.filter((x) => x.trend).length, assets: raw.length, rf,
+    ranked: ranked.map((x) => ({ s: x.s, score: +x.excess.toFixed(4), fund: null, m12: +x.m12.toFixed(4), m3: +x.m3.toFixed(4), vol: +x.vol.toFixed(4), trend: x.trend, picked: x.trend, budget: +budget[x.s].toFixed(4) })) };
 }
 
 // Turn target weights into orders against current holdings ({ SYM: shares }) at prices ({ SYM: price }).
@@ -133,4 +139,4 @@ function fillOrders(book, queued, prices, time, reason) {
   return { cash: Math.max(0, cash), positions, trades };
 }
 
-module.exports = { decide, orders, nextTradingDay, openingPrice, fillOrders, entryFee, closedPnl, QT_EQUITY, QT_DEFENSIVE, QT_CASH, QT_SIGNALS, QT_START, QT_COST, QT_MIN_TRADE, QT_MAX_W, QT_TOP, QT_VOL_TARGET, SPLIT };
+module.exports = { decide, orders, nextTradingDay, openingPrice, fillOrders, entryFee, closedPnl, capped, QT_EQUITY, QT_DEFENSIVE, QT_ASSETS, QT_CASH, QT_SIGNALS, QT_START, QT_COST, QT_MIN_TRADE, QT_MAX_W, QT_TOP, QT_LOOKBACK, QT_VOL_WINDOW, QT_VOL_TARGET };

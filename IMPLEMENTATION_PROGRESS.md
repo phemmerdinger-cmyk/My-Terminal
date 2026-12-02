@@ -3,6 +3,15 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### One published strategy per bot (2026-12-02)
+- Each paper bot now runs exactly one published strategy. New `STRATS` ids/versions archive the old runs and start fresh $30,000 runs on the next load.
+  - Swing v5 `connors-rsi2` (server.js `apScore`/`apDecide`): Connors RSI(2) pullback on the 45 `AP_FALLBACK` large caps — at the opening scan, buy after a close above the 200-day with RSI(2) < 10 (deepest first, 10 equal slots); sell on a close above the 5-day, after 7 trading days, or an 8% stop (no trailing stop). The old multi-signal rules stay as `apScoreLegacy`/`apDecideLegacy` (not called).
+  - Day v6 `orb-5min` (`orb-core.js`): 5-minute opening range breakout (Zarattini, Barbon & Aziz; Crabel) on SPY/QQQ/IWM/DIA — direction of the 9:30–9:34 candle, one try per ETF per day (9:35–9:37 only), stop at the far side of the range, 10R target, out one minute before the close. VWAP reversals, momentum setups and forecasts no longer place trades. Desk caps unchanged.
+  - Quant v5 `tsmom-trend` (`quant-trader.js`): time-series momentum only (Moskowitz, Ooi & Pedersen 2012) on SPY, EFA, EEM, VNQ, IEF, TLT, GLD, DBC — hold while the 12-month return beats BIL, inverse 60-day-vol weights ≤ 25%, 10% vol target, rest in BIL. Replaces v4's stock ranking + risk parity + regime split (regime still shown, never used for weights). Toughness test varies vol target and lookback ±20%. The Quant Lab's own `tsmom-core.js` backtest is untouched.
+- Strategy Lab side experiments retired (`strategy-lab.js` `LAB_ENABLED = false`: no ticks, fetches or fills; `/api/strategy-lab` lists no experiments). `extra-bots-runner.js` drops the sector-rotation book. Bot HQ rulebook (`public/hq-rules.js`) rewritten to the three strategies.
+- Note: the desk drawdown lock (see the Doctor entry below) still blocks new swing/day entries until the owner presses "Review drawdown lock".
+- Tests: `tests/one-strategy.test.js`; `quanttrader`, `extra-bots` and `strategy-lab` tests updated for the retired rules. 435/435 pass.
+
 ### System Doctor checks "doing its job", not just "not crashed"; strategy scout (2026-12-01)
 - Why the swing bot and day trader stopped trading (~Nov 19): the shared desk's `peakLockAt` drawdown lock ($1,000 below the $90k high-water) blocks every new entry until the owner presses "Review drawdown lock" (AI Lab). Working as designed, so the old Doctor (crash checks only) never flagged it.
 - `doctor-core.checkIntent` + `EXPECT` (override with env `DOCTOR_EXPECT` JSON): quiet bots (no trade in N weekdays), quant error / missed rebalance / parked in cash outside risk-off, day trader scanning without 1-minute bars, Spider queue stuck on duty, data source under 50% success, desk drawdown lock, and a second server writing the same Upstash (heartbeat key `pft:doctor:heartbeat`). New fix type "review" ("Not doing its job" in Bot HQ). `drIntentFacts()` in server.js gathers the facts; expectations are in `/api/doctor`.

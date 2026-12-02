@@ -192,17 +192,18 @@ function simulateQuant(decide, px, { cost = 0.0005, every = 21, warmup = 280, op
   return { ...summarize(equity, equity.map((_, k) => String(k)), per), unit: "monthly rebalances" };
 }
 function quantToughness(decide, px, dates, opts = {}) {
+  opts = { warmup: 370, ...opts }; // the longest lookback tested (302) plus the 60-day volatility window
   const base = simulateQuant(decide, px, opts);
-  const lo = simulateQuant(decide, px, { ...opts, opts: { volTarget: 0.12, top: 6 } });
-  const hi = simulateQuant(decide, px, { ...opts, opts: { volTarget: 0.18, top: 10 } });
+  const lo = simulateQuant(decide, px, { ...opts, opts: { volTarget: 0.08, lookback: 202 } });
+  const hi = simulateQuant(decide, px, { ...opts, opts: { volTarget: 0.12, lookback: 302 } });
   const dbl = simulateQuant(decide, px, { ...opts, cost: 0.001 });
   const v = verdict(base, { lo, hi, dbl, mc: monteCarlo(base.tradeList) });
   const first = Math.min(dates.length - 1, opts.warmup ?? 280);
   v.summary.from = dates[first] || null; v.summary.to = dates[dates.length - 1] || null;
   v.summary.laterFrom = dates[first + Math.floor(v.summary.sessions * 0.6)] || null;
-  v.checks[2].label = "Still made money with its volatility target and number of picks 20% lower and higher";
+  v.checks[2].label = "Still made money with its volatility target and 12-month lookback 20% lower and higher";
   v.checks[4].label = "Bad-luck reshuffles of its monthly results: 1 in 20 ends worse than −15%, drawdowns under 30%";
-  v.limits = "Monthly replay of its own rules on past closes (today's list of ETFs and mega-caps), filled at the next close with modeled costs; the put/call tilt and ratio score are off because they have no free history. Hypothetical, not a track record.";
+  v.limits = "Monthly replay of its own time-series momentum rules on past closes of its 8 asset-class ETFs, filled at the next close with modeled costs. Hypothetical, not a track record.";
   v.gate = "Shown for information: the Quant trader is a main bot and keeps trading.";
   return v;
 }

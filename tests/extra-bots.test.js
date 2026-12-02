@@ -84,17 +84,16 @@ test("runner: decisions after the close fill only at the next verified open, wit
   assert.ok(o.books.pullback.cash > 0);
 });
 
-test("runner: rotation rebalances once a month; unfilled sells carry over", () => {
+test("runner: sector rotation is retired (no book, no orders); unfilled sells carry over", () => {
   const cal = days(262), bars = { SPY: toBars(Array(262).fill(100), cal) };
   X.SECTORS.forEach((s, i) => { bars[s] = toBars(Array.from({ length: 262 }, (_, d) => 100 * Math.pow(1 + (i - 5) * 0.0005, d)), cal); });
   const day = cal[261];
   let s = R.prepareExtraBots(null, { barsBySymbol: bars, signalDay: day, asOf: 1, nextSession: "2030-01-02", sessions: cal, universe: [], earningsEvents: [], insiderEvents: [] });
-  assert.deepEqual(s.books.rotation.pending.map((o) => o.symbol).sort(), ["XLB", "XLC", "XLRE"]);
-  assert.equal(s.rotationMonth, day.slice(0, 7));
-  s = R.openExtraBots(s, { day: "2030-01-02", openingBars: { XLB: { o: 120 }, XLC: { o: 120 }, XLRE: { o: 120 } }, now: 2, minute: 570 });
-  assert.equal(Object.keys(s.books.rotation.positions).length, 3);
+  assert.equal(s.books.rotation, undefined);
+  assert.ok(!R.BOTS.includes("rotation"));
   // a sell that can't be filled is retried at the next session instead of being dropped
-  s.books.rotation.pending.push({ side: "SELL", symbol: "XLB", openDay: "2030-01-02", reason: "test" });
+  s.books.pullback.positions.XLB = { shares: 10, entry: 100, mark: 100, openedDay: day };
+  s.books.pullback.pending.push({ side: "SELL", symbol: "XLB", openDay: "2030-01-02", reason: "test" });
   const again = R.prepareExtraBots(s, { barsBySymbol: bars, signalDay: "2030-01-02", asOf: 3, nextSession: "2030-01-03", sessions: [...cal, "2030-01-02"], universe: [], earningsEvents: [], insiderEvents: [] });
-  assert.equal(again.books.rotation.pending.find((o) => o.symbol === "XLB").openDay, "2030-01-03");
+  assert.equal(again.books.pullback.pending.find((o) => o.symbol === "XLB").openDay, "2030-01-03");
 });

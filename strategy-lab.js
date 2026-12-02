@@ -15,7 +15,10 @@ const DAY_UNIVERSE = ["SPY", "QQQ", "IWM", "AAPL", "MSFT", "NVDA", "AMD", "JPM",
 const SWING_UNIVERSE = ["AAPL", "MSFT", "AMD", "NVDA", "META", "GOOGL", "AMZN", "TSLA", "JPM", "V", "XOM", "CVX", "PG", "WMT", "COST", "LLY", "UNH", "CAT", "GE", "NEE", "PLD", "LIN"];
 const PAIR_UNIVERSE = [...new Set(PairRules.PAIRS.flatMap((p) => [p.left, p.right]))];
 const UNIVERSE = [...new Set(["SPY", "^VIX", ...SWING_UNIVERSE, ...PAIR_UNIVERSE, ...ExtraRules.SECTORS])];
-const EXPERIMENTS = [
+// 2026-12-02: every side experiment was retired. Each main bot now runs exactly one published strategy
+// (swing: RSI(2) pullback, day: opening-range breakout, quant: time-series momentum), so the lab trades nothing.
+// The old experiment list is kept for reference; ACTIVE_EXPERIMENTS is what runs and what the page shows.
+const RETIRED_EXPERIMENTS = [
   ["day-base", "Day · continuation + reversal", "day"],
   ["day-fvg", "Day · fair-value gap filter", "day"],
   ["swing-technical", "Swing · Stage 2 and contraction", "swing"],
@@ -26,6 +29,8 @@ const EXPERIMENTS = [
   ["extra-earnings", "Swing · post-earnings drift", "swing"],
   ["extra-insider", "Swing · insider buying (spider)", "swing"],
 ];
+const LAB_ENABLED = false;
+const EXPERIMENTS = LAB_ENABLED ? RETIRED_EXPERIMENTS : [];
 const pairCosts = Object.fromEntries(PAIR_UNIVERSE.map((sym) => [sym, { halfSpreadBps: 2.5, slippageBps: 2.5, feeBps: 0 }]));
 const recordBook = (b) => ({
   cash: b?.cash ?? START, value: b?.value ?? START, positions: Object.keys(b?.positions || {}).length, pending: Object.keys(b?.pending || {}).length,
@@ -99,6 +104,7 @@ function createStrategyLab({ store, clock, now = Date.now, nextSession, minuteHi
   }
 
   function warmDay(day) {
+    if (!LAB_ENABLED) return Promise.resolve();
     if (warmInFlight) return warmInFlight;
     if (DAY_UNIVERSE.every((sym) => warm.get(sym)?.day === day)) return Promise.resolve();
     warmInFlight = (async () => {
@@ -115,6 +121,7 @@ function createStrategyLab({ store, clock, now = Date.now, nextSession, minuteHi
   }
 
   function onMinute(series, day, close, prior) {
+    if (!LAB_ENABLED) return Promise.resolve();
     const observed = now();
     const chosen = series.filter(([symbol]) => DAY_UNIVERSE.includes(symbol));
     return run(async s => {
@@ -148,6 +155,7 @@ function createStrategyLab({ store, clock, now = Date.now, nextSession, minuteHi
   }
 
   function summaries(s) {
+    if (!EXPERIMENTS.length) return [];
     const pair = Pair.pairSummary(s.pairs);
     const books = [recordBook(s.day?.books?.base), recordBook(s.day?.books?.fvg), recordBook(s.swing.books.technical), recordBook(s.swing.books.canSlim),
       { value: pair.value, cash: pair.cash, closed: pair.closedPairs, pending: pair.queued, positions: pair.openPairs, costs: pair.costs + pair.borrow, pnl: pair.value - START },
@@ -270,6 +278,7 @@ function createStrategyLab({ store, clock, now = Date.now, nextSession, minuteHi
   }
 
   function tick() {
+    if (!LAB_ENABLED) return; // side experiments retired; the main bots each run one strategy
     const t = clock();
     if (!t.trading) return;
     if (t.min >= 540 && t.min < t.close && t.min % 15 === 0) warmDay(t.day).catch(() => {});
@@ -337,4 +346,4 @@ function createStrategyLab({ store, clock, now = Date.now, nextSession, minuteHi
   return { tick, view, warmDay, onMinute, saveBorrow };
 }
 
-module.exports = { createStrategyLab, quarterlyComparison, DAY_UNIVERSE, SWING_UNIVERSE };
+module.exports = { createStrategyLab, quarterlyComparison, DAY_UNIVERSE, SWING_UNIVERSE, LAB_ENABLED, RETIRED_EXPERIMENTS };

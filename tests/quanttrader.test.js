@@ -1,4 +1,5 @@
-// Quant Trader rules: allocations respect the caps, the regime sets the equity share, orders only trade meaningful changes.
+// Quant Trader rules (v5, time-series momentum only): allocations respect the caps and the volatility target, falling
+// assets move to T-bills, orders only trade meaningful changes.
 const test = require("node:test"), assert = require("node:assert/strict");
 const Q = require("../quant-trader.js");
 function market(kind, n = 400) {
@@ -57,13 +58,12 @@ test("closed Quant P&L accounts for both entry and exit fees, including legacy r
   assert.equal(Q.closedPnl({ value: 550 }), undefined);
 });
 
-test("v4 time-series momentum: nothing is held unless its 12-month return beat T-bills; a falling bond goes to T-bills", () => {
+test("v5 time-series momentum only: nothing is held unless its 12-month return beat T-bills; a falling bond goes to T-bills", () => {
   const px = market("up");
   const n = px.SPY.length; let p = 100; px.TLT = Array.from({ length: n }, (_, i) => (p *= Math.exp(-0.0012 + 0.003 * Math.sin(i / 7)))); // TLT falling all year
   const D = Q.decide(px);
-  assert.ok(!D.w.TLT, "a defensive ETF with a negative 12-month excess return is not held");
-  assert.ok(D.tsmom && /Moskowitz/.test(D.tsmom.paper));
-  for (const x of D.ranked.filter((r) => r.picked)) assert.ok(x.ts12 > 0, x.s + " picked without a positive 12-month signal");
-  const off = Q.decide(px, { tsmom: false });
-  assert.equal(off.tsmom, null);
+  assert.ok(!D.w.TLT, "an ETF with a negative 12-month excess return is not held");
+  assert.deepEqual(Object.keys(D.w).filter((s) => s !== Q.QT_CASH && !Q.QT_ASSETS.includes(s)), [], "only the 8 asset-class ETFs (plus T-bills)");
+  for (const x of D.ranked.filter((r) => r.picked)) assert.ok(x.score > 0, x.s + " picked without a positive 12-month signal");
+  for (const [s, v] of Object.entries(D.w)) if (s !== Q.QT_CASH) assert.ok(v <= Q.QT_MAX_W + 1e-9, s + " over the 25% cap");
 });

@@ -1799,19 +1799,20 @@ const BOT_RESET_ID = "2026-11-17-paper-execution-30k";
 const RISK = require("./risk-core.js");
 const TEAM = require("./bot-teamwork-core.js");
 const THESIS = require("./thesis-core.js");
+const XB = require("./extra-bots-core.js"); // rsi() for the swing bot's RSI(2) rule
 const STRATS = {
-  swing: { id: "sarah-swing", version: 4, trader: "Swing Trader", since: "2026-11-17",
-    hypothesis: "Multi-day momentum + catalysts (earnings beats, news, analyst ratings, 10-K health) in S&P names above their 50/200-day averages earn more than the S&P after costs over 2–30 trading days.",
-    changes: ["Market-crash headlines must be about the whole market (single-stock 'X stock tumbles 21%' no longer triggers defense mode)", "Rank-based sells and swaps only at the opening re-score and only after ≥2 days held", "Trade only on fresh post-decision prices, with 7.5 bps of modeled costs", "Zweig put/call exposure tilt", "v3: financial-ratio indicator (Fin 370 units 6–9: profitability/DuPont, leverage, efficiency/CCC, valuation) vs peers and prior year, weight 0.08 — a fixed prior, not yet fitted", "v4: thesis tracker — each buy records its reasons (momentum, news, analysts, 10-K grade, ratios, spider research); sells when at least 2 and at least half of them are clearly gone (after the 2-day minimum hold, at the opening re-score)", "v4: volatility sizing — within each sleeve a slot is sized by the sleeve's median volatility ÷ the stock's volatility (2/3× to 1.5× an equal slot); trims and defense cuts use each holding's own size"],
-    params: { ratioWeight: 0.08, sizeMin: 2 / 3, sizeMax: 1.5, slots: 10, riskSlots: 8, slipPerSide: 0.00075, stops: { risk: [0.15, 0.2], safe: [0.08, 0.1] }, rankHoldDays: 2, staleMin: 3 } },
-  day: { id: "alex-intraday", version: 5, trader: "Day Trader", since: "2026-11-19",
-    hypothesis: "Confirmed ETF reversals and strong forecasts with aligned intraday momentum can earn more than modeled costs.",
-    changes: ["Keep confirmed ETF reversals toward session VWAP", "Add momentum entries when a cost-qualified forecast agrees with the last one and five minutes", "Require target room of at least twice modeled round-trip costs and recheck at the exact later opening print", "Use fixed stop and target brackets, a ten-minute max hold, and the capped Day paper allocation under desk loss controls"],
-    params: { costPerSide: 0.0005, borrow: 0.0001, bufferX: 0.5, riskPct: 0.0025, grossCap: 1, netCap: 1, dailyLoss: 0.01, maxBarLagSec: 90, holdMinutes: 10 } },
-  quant: { id: "daniel-macro-quant", version: 4, trader: "Quant Trader", since: "2026-11-17",
-    hypothesis: "A regime-aware, risk-parity allocation across liquid ETFs and mega-caps (12-1 momentum, 3-month momentum, low volatility, 200-day trend filter, 15% vol target) beats the S&P on a risk-adjusted basis after 5 bps costs.",
-    changes: ["Zweig put/call nudges the equity sleeve ±10% at sentiment extremes", "v3: quality + value factor from the Fin 370 ratio units (profitability/DuPont, leverage, efficiency, valuation vs peers and prior year) added to the stock ranking at 0.25 weight; ETFs get 0", "v4: time-series momentum (Moskowitz, Ooi & Pedersen 2012, Journal of Financial Economics) — every holding needs a 12-month return above T-bills; the bond/gold sleeve is sized 40% ÷ volatility per slot, the rest in T-bills (long-only, unlevered version of the paper)"],
-    params: { fundWeight: 0.25, cost: 0.0005, minTrade: 0.015, maxW: 0.2, top: 8, volTarget: 0.15 } },
+  swing: { id: "connors-rsi2", version: 5, trader: "Swing Trader", since: "2026-12-02",
+    hypothesis: "Larry Connors' RSI(2) pullback (Connors & Alvarez 2008; the short-term reversal effect of Jegadeesh 1990 and Lehmann 1990): large caps above their 200-day average that fall to a 2-day RSI below 10 rebound within days, earning more than the S&P after 7.5 bps costs.",
+    changes: ["v5: reset to one strategy — RSI(2) pullback on 45 large caps", "Buy at the open after a close above the 200-day average with a 2-day RSI under 10 (deepest pullback first), 10 equal slots", "Sell at the open after a close above the 5-day average, after 7 trading days, or on an 8% stop-loss", "Removed: analyst, news, momentum, 10-K, ratio and spider scoring, sleeves, swaps, trims, thesis tracker, defense mode and put/call tilt"],
+    params: { rsiBuy: 10, maxSessions: 7, stop: 0.08, slots: 10, slipPerSide: 0.00075 } },
+  day: { id: "orb-5min", version: 6, trader: "Day Trader", since: "2026-12-02",
+    hypothesis: "The 5-minute opening range breakout (Zarattini, Barbon & Aziz 2023–24; Crabel 1990) on liquid index ETFs earns more than modeled costs: trade in the direction of the first 5-minute candle, stop at the other side of the range, target 10R, otherwise exit at the close.",
+    changes: ["v6: reset to one strategy — 5-minute opening range breakout on SPY, QQQ, IWM and DIA", "One trade per ETF per day, entered at the open of the minute after the decision (9:35–9:37 ET only)", "Stop at the far side of the opening range; target 10R; time exit one minute before the close", "Removed: ETF VWAP reversals, momentum setups and the self-learning forecast (no longer used for trades)", "Same desk loss controls and paper allocation caps as before"],
+    params: { costPerSide: 0.0005, borrow: 0.0001, bufferX: 0.5, riskPct: 0.005, grossCap: 1, netCap: 1, dailyLoss: 0.02, maxBarLagSec: 90, holdMinutes: 10 } },
+  quant: { id: "tsmom-trend", version: 5, trader: "Quant Trader", since: "2026-12-02",
+    hypothesis: "Time-series momentum (Moskowitz, Ooi & Pedersen 2012; Hurst, Ooi & Pedersen 2017): holding each of 8 asset-class ETFs only while its 12-month return beats T-bills, sized by inverse volatility with a 10% volatility target, earns better risk-adjusted returns than the S&P after 5 bps costs, mainly by stepping aside in long declines.",
+    changes: ["v5: reset to one strategy — time-series momentum on SPY, EFA, EEM, VNQ, IEF, TLT, GLD, DBC", "Signal: 12-month return minus the T-bill (BIL) return over the same 12 months; hold only while positive", "Size: inverse 60-day volatility, each asset ≤ 25%; scaled to a 10% annual volatility target, never levered; the rest in T-bills", "Removed: regime-based equity split, factor ranking of single stocks, risk parity, Zweig put/call tilt and the Fin 370 ratio score (regime still shown, never used)"],
+    params: { fundWeight: 0, cost: 0.0005, minTrade: 0.015, maxW: 0.25, lookback: 252, volWindow: 60, volTarget: 0.10 } },
 };
 const ARCH_KEY = (bot) => `pft:archive:v1:${bot}`, ARCH_FILE = (bot) => path.join(require("os").tmpdir(), `archive-v1-${bot}.jsonl`);
 async function upCmd(cmd) {
@@ -2131,7 +2132,8 @@ async function apBaseFor(sym, day) {
   if (cl.length < 120) throw new Error("short history");
   const rets = cl.slice(-127).map((c, i, a) => (i ? Math.log(c / a[i - 1]) : 0)).slice(1), mu = rets.reduce((a, b) => a + b, 0) / rets.length;
   const vol = Math.sqrt(rets.reduce((a, b) => a + (b - mu) ** 2, 0) / rets.length) * Math.sqrt(252);
-  const out = { day, name: h.name, vol, last: cl[cl.length - 1], m50: sma(cl, 50), m200: sma(cl, Math.min(200, cl.length)), past: cl[Math.max(0, cl.length - 64)], re: apMatcher(sym, h.name) };
+  const out = { day, name: h.name, vol, last: cl[cl.length - 1], m50: sma(cl, 50), m200: sma(cl, Math.min(200, cl.length)), past: cl[Math.max(0, cl.length - 64)], re: apMatcher(sym, h.name),
+    m5: sma(cl, 5), rsi2: XB.rsi(cl, 2), full200: cl.length >= 200 }; // v5 swing strategy inputs (finalized daily closes only)
   apBase.set(sym, out); if (apBase.size > 400) apBase.delete(apBase.keys().next().value);
   return out;
 }
@@ -2191,7 +2193,8 @@ function apSpiderChecks(out) {
   }
 }
 // Scores every candidate. Returns the ranked list plus market-level signals.
-async function apScore(live) {
+// Pre-v5 multi-signal scorer (analysts, news, momentum, 10-K, spider…). No longer called; kept for reference.
+async function apScoreLegacy(live) {
   const t = etParts(), ranked = bbRank().all;
   const cal = await apEarnings();
   let cands = ranked.length >= 30 ? ranked.slice(0, 60).map((r) => ({ sym: ySym(r.sym), adj: r.adj })) : AP_FALLBACK.map((s) => ({ sym: s, adj: null }));
@@ -2277,8 +2280,8 @@ function apPace(trades, t, now = Date.now()) {
   else if (week < 14 - 2 * daysLeft) swaps = 1; // behind for the week — catch up
   return { swaps, gap: 0.02, today, week };
 }
-// Turns scores into trades on `st` (the real account, or a copy when planning overnight).
-function apDecide(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
+// Pre-v5 decision rules (sleeves, swaps, trims, thesis tracker). No longer called; kept for reference.
+function apDecideLegacy(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
   const by = Object.fromEntries(sc.list.map((x) => [x.sym, x])), now = Date.now();
   const cool = (s) => st.recent && st.recent[s] && now - st.recent[s] < AP_HOLD_MIN;
   const val = () => st.cash + Object.entries(st.positions).reduce((s, [k, p]) => s + p.shares * (by[k] ? by[k].px : p.cost), 0);
@@ -2370,7 +2373,68 @@ function apDecide(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
     }
   }
 }
-const apStops = (p) => (p.sleeve === "safe" ? [0.08, 0.1] : [0.15, 0.2]); // risk sleeve gets room to swing
+// ---- v5 swing strategy: ONE rule set, Larry Connors' RSI(2) pullback ("Short Term Trading Strategies That Work",
+// Connors & Alvarez 2008), the short-term reversal effect documented by Jegadeesh (1990) and Lehmann (1990).
+//   universe : the 45 large caps in AP_FALLBACK, finalized daily closes only
+//   buy      : close above its 200-day average AND 2-day RSI below 10 → buy at the next open, lowest RSI first
+//   sell     : close back above its 5-day average, OR 7 trading days held, OR an 8% stop-loss (checked every minute)
+//   size     : 10 equal slots (10% each); decisions only at the opening scan, so every signal uses completed days
+const SW = STRATS.swing.params;
+async function apScore(live) {
+  const t = etParts(), syms = [...new Set([...AP_FALLBACK, ...Object.keys(AP.positions)])], out = [];
+  for (const sym of syms) {
+    try { const fresh = !apBase.has(sym) || apBase.get(sym).day !== t.day; out.push({ sym, ...(await apBaseFor(sym, t.day)) }); if (fresh) await new Promise((r) => setTimeout(r, 200)); } catch {}
+  }
+  const q = live ? (await getQuotes(out.map((x) => x.sym))).quotes : {};
+  for (const x of out) {
+    const qq = q[x.sym];
+    x.px = qq && !qq.error && qq.price ? qq.price : x.last; x.day = qq && !qq.error ? qq.changePct || 0 : 0;
+    x.stale = live && !PAPER.usableQuote(qq, Date.now());
+    x.mom = x.past ? x.last / x.past - 1 : 0; x.trend = x.last > x.m200 ? 1 : 0;
+    x.setup = x.full200 && x.rsi2 != null && x.last > x.m200 && x.rsi2 < SW.rsiBuy;
+    x.exitSignal = x.m5 != null && x.last > x.m5;
+    // rank: setups first, lowest RSI(2) first; score shown on the page = 1 − RSI/100
+    x.score = x.rsi2 == null ? 0 : (x.setup ? 1 : 0) + (1 - x.rsi2 / 100);
+    Object.assign(x, { adj: null, news: 0, headlines: [], earn: null, health: null, spider: null, ratios: null, check: null, lesson: null, earnNext: null, sleeve: "rsi2" });
+  }
+  out.sort((a, b) => b.score - a.score); out.forEach((x, i) => { x.rank = i + 1; x.srank = i + 1; apPx[x.sym] = x.px; apScoreOf[x.sym] = x.score; });
+  apLastList = { t: Date.now(), by: new Map(out.map((x) => [x.sym, x])), n: out.length };
+  return { list: out, riskOff: false, stress: null, caution: null, defense: null, defenseIn: {}, macro: 0, vix: null, spyDay: 0, putcall: null, lessons: [] };
+}
+// Trading days strictly after `from` (ms) up to today, Mon–Fri minus NYSE holidays.
+function apSessionsHeld(from, now = Date.now()) {
+  let n = 0; const d = new Date(from), end = etParts(new Date(now)).day;
+  for (let i = 0; i < 40; i++) {
+    d.setUTCDate(d.getUTCDate() + 1); const day = etParts(d).day; if (day > end) break;
+    const wd = d.getUTCDay(); if (wd !== 0 && wd !== 6 && !NYSE_HOLIDAYS.has(day)) n++;
+  }
+  return n;
+}
+// Turns the RSI(2) signals into trades on `st` (the real account, or a copy when planning overnight).
+function apDecide(st, sc, opening) {
+  if (!opening) return; // every decision uses finalized daily closes, so it is taken once, at the opening scan
+  const by = Object.fromEntries(sc.list.map((x) => [x.sym, x])), now = Date.now();
+  const val = () => st.cash + Object.entries(st.positions).reduce((s, [k, p]) => s + p.shares * (by[k] ? by[k].px : p.cost), 0);
+  // 1) exits
+  for (const [sym, p] of Object.entries(st.positions)) {
+    const x = by[sym]; if (!x || x.stale) continue;
+    if (p.owner) continue; // the owner asked for this one: only the stop applies until they say sell
+    const held = apSessionsHeld(p.at || now, now);
+    if (x.exitSignal) apTrade(st, "SELL", sym, p.shares, x.px, `RSI(2) exit: closed back above its 5-day average (${x.last.toFixed(2)} > ${x.m5.toFixed(2)})`);
+    else if (held >= SW.maxSessions) apTrade(st, "SELL", sym, p.shares, x.px, `Time exit: ${held} trading days held without a bounce`);
+  }
+  // 2) entries into empty slots, deepest pullback first
+  const target = val() / AP_SLOTS;
+  for (const x of sc.list) {
+    if (Object.keys(st.positions).length >= AP_SLOTS) break;
+    if (!x.setup || x.stale || st.positions[x.sym] || x.px < 5) continue;
+    if (CO.paused(OWNER, "swing") || CO.blocked(OWNER, "swing", x.sym)) continue;
+    const amt = Math.min(target * CO.sizeFactor(OWNER, "swing"), CO.maxTrade(OWNER, "swing"), st.cash - 5); if (amt < 50) break;
+    apTrade(st, "BUY", x.sym, amt / PAPER.paperFill("BUY", x.px, AP_COST), x.px,
+      `RSI(2) pullback: 2-day RSI ${x.rsi2.toFixed(1)} (< ${SW.rsiBuy}) while above its 200-day average (${x.last.toFixed(2)} > ${x.m200.toFixed(2)})`, x.name, "rsi2");
+  }
+}
+const apStops = () => [STRATS.swing.params.stop, 1]; // v5: fixed 8% stop-loss; the trailing stop is off (1 = never)
 function apValueNow(q) { return AP.cash + Object.entries(AP.positions).reduce((s, [k, p]) => s + p.shares * (q[k] && q[k].price ? q[k].price : p.cost), 0); }
 function apSummary(end, busted, spxNow) {
   const vals = [AP_START, ...AP.equity.map((p) => p.v)], last = end;
@@ -2873,6 +2937,7 @@ if (DEPLOY.runJobs) setTimeout(() => { if (onDuty()) apTick(); setInterval(() =>
 // The later open is a modeled fill. Research observations never reserve an order slot.
 const DTC = require("./daytrade-core.js"), DTB = require("./daytrade-brain.js");
 const DP = require("./day-pullback-core.js");
+const ORBC = require("./orb-core.js"); // v6: the day trader's one strategy — 5-minute opening range breakout
 const { dayPilot: DT_PILOT } = require("./desk-risk-core.js").POLICY;
 const DT_FILE = path.join(require("os").tmpdir(), "daytrader-v1.json"), DT_KEY = "pft:daytrader:v1";
 const DT_PARAMS = STRATS.day.params;
@@ -3025,7 +3090,7 @@ function dtExit(sym, px, why, t) {
   const k = (T.kinds[p.kind || "other"] = T.kinds[p.kind || "other"] || { n: 0, wins: 0, pnl: 0 }); k.n++; if (pnl > 0) k.wins++; k.pnl += pnl;
   dtLog({ t: t ? t * 1000 : Date.now(), side: p.dir === "long" ? "SELL" : "COVER", sym, shares: p.shares, price: +px.toFixed(2), amount: +(p.shares * px).toFixed(2), setup: p.setup, why, pnl: +pnl.toFixed(2), pnlPct: +(pnl / (p.entry * p.shares)).toFixed(5), R: +R.toFixed(2), held, cost: +(cost + (p.cost0 || 0)).toFixed(2), entry: p.entry, dir: p.dir });
 }
-const DT_KIND = { "vwap-reclaim": "ETF VWAP reversal", "momentum-confirmed": "Confirmed momentum", momentum: "Momentum", reversion: "VWAP snap-back", flow: "Candle pressure (OHLC proxy)", levels: "Liquidity levels", relative: "Relative strength", tape: "Market tape", research: "News & research", spider: "Spider research", consensus: "Bot consensus",
+const DT_KIND = { orb: "Opening range breakout", "vwap-reclaim": "ETF VWAP reversal", "momentum-confirmed": "Confirmed momentum", momentum: "Momentum", reversion: "VWAP snap-back", flow: "Candle pressure (OHLC proxy)", levels: "Liquidity levels", relative: "Relative strength", tape: "Market tape", research: "News & research", spider: "Spider research", consensus: "Bot consensus",
   pullback: "Trend pullback", burst: "Momentum burst", stretch: "VWAP snap-back", momentum: "1-minute momentum", "research-long": "News & research (bullish)", "research-short": "News & research (bearish)" };
 // ---- research for the day trader: the same inputs the swing bot uses, refreshed every 10 minutes ----
 // For each stock: news headlines (the five outlets, trending, Smart Money, its own Yahoo feed), earnings (beat or miss
@@ -3158,11 +3223,11 @@ function dtOpen(sym, forecast, bar, observedAt) {
     return;
   }
   DT.day.reversalRiskUsed = (DT.day.reversalRiskUsed || 0) + shares * riskPerShare;
-  const counter = idea.kind === "momentum-confirmed" ? "momentumEntries" : "reversalEntries";
+  const counter = idea.kind === "orb" ? "orbEntries" : idea.kind === "momentum-confirmed" ? "momentumEntries" : "reversalEntries";
   DT.day[counter] = (DT.day[counter] || 0) + 1;
   const cost0 = shares * px * (DT_COST + (idea.dir === "short" ? DT_FEE_SHORT : 0));
   dtPx[sym] = px;
-  DT.positions[sym] = { dir: idea.dir, shares, ...fill, stop0: fill.stop, setup: DT_KIND[idea.kind], kind: idea.kind, why: idea.why, cost0, costPerSide: DT_COST, hold: DT_HOLD, bars: 0 };
+  DT.positions[sym] = { dir: idea.dir, shares, ...fill, stop0: fill.stop, setup: DT_KIND[idea.kind], kind: idea.kind, why: idea.why, cost0, costPerSide: DT_COST, hold: idea.hold ?? DT_HOLD, bars: 0 };
   ticket.release();
   DT.cash += forecast.side * -shares * px - cost0;
   DT.day.trades++;
@@ -3243,8 +3308,8 @@ async function dtTick() {
     }
     dtHalted();
     if (!DT.tally) DT.tally = dtTally();
-    const uni = m.open ? (Date.now() < dtThrottleUntil ? PMC.prioritize(DT_UNIVERSE, PM, t).slice(0, 50) : PMC.prioritize(DT_UNIVERSE, PM, t)) : []; // Pre-Market Desk: gappers first
-    const syms = [...new Set([...Object.keys(DT.positions), ...Object.keys(DT.entries), ...(m.open ? DP.PULLBACK.universe : []), ...uni, ...Object.keys(DT.pend), ...volumeSymbols])];
+    const uni = m.open ? [...ORBC.ORB.universe] : []; // v6: opening range breakout on index ETFs only
+    const syms = [...new Set([...Object.keys(DT.positions), ...Object.keys(DT.entries), ...uni, ...Object.keys(DT.pend), ...volumeSymbols])];
     BOTDIAG.day.scans++; BOTDIAG.day.lastOpenTick = Date.now(); BOTDIAG.day.universe = uni.length;
     let fails = 0;
     const one = async (sym) => {
@@ -3289,33 +3354,18 @@ async function dtTick() {
     }
     for (const [, events] of [...byMinute].sort((a, b) => a[0] - b[0])) dtSettle(events, t.day);
 
-    const activeUniverse = new Set(uni), drafted = [], setups = [];
+    // v6: one strategy — the 5-minute opening range breakout, one attempt per ETF per day (no forecasts, no other setups)
+    const drafted = [], setups = [];
+    DT.day.orb = DT.day.orb || {};
     for (const [sym, { bars, last }] of latest) {
       dtPx[sym] = last.c;
-      if (!m.open || DT.entries[sym] || DT.positions[sym]) continue;
-      let reversal = null;
-      if (DP.PULLBACK.universe.includes(sym) && last.t > (DT.reversalLastBar[sym] || 0)) {
-        DT.reversalLastBar[sym] = last.t;
-        DT.day.reversalChecks = (DT.day.reversalChecks || 0) + 1;
-        reversal = DP.findPullback(sym, bars, { day: t.day, now: Date.now(), close, maxLagSec: DT_PARAMS.maxBarLagSec,
-          costPerSide: DT_COST, shortBorrow: DT_FEE_SHORT });
-        if (reversal) {
-          setups.push({ sym, last, idea: reversal, kind: "reversal" });
-          DT.day.reversalSignals = (DT.day.reversalSignals || 0) + 1;
-        }
-      }
-      if (!activeUniverse.has(sym) || last.t <= (DT.lastBar[sym] || 0)) continue;
-      const forecast = dtDecide(bars, sym, ctx, t.day);
-      if (!forecast) continue;
-      drafted.push({ sym, last, forecast });
-      if (!reversal) {
-        const options = { day: t.day, now: Date.now(), close, maxLagSec: DT_PARAMS.maxBarLagSec, costPerSide: DT_COST, shortBorrow: DT_FEE_SHORT };
-        const idea = DP.findMomentum(bars, forecast, options) || DP.findPriceMomentum(bars, options);
-        if (idea) {
-          setups.push({ sym, last, idea, kind: "momentum" });
-          DT.day.momentumSignals = (DT.day.momentumSignals || 0) + 1;
-        }
-      }
+      if (!m.open || DT.entries[sym] || DT.positions[sym] || DT.day.orb[sym] || !uni.includes(sym)) continue;
+      const idea = ORBC.findOpeningRangeBreakout(sym, bars, { day: t.day, now: Date.now(), close, maxLagSec: DT_PARAMS.maxBarLagSec,
+        costPerSide: DT_COST, shortBorrow: DT_FEE_SHORT });
+      if (!idea) continue;
+      DT.day.orb[sym] = idea.dir;
+      setups.push({ sym, last, idea, kind: "orb" });
+      DT.day.orbSignals = (DT.day.orbSignals || 0) + 1;
     }
     if (!process.env.AP_TEST) dayVolume.observe({ series: all, candidates: drafted, day: t.day, close, now: Date.now(),
       maxLagSec: DT_PARAMS.maxBarLagSec });
@@ -3575,9 +3625,9 @@ const drView = () => ({ at: DR.at, runs: DR.runs, awake: DM.awakeWindow(), findi
 if (DEPLOY.runJobs) setTimeout(() => { drTick(); setInterval(drTick, 10 * 60e3).unref(); }, 3 * 60_000);
 
 // ---------------------------------------------------------------- Quant Trader (third paper bot): systematic, uses the Quant Lab's math
-// Once per trading day after the close (and once right away when the account is new) it reads the regime, ranks the
-// universe on momentum and low volatility, sizes by risk parity, targets 15% volatility, and trades the differences
-// at the next eligible regular-session open (5 bps per side). Paper money only. Rules live in quant-trader.js.
+// Once per trading day after the close it applies one strategy, time-series momentum: each of 8 asset-class ETFs is
+// held only while its 12-month return beats T-bills, sized by inverse volatility toward a 10% volatility target, and
+// the differences trade at the next eligible regular-session open (5 bps per side). Paper money only. Rules live in quant-trader.js.
 const QTC = require("./quant-trader.js"), QMS = require("./public/qmath.js"), TOUGH = require("./robustness-core.js");
 // One-time Quant-only capital reset; include the global marker so future all-bot resets still work.
 const QT_RESET_ID = `${BOT_RESET_ID}:quant-30k-2026-11-16-1`;
@@ -3654,6 +3704,7 @@ async function qtCommit(next) {
 const qtValue = (px) => QT.cash + Object.entries(QT.positions).reduce((a, [s, p]) => a + p.shares * (px[s] || qtPx[s] || p.cost), 0);
 // Daniel's quality/value factor: the Fin 370 ratio score for each single stock in his universe (SEC 10-K data, cached 12 h)
 async function qtFundamentals(series) {
+  if (!STRATS.quant.params.fundWeight) return { score: {}, detail: {} }; // v4 time-series momentum trades ETFs only
   const items = [], ETF = /^(SPY|QQQ|IWM|DIA|XL\w|SMH|IEF|TLT|GLD|BIL|HYG)$/;
   for (const s of QTC.QT_EQUITY) {
     if (ETF.test(s) || !series[s]) continue;
@@ -3757,7 +3808,7 @@ async function qtPlan(t, close) {
   const orders = CO.paused(OWNER, "quant") ? [] : QTC.orders(D.w, holdings, prices, value);
   const executeDay = QTC.nextTradingDay(t.day, NYSE_HOLIDAYS);
   if (etParts().day >= executeDay) throw new Error("Decision missed its overnight planning window");
-  const why = `${D.regime}${D.rawRegime !== D.regime ? ` (raw signal ${D.rawRegime}, not yet confirmed)` : ""} · ${Math.round(D.split * 100)}% equity sleeve${D.pcTilt ? ` (Zweig put/call ${D.pcTilt > 0 ? "+" : "−"}${Math.round(Math.abs(D.pcTilt) * 100)}%)` : ""} · vol ${(D.vol * 100).toFixed(1)}%`;
+  const why = `Trend following: ${D.uptrends} of ${D.assets} assets beat T-bills over 12 months · ${Math.round(D.split * 100)}% invested, rest in T-bills · vol ${(D.vol * 100).toFixed(1)}% (target 10%)`;
   const now = Date.now(), pending = orders.length ? { signalDay: t.day, executeDay, at: now, orders: orders.map((order) => ({ ...order, referencePrice: prices[order.sym] })), why } : null;
   const decision = { t: now, d: t.day, fundCovered: Object.keys(fund.score).length, regime: D.regime, rawRegime: D.rawRegime, regimeNote: conf ? conf.note : null, spiderStress, score: D.score, ind: D.ind, split: D.split, vol: D.vol, exVol: D.exVol, scale: D.scale, enb: D.enb, ranked: D.ranked, target: D.w, trades: 0 };
   const equity = QT.firstTrade ? [...QT.equity.filter((p) => p.d !== t.day), { t: now, d: t.day, v: +value.toFixed(2), s: spx }].slice(-1500) : QT.equity;
@@ -3800,7 +3851,7 @@ async function qtView() {
   const value = qtValue({}), positions = syms.map((s) => { const p = QT.positions[s], price = qtPx[s] || p.cost; return { sym: s, shares: p.shares, cost: p.cost, price, value: p.shares * price, pnl: (price - p.cost) * p.shares - QTC.entryFee(p), weight: (p.shares * price) / value }; }).sort((a, b) => b.value - a.value);
   const t = etParts(), open = !(t.wd === "Sat" || t.wd === "Sun") && t.min >= 570 && t.min < 960;
   return { ...QT, trades: QT.trades.map((trade) => trade.side === "SELL" ? { ...trade, pnl: QTC.closedPnl(trade) } : trade), kind: "quant", strategy: { ...STRATS.quant, active: QT.strategy || null }, value, startValue: QTC.QT_START, spxNow: q["^GSPC"] && q["^GSPC"].price, positions, rawPositions: QT.positions, marketOpen: open, latest: QT.decisions[0] || null,
-    rules: { universe: QTC.QT_EQUITY, defensive: QTC.QT_DEFENSIVE, cash: QTC.QT_CASH, top: QTC.QT_TOP, maxW: QTC.QT_MAX_W, volTarget: QTC.QT_VOL_TARGET, minTrade: QTC.QT_MIN_TRADE, cost: QTC.QT_COST, split: QTC.SPLIT },
+    rules: { universe: QTC.QT_EQUITY, defensive: QTC.QT_DEFENSIVE, cash: QTC.QT_CASH, top: QTC.QT_TOP, maxW: QTC.QT_MAX_W, volTarget: QTC.QT_VOL_TARGET, minTrade: QTC.QT_MIN_TRADE, cost: QTC.QT_COST, lookback: QTC.QT_LOOKBACK, volWindow: QTC.QT_VOL_WINDOW, strategy: "time-series momentum" },
     status: QT.lastError || (QT.pending ? `Paper rebalance queued for the ${QT.pending.executeDay} open` : QT.lastDay ? `Plans after the close for the next open · last decision ${QT.lastDay}` : "Waiting for the first completed trading session") };
 }
 if (DEPLOY.runJobs) setTimeout(() => {
@@ -3977,9 +4028,9 @@ function blPx(sym, fallback) {
 // modeled costs; risk measures beside it; a trader past the shared drawdown limit is ineligible. Paper money only.
 const COMP = require("./competition-core.js");
 const TRADERS = {
-  swing: { name: "Swing Trader", role: "Swing trader", focus: "Multi-day trends, breakouts and earnings catalysts (2–30 days)" },
-  quant: { name: "Quant Trader", role: "Quantitative economist", focus: "Market regime, factor ranking and risk-parity allocation across ETFs and mega-caps" },
-  day: { name: "Day Trader", role: "Intraday trader", focus: "Confirmed momentum and ETF VWAP reversals, with a ten-minute maximum hold" },
+  swing: { name: "Swing Trader", role: "Swing trader", focus: "RSI(2) pullbacks in large caps above their 200-day average (up to 7 days)" },
+  quant: { name: "Quant Trader", role: "Quantitative economist", focus: "Time-series momentum (trend following) across 8 asset-class ETFs, inverse-volatility sized" },
+  day: { name: "Day Trader", role: "Intraday trader", focus: "5-minute opening range breakout on SPY, QQQ, IWM and DIA, out by the close" },
   me: { name: "My Trader", role: "Human (Peter)", focus: "Hand-picked long and short trades, same $30,000 start and the same modeled costs as the bots", human: true },
 };
 let LB = { t: 0, v: null };
@@ -3995,7 +4046,7 @@ async function leaderboard() {
     swing: { value: live.swing.value, start: AP_START, spx0: AP.spx0, eq: AP.equity, run: AP.run, since: AP.firstTrade, strategy: AP.strategy, trades: AP.trades.length, costs: AP.trades.reduce((a, t) => a + (t.cost || 0), 0), pnls: sells(AP.trades), exposure: live.swing.value > 0 ? 1 - AP.cash / live.swing.value : null,
       latest: AP.trades[0] ? `${AP.trades[0].side} ${AP.trades[0].sym}: ${(AP.trades[0].why || "").slice(0, 140)}` : AP.plan && AP.plan.orders && AP.plan.orders.length ? `Planned for the open: ${AP.plan.orders.length} orders` : "No trades yet", thesis: apSig ? (apSig.stress ? `Defense mode — ${apSig.stress}` : apSig.riskOff ? "S&P below its 200-day average — keeping 20% cash" : `Holding ${Object.keys(AP.positions).length} names; top-ranked now: ${(apSig.top || []).slice(0, 3).map((x) => x.sym).join(", ")}`) : null },
     quant: { value: live.quant.value, start: QTC.QT_START, spx0: QT.spx0, eq: QT.equity, run: (QT.runs || []).length + 1, since: QT.firstTrade, strategy: QT.strategy, trades: (QT.trades || []).length, costs: (QT.trades || []).reduce((a, t) => a + (t.cost ?? (t.value || 0) * QTC.QT_COST), 0), pnls: QT.trades.filter((t) => t.side === "SELL" && t.pnl != null).map(QTC.closedPnl), exposure: live.quant.value > 0 ? 1 - (QT.cash + ((QT.positions || {}).BIL ? QT.positions.BIL.shares * (qtPx.BIL || QT.positions.BIL.cost) : 0)) / live.quant.value : null,
-      latest: QT.decisions && QT.decisions[0] ? `${QT.decisions[0].d}: ${QT.pending ? QT.pending.orders.length + " queued" : QT.decisions[0].trades + " trades"} · ${QT.decisions[0].regime} · ${Math.round(QT.decisions[0].split * 100)}% equity sleeve` : "No decision yet", thesis: QT.decisions && QT.decisions[0] ? `Regime "${QT.decisions[0].regime}"; ex-ante volatility ${(QT.decisions[0].vol * 100).toFixed(1)}% vs a 15% target` : null },
+      latest: QT.decisions && QT.decisions[0] ? `${QT.decisions[0].d}: ${QT.pending ? QT.pending.orders.length + " queued" : QT.decisions[0].trades + " trades"} · ${Math.round(QT.decisions[0].split * 100)}% invested` : "No decision yet", thesis: QT.decisions && QT.decisions[0] ? `Trend following: holds ${(QT.decisions[0].target ? Object.keys(QT.decisions[0].target).filter((s) => s !== QTC.QT_CASH) : []).join(", ") || "only T-bills"}; ex-ante volatility ${(QT.decisions[0].vol * 100).toFixed(1)}% vs a 10% target` : null },
     day: { value: live.day.value, start: DT_START, spx0: DT.spx0, eq: DT.equity, run: DT.run, since: DT.firstTrade, strategy: DT.strategy, trades: T.n || 0, costs: T.costs || 0, agg: T, exposure: live.day.value > 0 ? dBook.gross / live.day.value : null,
       latest: DT.trades[0] ? `${DT.trades[0].side} ${DT.trades[0].sym}: ${(DT.trades[0].why || "").slice(0, 140)}` : "No trades yet in this run", thesis: DT.day ? `${DT.day.reversalSignals || 0} confirmed ETF reversals today${DT.day.halted ? " · daily loss limit hit" : ""}` : null },
   };

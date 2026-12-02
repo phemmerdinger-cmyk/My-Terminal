@@ -105,7 +105,7 @@ function findPriceMomentum(bars, options = {}) {
 
 function openPullback(order, bar, { now, maxLagSec = 90 } = {}) {
   if (!Number.isFinite(now) || !bar || !DTC.paperBarReady(bar, now, maxLagSec) ||
-      !["vwap-reclaim", "momentum-confirmed"].includes(order?.idea?.kind)) return null;
+      !["vwap-reclaim", "momentum-confirmed", "orb"].includes(order?.idea?.kind)) return null;
   const fill = DTC.paperOpen(order, bar);
   if (!fill) return null;
   const { dir, stop, target, costPerSide, shortBorrow, minGrossCostX } = order.idea;
