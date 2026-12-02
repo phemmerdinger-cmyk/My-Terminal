@@ -119,3 +119,10 @@ test("a failed request in the health log names the path but never the query stri
   const e = H.view().errors[0];
   assert.equal(e.source, "SEC EDGAR"); assert.equal(e.error, "HTTP 400 · /submissions/CIK000000null.json"); assert.ok(!/secret/.test(e.error));
 });
+
+test("the GitHub token box accepts only real-looking GitHub tokens", () => {
+  const fine = "github_pat_" + "A1b2_".repeat(12), classic = "ghp_" + "x9".repeat(18);
+  assert.equal(D.githubTokenShape("  " + fine + "\n"), fine, "trimmed fine-grained token");
+  assert.equal(D.githubTokenShape(classic), classic);
+  for (const bad of ["", null, "github_pat_short", "hello world", "8308-3226", fine + " extra", "sk-ant-api03-" + "x".repeat(40)]) assert.equal(D.githubTokenShape(bad), null, String(bad));
+});

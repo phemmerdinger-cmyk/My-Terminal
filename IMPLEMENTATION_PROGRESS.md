@@ -3,6 +3,9 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### GitHub token pasted in Bot HQ (2026-12-02)
+- The Head of Finance card shows a private "Paste GitHub token" box while no token is set. `POST /api/doctor/github-token` (owner-only, like every non-PUBLIC_API route) checks the shape (`doctor-core.githubTokenShape`), proves it with GitHub (must read this repo's issues), then stores it server-side (Upstash key `pft:secret:github-token`, else a 0600 file in the temp folder). It is never returned; `/api/doctor` only says `github.on/source/savedAt`. `GITHUB_TOKEN` in the environment still wins. Lets the owner enable issue filing for the code fixer without SSH.
+
 ### All three bots reset to $30,000 with one shared S&P 500 start (2026-12-02)
 - Owner request: `BOT_RESET_ID` → `2026-12-02-same-sp500-30k` restarts swing, day and quant at $30,000 (old runs archived, reason `BOT_RESET_REASON`). `raceStart()` in server.js takes one real ^GSPC quote, saved in Upstash `pft:race:<id>` (SET NX) + a local file; `RISK.joinRace` (risk-core.js, tested) gives every fresh run that `spx0` and start time, so all bots show the same S&P figure. No quote → nothing set, bots fall back to their own first-tick baseline. Bots still trade only by their own rules. Also fixed: the swing reset archive recorded a $10,000 start for the 2026-11-17 $30k run. My Trader (hand-traded) is not reset, but follows the same S&P start: `MYT.joinRace` (my-trader-core.js, tested) records its real value at the race start (exactly $30,000 if it hadn't traded; else its own intraday mark within 10 min, else its live mark, with `baseAt`), and `MYT.raceView` feeds `/api/mytrader` and the leaderboard the race window (lifetime figures kept under `lifetime`). `racePeek()` reads the race without creating one.
 

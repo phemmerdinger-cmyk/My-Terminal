@@ -106,7 +106,17 @@
       <div class="note">Runs ${h(p.rules.window)} every 5 minutes. Gaps are real extended-hours trades vs yesterday's close; prints older than ${p.rules.freshMin} min are ignored. The day trader scans the biggest gappers first at the open. Paper money only.</div>
     </div></div>`;
   }
-  async function loadDr(run) { try { D.dr = await get("/api/doctor" + (run ? "?run=1" : "")); D.drErr = null; } catch (e) { D.drErr = e.message; } const b = $("drBox"); if (b) b.innerHTML = drHtml(); const btn = $("drRun"); if (btn) btn.onclick = () => { btn.disabled = true; btn.textContent = "Checking…"; loadDr(true); }; }
+  async function loadDr(run) { try { D.dr = await get("/api/doctor" + (run ? "?run=1" : "")); D.drErr = null; } catch (e) { D.drErr = e.message; } const b = $("drBox"); if (b) b.innerHTML = drHtml(); const btn = $("drRun"); if (btn) btn.onclick = () => { btn.disabled = true; btn.textContent = "Checking…"; loadDr(true); };
+    const gf = $("ghForm"); if (gf) gf.onsubmit = async (ev) => {
+      ev.preventDefault(); const inp = $("ghTok"), msg = $("ghMsg"), sb = $("ghSave"); const token = inp.value.trim(); if (!token) return;
+      sb.disabled = true; msg.textContent = "Checking the token with GitHub…";
+      try {
+        const r = await fetch("/api/doctor/github-token", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+        const j = await r.json().catch(() => ({})); inp.value = "";
+        if (!r.ok) { msg.textContent = j.error || "Could not save the token"; sb.disabled = false; return; }
+        msg.textContent = "Saved. Code-level bugs will now be filed for the code fixer."; loadDr();
+      } catch (e) { msg.textContent = "Could not reach the server: " + e.message; sb.disabled = false; }
+    }; }
   // Head of Finance (runs on the System Doctor's checks): what it checked, what it fixed on its own, what it handed to
   // the code fixer, and what only the owner can decide
   function drHtml() {
@@ -122,7 +132,12 @@
       ${d.at ? (fs || '<div class="note">All clear: quotes, pre-market math, the 1D chart, bot loops, server errors and your browser all checked out.</div>') : '<div class="empty">The first review runs a few minutes after the server starts.</div>'}
       ${hfLog}
       ${d.heals.length ? `<div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">RECENT AUTOMATIC FIXES</div>${d.heals.slice(0, 6).map((x) => `<div class="note">${h(when(x.t))} · ${h(x.action.replace(/-/g, " "))} · ${h(x.text)}</div>`).join("")}` : ""}
-      <div class="note">${d.github.on ? "Code-level bugs are filed as GitHub issues for the scheduled fixer." : "Code-level bugs are listed here. Add a GITHUB_TOKEN to ~/market-desk.env on the server to have them filed for the scheduled code fixer."}${d.github.error ? " GitHub: " + h(d.github.error) : ""}</div>
+      <div class="note">${d.github.on ? `Code-level bugs are filed as GitHub issues for the scheduled code fixer${d.github.source === "saved" && d.github.savedAt ? " (token saved " + h(when(d.github.savedAt)) + ")" : ""}.` : "Code-level bugs are listed here. Paste your GitHub token below to have them filed for the scheduled code fixer."}${d.github.error ? " GitHub: " + h(d.github.error) : ""}</div>
+      ${d.github.on ? "" : `<form id="ghForm" autocomplete="off" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+        <input id="ghTok" type="password" placeholder="Paste GitHub token (github_pat_…)" style="flex:1;min-width:220px" aria-label="GitHub token">
+        <button class="btn" id="ghSave" type="submit">Save token</button>
+        <div class="note" id="ghMsg" style="width:100%">Private: checked with GitHub, saved on your server, never shown again. Needs access to My-Terminal with Issues: Read and write.</div>
+      </form>`}
     </div></div>`;
   }
   async function loadCoach() { try { D.coach = await get("/api/coach"); D.coachErr = null; } catch (e) { D.coachErr = e.message; } if (D.view === "bot" && D.botId === "coach") botPage(); }

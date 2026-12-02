@@ -175,5 +175,11 @@
     return prev ? { day, ...counters } : { day, barsOk: 0, barsFail: 0, scans: 0 };
   }
 
-  return { phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, otherServer, dayBase, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
+  // A GitHub token pasted by the owner: a fine-grained token (github_pat_…) or a classic one (ghp_…), nothing else.
+  function githubTokenShape(s) {
+    const t = String(s == null ? "" : s).trim();
+    return /^(github_pat_[A-Za-z0-9_]{40,255}|ghp_[A-Za-z0-9]{30,60})$/.test(t) ? t : null;
+  }
+
+  return { githubTokenShape, phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, otherServer, dayBase, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
 });

@@ -3585,6 +3585,30 @@ if (DEPLOY.runJobs) setTimeout(() => { pmTick(); setInterval(pmTick, 5 * 60e3).u
 // issue labelled "doctor" for the scheduled fixer. Free: GitHub's API, no paid services.
 const DRC = require("./doctor-core.js");
 const HOF = require("./head-of-finance-core.js");
+// GitHub token for filing doctor issues: the GITHUB_TOKEN environment variable, or one the owner pasted once in Bot HQ
+// (owner-only route below). A pasted token is kept server-side (Upstash when set, else a private file) and never sent back.
+const GH_KEY = "pft:secret:github-token", GH_FILE = path.join(require("os").tmpdir(), "md-github-token.json");
+const GH_STORED = { token: null, at: null };
+const ghToken = () => process.env.GITHUB_TOKEN || GH_STORED.token;
+(async () => {
+  try {
+    let raw = UP_URL && UP_TOKEN ? await upCmd(["GET", GH_KEY]) : null;
+    if (!raw) { try { raw = fs.readFileSync(GH_FILE, "utf8"); } catch {} }
+    const j = raw ? JSON.parse(raw) : null; if (j && j.token) Object.assign(GH_STORED, { token: j.token, at: j.at || null });
+  } catch {}
+})();
+async function ghSave(token) {
+  const repo = process.env.GITHUB_REPO || "phemmerdinger-cmyk/My-Terminal";
+  const H = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "market-desk-doctor" };
+  // prove it works before keeping it: it must see this repo and read its issues
+  const r = await fetch(`https://api.github.com/repos/${repo}/issues?per_page=1`, { headers: H, signal: AbortSignal.timeout(10_000) });
+  if (r.status === 401) throw new Error("GitHub says this token is not valid (expired, deleted or mistyped).");
+  if (!r.ok) throw new Error(`GitHub refused this token for ${repo} (HTTP ${r.status}). It needs access to that repository with Issues: Read and write.`);
+  const body = JSON.stringify({ token, at: Date.now() });
+  if (UP_URL && UP_TOKEN) await upCmd(["SET", GH_KEY, body]);
+  else fs.writeFileSync(GH_FILE, body, { mode: 0o600 });
+  Object.assign(GH_STORED, { token, at: Date.now() }); DR.githubError = null;
+}
 const DR = { at: 0, findings: [], heals: [], issues: {}, client: [], filedToday: { day: "", n: 0 }, runs: 0, hof: HOF.fresh(), hofStatus: null };
 async function drHeal(x) {
   const h = DRC.healFor(x); if (!h) return null;
@@ -3601,7 +3625,7 @@ async function drHeal(x) {
   } catch (e) { return { t: Date.now(), key: x.key, action: h.action, failed: String(e.message || e) }; }
 }
 async function drFile(x) {
-  const token = process.env.GITHUB_TOKEN, repo = process.env.GITHUB_REPO || "phemmerdinger-cmyk/My-Terminal";
+  const token = ghToken(), repo = process.env.GITHUB_REPO || "phemmerdinger-cmyk/My-Terminal";
   if (!token || DR.issues[x.key]) return;
   const day = new Date().toISOString().slice(0, 10); if (DR.filedToday.day !== day) DR.filedToday = { day, n: 0 };
   if (DR.filedToday.n >= 6) return; // never flood the tracker
@@ -3683,7 +3707,7 @@ async function hofAct(a) {
   } catch (e) { return { t: Date.now(), key: a.key, action: a.action, failed: String(e.message || e) }; }
 }
 const drView = () => ({ at: DR.at, runs: DR.runs, awake: DM.awakeWindow(), findings: DR.findings.map((x) => ({ ...x, issue: DR.issues[x.key] || null })), heals: DR.heals.slice(0, 20),
-  github: { on: !!process.env.GITHUB_TOKEN, error: DR.githubError || null }, schedule: "every 10 min, Mon–Fri 6:00 AM–5:00 PM ET",
+  github: { on: !!ghToken(), source: process.env.GITHUB_TOKEN ? "env" : GH_STORED.token ? "saved" : null, savedAt: GH_STORED.at || null, error: DR.githubError || null }, schedule: "every 10 min, Mon–Fri 6:00 AM–5:00 PM ET",
   expectations: DRC.mergeExpect(drExpect()),
   headOfFinance: { status: DR.hofStatus || HOF.status({ actions: [], escalate: [], owner: [], watch: [], open: 0 }), log: DR.hof.log.slice(0, 20), open: Object.keys(DR.hof.open).length, maxTries: HOF.MAX_TRIES } });
 if (DEPLOY.runJobs) setTimeout(() => { drTick(); setInterval(drTick, 10 * 60e3).unref(); }, 3 * 60_000);
@@ -5121,6 +5145,14 @@ async function handle(req, res) {
         if (req.method === "GET") { await ownerReady; return send(res, 200, { messages: OWNER.chat.slice(-60), instructions: CO.live(OWNER, Date.now()).map((d) => ({ id: d.id, text: CO.describe(d), status: d.status })), ai: geminiInfo() }); }
         if (req.method === "POST") { let b = null; try { b = await readBody(req, 4000); } catch {} const text = String((b && b.text) || "").trim(); if (!text) return send(res, 400, { error: "Type an instruction." });
           try { return send(res, 200, await coachChat(text)); } catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
+      }
+      // owner-only: paste the GitHub token once; it is checked with GitHub, stored server-side and never returned
+      if (u.pathname === "/api/doctor/github-token" && req.method === "POST") {
+        let b; try { b = await readBody(req, 4000); } catch { return send(res, 400, { error: "Could not read the token" }); }
+        const token = DRC.githubTokenShape(b && b.token);
+        if (!token) return send(res, 400, { error: "That doesn't look like a GitHub token. It should start with github_pat_ (or ghp_)." });
+        try { await ghSave(token); } catch (e) { return send(res, 400, { error: String(e.message || e).slice(0, 200) }); }
+        return send(res, 200, { ok: true, github: drView().github });
       }
       if (u.pathname === "/api/doctor" && req.method === "GET") { if (u.searchParams.get("run") === "1") await drTick(true); return send(res, 200, drView()); }
       if (u.pathname === "/api/doctor/report" && req.method === "POST") { // errors from the owner's browser (owner-only; size-capped)
