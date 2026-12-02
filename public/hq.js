@@ -122,7 +122,7 @@
       ${d.at ? (fs || '<div class="note">All clear: quotes, pre-market math, the 1D chart, bot loops, server errors and your browser all checked out.</div>') : '<div class="empty">The first review runs a few minutes after the server starts.</div>'}
       ${hfLog}
       ${d.heals.length ? `<div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">RECENT AUTOMATIC FIXES</div>${d.heals.slice(0, 6).map((x) => `<div class="note">${h(when(x.t))} · ${h(x.action.replace(/-/g, " "))} · ${h(x.text)}</div>`).join("")}` : ""}
-      <div class="note">${d.github.on ? "Code-level bugs are filed as GitHub issues for the scheduled fixer." : "Code-level bugs are listed here. Add a GITHUB_TOKEN on Render to have them filed for the scheduled fixer."}${d.github.error ? " GitHub: " + h(d.github.error) : ""}</div>
+      <div class="note">${d.github.on ? "Code-level bugs are filed as GitHub issues for the scheduled fixer." : "Code-level bugs are listed here. Add a GITHUB_TOKEN to ~/market-desk.env on the server to have them filed for the scheduled code fixer."}${d.github.error ? " GitHub: " + h(d.github.error) : ""}</div>
     </div></div>`;
   }
   async function loadCoach() { try { D.coach = await get("/api/coach"); D.coachErr = null; } catch (e) { D.coachErr = e.message; } if (D.view === "bot" && D.botId === "coach") botPage(); }
