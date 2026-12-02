@@ -389,7 +389,9 @@ async function filings8K(tickers) {
   const out = [];
   for (const t of tickers.filter((x) => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(x)).slice(0, 12)) {
     try {
-      const cik = await secCik(t), sub = await secSubs(cik), r = sub.filings && sub.filings.recent; if (!r) continue;
+      // secCik returns { sym, cik, name } (or null for a ticker SEC doesn't list); pass the number, not the record
+      const id = await secCik(t); if (!id) continue;
+      const cik = id.cik, sub = await secSubs(cik), r = sub.filings && sub.filings.recent; if (!r) continue;
       for (let i = 0; i < Math.min(r.form.length, 60); i++) {
         if (r.form[i] !== "8-K") continue; const when = Date.parse(r.acceptanceDateTime[i] || r.filingDate[i]); if (!when || Date.now() - when > 45 * 864e5) break;
         const items = String(r.items[i] || "").split(",").map((x) => x.trim()).filter((x) => x && x !== "9.01");
@@ -4288,7 +4290,10 @@ function riskHeadlines(risk) {
     && !/^(Any of the foregoing|Any of these|All of the foregoing|Each of (the foregoing|these)|The foregoing|These (risks|factors|events|matters|and other)|Such (risks|events|matters)|As a result|Accordingly|Consequently|In such (event|case)|If any of (the foregoing|these)|There can be no assurance|Additionally|Further(more)?|Moreover)\b/i.test(x));
   return { intro, heads: [...new Set(heads)] };
 }
-const secSubs = (cik) => cached("sec:subs:" + cik, 3600e3, () => secGet(`https://data.sec.gov/submissions/CIK${String(cik).padStart(10, "0")}.json`));
+const secSubs = (cik) => {
+  if (!/^\d{1,10}$/.test(String(cik))) return Promise.reject(new Error(`bad SEC CIK: ${typeof cik === "object" ? "object" : String(cik).slice(0, 20)}`)); // never send a malformed request to SEC
+  return cached("sec:subs:" + cik, 3600e3, () => secGet(`https://data.sec.gov/submissions/CIK${String(cik).padStart(10, "0")}.json`));
+};
 const secCik = async (sym) => { sym = String(sym || "").toUpperCase().replace("-", "."); if (!/^[A-Z][A-Z0-9.]{0,9}$/.test(sym)) throw new Error("bad symbol"); const m = await secTickers(), h = m[sym] || m[sym.replace(".", "-")]; return h ? { sym, cik: h.cik, name: h.name } : null; };
 const edgarUrl = (cik, acc, doc) => `https://www.sec.gov/Archives/edgar/data/${cik}/${acc.replace(/-/g, "")}/${doc}`;
 // risk headlines of one 10-K document, cached for a day (shared by the crawler and the year-over-year risk comparison)
