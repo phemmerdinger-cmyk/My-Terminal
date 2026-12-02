@@ -74,6 +74,20 @@ test("strategy registry: any change of id or version means a new run", () => {
   assert.equal(R.versionChanged({ id: "a", version: 1 }, { id: "a", version: 2 }), true);
 });
 
+test("shared race start: every fresh run gets the same S&P baseline; traded runs and missing prices are left alone", () => {
+  const race = { id: "r1", at: 1000, spx0: 6000 };
+  const a = { trades: [], spx0: null, firstTrade: null }, b = { trades: [], spx0: null, firstTrade: null };
+  assert.equal(R.joinRace(a, race), true); assert.equal(R.joinRace(b, race), true);
+  assert.equal(a.spx0, b.spx0); assert.equal(a.firstTrade, 1000); assert.equal(a.raceId, "r1");
+  const traded = { trades: [{ side: "BUY" }], spx0: null, firstTrade: null };
+  assert.equal(R.joinRace(traded, race), false); assert.equal(traded.spx0, null);
+  const own = { trades: [], spx0: 5900, firstTrade: 5 };
+  assert.equal(R.joinRace(own, race), false); assert.equal(own.spx0, 5900);
+  const c = { trades: [], spx0: null, firstTrade: null };
+  assert.equal(R.joinRace(c, { id: "r1", at: 1000, spx0: null }), false); assert.equal(c.spx0, null);
+  assert.equal(R.joinRace(c, null), false);
+});
+
 test("data gaps", () => {
   assert.equal(R.gapMinutes(1000, 1060), 1);
   assert.equal(R.gapMinutes(1000, 1000 + 25 * 60), 25);

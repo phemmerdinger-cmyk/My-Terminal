@@ -62,6 +62,15 @@
   // A run belongs to exactly one strategy version. If the code's version differs from the stored run's, the old run must
   // be archived (never edited) and a new run started.
   const versionChanged = (stored, current) => !stored || stored.id !== current.id || stored.version !== current.version;
+  // Shared race start: after an all-bot reset, every brand-new run measures the S&P 500 from the same moment and price,
+  // so every bot shows the same S&P figure. A run that already traded or has its own baseline is never changed, and a
+  // missing price changes nothing (the bot then falls back to its own first-tick baseline; nothing is estimated).
+  const joinRace = (state, race) => {
+    if (!state || !race || !(race.spx0 > 0) || !(race.at > 0)) return false;
+    if (state.spx0 || state.firstTrade || (state.trades && state.trades.length)) return false;
+    state.spx0 = race.spx0; state.firstTrade = race.at; state.raceId = race.id || null;
+    return true;
+  };
 
   // ---- data gaps (server asleep / feed outage) -------------------------------------------------------------------------
   // Minutes between the last processed bar and the next one. Above maxGapMin the bars in between can't be trusted to
@@ -82,5 +91,5 @@
     return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
   }
 
-  return { isMarketSwan, staleQuote, netEdge, dailyLossHit, expectancy, expectancyOf, rankExitAllowed, versionChanged, gapMinutes, volSize, median, SWAN };
+  return { isMarketSwan, staleQuote, netEdge, dailyLossHit, expectancy, expectancyOf, rankExitAllowed, versionChanged, joinRace, gapMinutes, volSize, median, SWAN };
 });

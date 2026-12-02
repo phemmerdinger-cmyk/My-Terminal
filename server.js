@@ -1793,7 +1793,8 @@ const AP_KEY = "pft:autopilot:v2";
 const AP_RISK_SLOTS = 8; // 80% risk: 8 of the 10 equal slots go to high-volatility names
 // One-time reset of all three paper bots: when BOT_RESET_ID changes, each account restarts at its starting value on
 // the next server start (the old run is kept in its test-run history) and browser backups from before can't restore it.
-const BOT_RESET_ID = "2026-11-17-paper-execution-30k";
+const BOT_RESET_ID = "2026-12-02-same-sp500-30k";
+const BOT_RESET_REASON = "Owner reset: every bot restarted at $30,000 against one shared S&P 500 starting point";
 // ---- Strategy registry + experiment archive (risk-core.js) ----
 // Every run belongs to one strategy version. When the version in this file changes, the bot's current run is archived
 // with its full records (never edited afterwards) and a new $30,000 run starts under the new version. Busts are archived
@@ -1833,6 +1834,27 @@ async function archiveList(bot, n = 30, full = false) {
   if (!rows) { try { rows = fs.readFileSync(ARCH_FILE(bot), "utf8").trim().split("\n").filter(Boolean).reverse().slice(0, n); } catch { rows = []; } }
   return rows.map((x) => { try { const o = JSON.parse(x); if (!full) { delete o.tradeLog; delete o.equity; delete o.daily; delete o.decisions; } return o; } catch { return null; } }).filter(Boolean);
 }
+// Shared race start for the all-bot reset (BOT_RESET_ID): one real S&P 500 quote, taken once and saved, so all three
+// fresh runs measure the S&P from the same moment and price (RISK.joinRace). No quote → null and nothing is set.
+const RACE_KEY = `pft:race:${BOT_RESET_ID}`, RACE_FILE = path.join(require("os").tmpdir(), `race-${BOT_RESET_ID}.json`);
+let raceLoading = null;
+function raceStart() {
+  if (!raceLoading) raceLoading = raceRead().catch((e) => { raceLoading = null; diagErr("swing", e); return null; });
+  return raceLoading;
+}
+async function raceRead() {
+  const parse = (x) => { try { const r = typeof x === "string" ? JSON.parse(x) : null; return r && r.spx0 > 0 && r.at > 0 ? r : null; } catch { return null; } };
+  let r = parse(await upCmd(["GET", RACE_KEY]).catch(() => null));
+  if (!r) { try { r = parse(fs.readFileSync(RACE_FILE, "utf8")); } catch {} }
+  if (r) return r;
+  const px = (await quote("^GSPC")).price;
+  if (!(px > 0)) throw new Error("No S&P 500 quote for the shared race start");
+  r = { id: BOT_RESET_ID, at: Date.now(), spx0: px };
+  const set = await upCmd(["SET", RACE_KEY, JSON.stringify(r), "NX"]).catch(() => "skip");
+  if (set == null && UP_URL && UP_TOKEN) r = parse(await upCmd(["GET", RACE_KEY]).catch(() => null)) || r; // another writer won: use its value
+  try { fs.writeFileSync(RACE_FILE, JSON.stringify(r)); } catch {}
+  return r;
+}
 const PAPER = require("./paper-execution-core.js");
 const AP_START = 30_000, AP_BUST = process.env.AP_TEST_BUST ? 29_990 : 3_000, AP_SLOTS = 10, AP_COST = 0.00075, AP_HOLD_MIN = 60 * 60e3;
 const AP_FALLBACK = ["AAPL","MSFT","NVDA","AMZN","GOOGL","META","AVGO","TSLA","BRK-B","JPM","LLY","V","UNH","XOM","MA","COST","HD","PG","JNJ","WMT","NFLX","ABBV","BAC","CRM","ORCL","AMD","KO","MRK","CVX","PEP","ADBE","TMO","LIN","MCD","CSCO","ACN","ABT","WFC","GE","QCOM","INTU","CAT","TXN","DIS","IBM"];
@@ -1856,10 +1878,10 @@ async function apResetCheck() {
   if (busy) {
     const last = AP.equity.at(-1);
     const v = last?.v ?? (AP.cash + Object.values(AP.positions).reduce((sum, p) => sum + p.shares * p.cost, 0));
-    const start = AP.resetId === "2026-11-16-all-30k" ? AP_START : 10_000;
+    const start = /30k/.test(AP.resetId || "") ? AP_START : 10_000;
     const vals = [start, ...AP.equity.map((p) => p.v), v];
     const rec = { run: AP.run, start: AP.firstTrade || AP.start, end: Date.now(), startValue: start, endValue: +v.toFixed(2), peak: +Math.max(...vals).toFixed(2), low: +Math.min(...vals).toFixed(2),
-      trades: AP.trades.length, days: AP.equity.length, spxRet: AP.spx0 && last?.spx ? +((last.spx / AP.spx0 - 1) * 100).toFixed(2) : null, strategy: AP.strategy, busted: false, reason: "Paper execution audit — restarted at $30,000",
+      trades: AP.trades.length, days: AP.equity.length, spxRet: AP.spx0 && last?.spx ? +((last.spx / AP.spx0 - 1) * 100).toFixed(2) : null, strategy: AP.strategy, busted: false, reason: BOT_RESET_REASON,
       marked: last ? "last recorded value" : "cost basis (no recorded value)" };
     await archivePush("swing", { ...rec, tradeLog: AP.trades, equity: AP.equity });
     runs.unshift(rec);
@@ -1887,6 +1909,7 @@ async function apRead() {
   if (raw) AP = raw;
   apFix();
   const reset = await apResetCheck(), changed = await apVersionCheck();
+  if (reset) RISK.joinRace(AP, await raceStart());
   if (reset || changed) await apCommitFills(AP);
   apLoaded = true;
 }
@@ -2965,7 +2988,7 @@ async function dtResetCheck() {
     const v = last?.v ?? (DT.cash + Object.values(DT.positions).reduce((sum, p) => sum + (p.dir === "long" ? 1 : -1) * p.shares * p.entry, 0));
     const vals = [DT_START, ...DT.equity.map((p) => p.v), v];
     const rec = { run: DT.run || 1, start: DT.firstTrade || DT.start, end: Date.now(), startValue: DT_START, endValue: +v.toFixed(2), peak: +Math.max(...vals).toFixed(2), low: +Math.min(...vals).toFixed(2),
-      trades: DT.tally?.n || 0, days: DT.equity.length, spxRet: DT.spx0 && last?.spx ? +((last.spx / DT.spx0 - 1) * 100).toFixed(2) : null, strategy: DT.strategy, busted: false, reason: "Paper execution audit — restarted at $30,000",
+      trades: DT.tally?.n || 0, days: DT.equity.length, spxRet: DT.spx0 && last?.spx ? +((last.spx / DT.spx0 - 1) * 100).toFixed(2) : null, strategy: DT.strategy, busted: false, reason: BOT_RESET_REASON,
       marked: last ? "last recorded value" : "cost basis (no recorded value)" };
     await archivePush("day", { ...rec, tally: DT.tally, daily: DT.daily, equity: DT.equity, tradeLog: DT.trades, model: DTB.scorecard(DT.brain) });
     runs.unshift(rec);
@@ -2994,6 +3017,7 @@ async function dtRead() {
   if (raw) DT = { ...dtFresh(), ...raw, resetId: raw.resetId, executionHorizon: raw.executionHorizon ?? 1 };
   DT.brain = DTB.fix(DT.brain); DT.pend = DT.pend || {}; DT.entries = DT.entries || {};
   const c1 = await dtResetCheck(), c2 = await dtVersionCheck(), c3 = dtFixExecution();
+  if (c1) RISK.joinRace(DT, await raceStart());
   const migrated = dtSplitEntries();
   if (c1 || c2 || c3 || migrated || (useLocal && UP_URL && UP_TOKEN)) await dtSave();
   dtLoaded = true;
@@ -3681,6 +3705,7 @@ async function qtRead() {
   }
   if (raw) QT = { ...qtFresh(), ...raw, resetId: raw.resetId };
   const c1 = await qtResetCheck(), c2 = await qtVersionCheck(), c3 = qtDropPreStrategyState();
+  if (c1) RISK.joinRace(QT, await raceStart());
   if (c1 || c2 || c3) await qtCommit(QT);
   qtLoaded = true;
 }
@@ -3717,7 +3742,7 @@ async function qtResetCheck() {
   const runs = QT.runs, busy = QT.firstTrade || QT.trades.length;
   if (busy) {
     const last = QT.equity.at(-1), v = last?.v ?? (QT.cash + Object.values(QT.positions).reduce((sum, p) => sum + p.shares * p.cost, 0));
-    const rec = { start: QT.firstTrade || QT.start, end: Date.now(), startValue: QTC.QT_START, endValue: +v.toFixed(2), trades: QT.trades.length, days: QT.equity.length, strategy: QT.strategy, reason: "Paper execution audit — restarted at $30,000",
+    const rec = { start: QT.firstTrade || QT.start, end: Date.now(), startValue: QTC.QT_START, endValue: +v.toFixed(2), trades: QT.trades.length, days: QT.equity.length, strategy: QT.strategy, reason: BOT_RESET_REASON,
       marked: last ? "last recorded value" : "cost basis (no recorded value)" };
     await archivePush("quant", { ...rec, tradeLog: QT.trades, equity: QT.equity, decisions: QT.decisions });
     runs.unshift(rec);
