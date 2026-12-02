@@ -1842,11 +1842,19 @@ function raceStart() {
   if (!raceLoading) raceLoading = raceRead().catch((e) => { raceLoading = null; diagErr("swing", e); return null; });
   return raceLoading;
 }
-async function raceRead() {
+// Read the saved race start without creating one (My Trader follows the bots; it never starts a race of its own).
+let racePeekV = null;
+async function racePeek() {
+  if (racePeekV) return racePeekV;
+  if (raceLoading) { const r = await raceLoading; if (r) return (racePeekV = r); }
+  const r = await raceRead(false).catch(() => null);
+  return r ? (racePeekV = r) : null;
+}
+async function raceRead(create = true) {
   const parse = (x) => { try { const r = typeof x === "string" ? JSON.parse(x) : null; return r && r.spx0 > 0 && r.at > 0 ? r : null; } catch { return null; } };
   let r = parse(await upCmd(["GET", RACE_KEY]).catch(() => null));
   if (!r) { try { r = parse(fs.readFileSync(RACE_FILE, "utf8")); } catch {} }
-  if (r) return r;
+  if (r || !create) return r;
   const px = (await quote("^GSPC")).price;
   if (!(px > 0)) throw new Error("No S&P 500 quote for the shared race start");
   r = { id: BOT_RESET_ID, at: Date.now(), spx0: px };
@@ -2730,9 +2738,12 @@ function mtOpenFn(m, quotes = {}) {
 }
 async function mtTick() {
   return mtLocked(async () => {
-    const st = await mtLoad(); if (!st.firstTrade && !st.pending.length) return;
+    const st = await mtLoad(), race = await racePeek();
+    if (!st.firstTrade && !st.pending.length && !st.race && !race) return;
     const m = await apMarketOpen(), syms = [...new Set([...Object.keys(st.positions), ...st.pending.map((o) => o.sym)])];
     const q = (await getQuotes([...syms, "^GSPC"])).quotes;
+    const joined = race && MYT.joinRace(st, race, { day: etParts(new Date(race.at)).day, value: MYT.value(st, Object.fromEntries(Object.keys(st.positions).filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price]))).value });
+    if (joined) st.lastSaved = 0; // save right away
     const done = MYT.work(st, q, { now: Date.now(), open: mtOpenFn(m, q) });
     const fee = MYT.borrow(st, { day: etParts().day, px: Object.fromEntries(Object.keys(st.positions).filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price])) });
     await mtMark(st, q);
@@ -2759,8 +2770,10 @@ async function mtView() {
     return { sym: s, dir: short ? "short" : "long", shares: p.shares, cost: +p.cost.toFixed(4), price: px, value: +val.toFixed(2), pnl: px == null ? null : +((short ? p.cost - px : px - p.cost) * p.shares * mult).toFixed(2), mult, assetClass: INST.assetClassOf(s, q[s] && q[s].instrumentType), pnlPct: px == null ? null : short ? 1 - px / p.cost : px / p.cost - 1,
       dayPct: q[s] ? q[s].changePct ?? null : null, weight: v.value > 0 ? val / v.value : null, at: p.at, priced: px != null, autoCoverAt: short ? +(p.cost * (1 + MYT.SHORT_STOP)).toFixed(2) : null }; })
     .sort((a, b) => b.value - a.value);
-  return { startValue: st.start, value: v.value, cash: st.cash, positions, pending: st.pending, trades: st.trades.slice(0, 300), equity: st.equity, intraday: st.intraday, spx0: st.spx0,
-    spxNow: q["^GSPC"] && q["^GSPC"].price > 0 ? q["^GSPC"].price : null, firstTrade: st.firstTrade, marketOpen: !!m.open, unpriced: v.missing, stats: MYT.stats(st),
+  const rv = MYT.raceView(st); // S&P comparison window: the shared race start when joined (same S&P as the bots)
+  return { startValue: rv.startValue, value: v.value, cash: st.cash, positions, pending: st.pending, trades: st.trades.slice(0, 300), equity: rv.equity, intraday: st.intraday, spx0: rv.spx0,
+    race: st.race || null, lifetime: { startValue: st.start, spx0: st.spx0, firstTrade: st.firstTrade },
+    spxNow: q["^GSPC"] && q["^GSPC"].price > 0 ? q["^GSPC"].price : null, firstTrade: rv.since, marketOpen: !!m.open, unpriced: v.missing, stats: MYT.stats(st),
     buyingPower: MYT.buyingPower(st, pxMap), shortReserve: +MYT.shortReserve(st, pxMap).toFixed(2),
     rules: { cost: MYT.COST, start: MYT.START, maxQuoteAge: MYT.MAX_QUOTE_AGE, borrowYr: MYT.BORROW_YR, shortStop: MYT.SHORT_STOP }, durable: mtStore.durable };
 }
@@ -4125,9 +4138,9 @@ async function leaderboard() {
   };
   try { // the owner's own account joins once it has made a trade
     const st = await mtLoad();
-    if (st.firstTrade) { const syms = Object.keys(st.positions); let q = {}; try { q = (await getQuotes(syms)).quotes; } catch {}
-      const v = MYT.value(st, Object.fromEntries(syms.filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price]))).value, ms = MYT.stats(st);
-      bots.me = { value: v, start: st.start, spx0: st.spx0, eq: st.equity, run: 1, since: st.firstTrade, strategy: null, trades: ms.fills, costs: ms.costs, pnls: st.trades.filter((t) => (t.side === "SELL" || t.side === "COVER") && t.pnl != null).map((t) => t.pnl),
+    if (st.firstTrade || st.race) { const syms = Object.keys(st.positions); let q = {}; try { q = (await getQuotes(syms)).quotes; } catch {}
+      const v = MYT.value(st, Object.fromEntries(syms.filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price]))).value, ms = MYT.stats(st), rv = MYT.raceView(st);
+      bots.me = { value: v, start: rv.startValue, spx0: rv.spx0, eq: rv.equity, run: 1, since: rv.since, strategy: null, trades: ms.fills, costs: ms.costs, pnls: st.trades.filter((t) => (t.side === "SELL" || t.side === "COVER") && t.pnl != null).map((t) => t.pnl),
         exposure: v > 0 ? Object.values(st.positions).reduce((a, p) => a + p.shares * p.cost, 0) / v : null, latest: st.trades[0] ? `${st.trades[0].side} ${st.trades[0].sym}${st.trades[0].note ? ": " + st.trades[0].note.slice(0, 140) : ""}` : "No trades yet", thesis: null }; }
   } catch {}
   const out = { t: Date.now(), today, spxNow, limits: COMP.LIMITS, periods: COMP.PERIODS.map(([k, label]) => ({ k, label })), boards: {}, traders: {} };

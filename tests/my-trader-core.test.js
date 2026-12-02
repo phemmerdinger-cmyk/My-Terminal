@@ -154,3 +154,32 @@ test("multi-asset: a delayed feed (Yahoo futures ~10 min) still counts as fresh 
   assert.equal(M.usable({ price: 1, marketTime: now - 11 * 60_000 }, now), false);
   assert.equal(M.usable({ price: 1, marketTime: now - 11 * 60_000, delayMin: 10 }, now), true);
 });
+
+test("shared S&P race: My Trader keeps its account but compares from the race start with the bots' S&P baseline", () => {
+  const M = require("../my-trader-core.js");
+  const race = { id: "r1", at: 1_000_000, spx0: 6000 };
+  // never traded: base is exactly the $30,000 start, and daily marks start even before a trade
+  const a = M.fresh(0);
+  assert.equal(M.joinRace(a, race, { day: "2026-12-02", value: 30000 }), true);
+  assert.deepEqual([a.race.base, a.race.spx0, a.race.at], [M.START, 6000, 1_000_000]);
+  assert.equal(M.joinRace(a, race, { day: "2026-12-02", value: 1 }), false, "joins a race only once");
+  M.mark(a, { day: "2026-12-02", value: 30000, spx: 6010, now: 1_000_100 });
+  assert.equal(a.equity.length, 1); assert.equal(a.spx0, null, "own lifetime baseline untouched");
+  const rv = M.raceView(a);
+  assert.deepEqual([rv.startValue, rv.spx0, rv.since, rv.race], [M.START, 6000, 1_000_000, true]);
+  // traded before the race: base is its own recorded mark near the start, older days are left out of the race window
+  const b = { ...M.fresh(0), firstTrade: 10, spx0: 5800, equity: [{ d: "2026-12-01", v: 31000, spx: 5900 }, { d: "2026-12-02", v: 31500, spx: 6020 }],
+    intraday: [{ t: 1_000_000 - 30 * 60_000, v: 30900 }, { t: 1_000_000 + 2 * 60_000, v: 31200 }] };
+  assert.equal(M.joinRace(b, race, { day: "2026-12-02", value: 31500 }), true);
+  assert.equal(b.race.base, 31200); assert.equal(b.race.baseAt, 1_000_000 + 2 * 60_000);
+  assert.deepEqual(M.raceView(b).equity.map((p) => p.d), ["2026-12-02"]);
+  assert.equal(b.spx0, 5800, "lifetime S&P baseline kept");
+  // traded before, no mark near the start: uses the live mark now; no value at all → doesn't join
+  const c = { ...M.fresh(0), firstTrade: 10 };
+  assert.equal(M.joinRace(c, race, { day: "2026-12-02", value: 0 }), false);
+  assert.equal(M.joinRace(c, race, { day: "2026-12-02", value: 29000, now: 2_000_000 }), true);
+  assert.deepEqual([c.race.base, c.race.baseAt], [29000, 2_000_000]);
+  // no race joined: lifetime view as before
+  assert.equal(M.raceView(M.fresh(0)).race, false);
+  assert.equal(M.joinRace(M.fresh(0), { id: "x", at: 1, spx0: null }, { day: "d" }), false);
+});

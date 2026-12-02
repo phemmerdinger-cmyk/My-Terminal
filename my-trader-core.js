@@ -126,8 +126,8 @@ function value(st, px) {
 }
 // one equity point per New York day (today's is overwritten until the day ends), and intraday points every few minutes.
 function mark(st, { day, value: v, spx, now = Date.now(), intradayEvery = 5 * 60_000 }) {
-  if (!st.firstTrade || !(v > 0)) return;
-  if (st.spx0 == null && spx > 0) st.spx0 = spx;
+  if (!(st.firstTrade || st.race) || !(v > 0)) return;
+  if (st.spx0 == null && spx > 0 && st.firstTrade) st.spx0 = spx;
   const last = st.equity[st.equity.length - 1];
   if (last && last.d === day) Object.assign(last, { v, spx: spx || last.spx }); else st.equity.push({ d: day, v, spx: spx || null });
   if (st.equity.length > 3000) st.equity.shift();
@@ -136,10 +136,32 @@ function mark(st, { day, value: v, spx, now = Date.now(), intradayEvery = 5 * 60
   if (!li || now - li.t >= intradayEvery) st.intraday.push({ t: now, v, spx: spx || null });
   if (st.intraday.length > 400) st.intraday.shift();
 }
+// Shared S&P race (the bots restarted together, see server.js raceStart): the account is NOT reset — trades, cash and
+// positions stay — but its race numbers run from its real value at the race start (base) against the same S&P baseline
+// (spx0) as the bots. Base: the $30,000 start if it had not traded by then (exact); otherwise its own recorded intraday
+// mark within 10 minutes of the start; otherwise its live mark now (baseAt says when). Never estimated.
+function joinRace(st, race, { value: v, day, now = Date.now() } = {}) {
+  if (!race || !(race.spx0 > 0) || !(race.at > 0) || !day) return false;
+  if (st.race && st.race.id === race.id) return false;
+  let base = null, baseAt = null;
+  if (!st.firstTrade || st.firstTrade > race.at) { base = st.start; baseAt = race.at; }
+  else {
+    const near = (st.intraday || []).filter((p) => p && p.v > 0 && Math.abs(p.t - race.at) <= 10 * 60_000).sort((a, b) => Math.abs(a.t - race.at) - Math.abs(b.t - race.at))[0];
+    if (near) { base = near.v; baseAt = near.t; } else if (v > 0) { base = v; baseAt = now; }
+  }
+  if (!(base > 0)) return false;
+  st.race = { id: race.id || null, at: race.at, day, spx0: race.spx0, base: r2(base), baseAt };
+  return true;
+}
+// What the S&P comparison uses: the race window when the account joined one, else its own lifetime from the first trade.
+function raceView(st) {
+  if (!st.race) return { startValue: st.start, spx0: st.spx0, since: st.firstTrade, equity: st.equity, race: false };
+  return { startValue: st.race.base, spx0: st.race.spx0, since: st.race.at, equity: st.equity.filter((p) => p.d >= st.race.day), race: true };
+}
 function stats(st) {
   const closed = st.trades.filter((t) => (t.side === "SELL" || t.side === "COVER") && Number.isFinite(t.pnl)), w = closed.filter((t) => t.pnl > 0);
   const gw = w.reduce((a, t) => a + t.pnl, 0), gl = -closed.filter((t) => t.pnl <= 0).reduce((a, t) => a + t.pnl, 0);
   return { closed: closed.length, wins: w.length, winRate: closed.length ? w.length / closed.length : null, realized: r2(gw - gl), profitFactor: gl > 0 ? r2(gw / gl) : null,
     costs: r2(st.trades.reduce((a, t) => a + (t.cost || 0), 0)), borrow: r2(st.borrowPaid || 0), fills: st.trades.filter((t) => SIDES.includes(t.side)).length };
 }
-module.exports = { tickFill, multOf, START, COST, MAX_QUOTE_AGE, BORROW_YR, SHORT_STOP, SIDES, fresh, usable, validate, place, work, cancel, value, mark, stats, borrow, buyingPower, shortReserve };
+module.exports = { tickFill, multOf, START, COST, MAX_QUOTE_AGE, BORROW_YR, SHORT_STOP, SIDES, fresh, usable, validate, place, work, cancel, value, mark, joinRace, raceView, stats, borrow, buyingPower, shortReserve };
