@@ -88,3 +88,34 @@ test("intent checks: a bot that runs but doesn't do its job is reported, with th
   // outside market hours nothing about bars is said
   assert.deepEqual(D.checkIntent({ ...base, phase: "closed", day: { start: now - day, lastTrade: now, barsOk: 0, scans: 0 } }), []);
 });
+
+test("a restart of the same server is not 'another server'; a different host still is", () => {
+  const now = Date.parse("2026-12-02T17:40:00Z"), me = { id: "new", host: "marketdesk.duckdns.org", now };
+  assert.equal(D.otherServer({ id: "old", host: "marketdesk.duckdns.org", at: now - 8 * 60e3 }, me), null, "own earlier process after a restart");
+  assert.equal(D.otherServer({ id: "old", host: "MarketDesk.duckdns.org", at: now - 60e3 }, me), null, "host compare ignores case");
+  assert.equal(D.otherServer({ id: "new", host: "x.onrender.com", at: now - 60e3 }, me), null, "own heartbeat");
+  assert.equal(D.otherServer({ id: "r", host: "my-terminal-28tq.onrender.com", at: now - 20 * 60e3 }, me), null, "stale heartbeat");
+  const other = D.otherServer({ id: "r", host: "my-terminal-28tq.onrender.com", at: now - 3 * 60e3 }, me);
+  assert.equal(other.host, "my-terminal-28tq.onrender.com"); assert.ok(Math.abs(other.ageMin - 3) < 1e-9);
+});
+
+test("day-trader counters after a restart count from 0, not from the first check", () => {
+  const first = D.dayBase(null, "2026-12-02", { barsOk: 89, barsFail: 0, scans: 7 });
+  assert.deepEqual(first, { day: "2026-12-02", barsOk: 0, barsFail: 0, scans: 0 }, "this process's own scans today count");
+  assert.equal(D.dayBase(first, "2026-12-02", { barsOk: 200, barsFail: 1, scans: 30 }), first, "same day keeps the baseline");
+  assert.deepEqual(D.dayBase(first, "2026-12-03", { barsOk: 200, barsFail: 1, scans: 30 }), { day: "2026-12-03", barsOk: 200, barsFail: 1, scans: 30 }, "a new day starts from yesterday's totals");
+  // with the 0 baseline, 7 scans since the restart do not read as "hasn't scanned today"
+  const now = Date.parse("2026-12-02T17:40:00Z"), b = first;
+  const f = D.checkIntent({ now, phase: "regular", today: "2026-12-02", etMin: 760, day: { start: now - 864e5, lastTrade: now, barsOk: 89 - b.barsOk, barsFail: 0, scans: 7 - b.scans } });
+  assert.ok(!f.some((x) => x.key === "intent-day-not-scanning"));
+});
+
+test("a failed request in the health log names the path but never the query string", async () => {
+  const { createHealth, pathOf } = require("../data/health.js");
+  assert.equal(pathOf("https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json?token=abc"), " · /api/xbrl/companyfacts/CIK0000320193.json");
+  assert.equal(pathOf("https://finnhub.io/"), "");
+  const H = createHealth(() => 1000), f = H.track(async () => ({ ok: false, status: 400 }), (u) => u);
+  await f("https://data.sec.gov/submissions/CIK000000null.json?key=secret");
+  const e = H.view().errors[0];
+  assert.equal(e.source, "SEC EDGAR"); assert.equal(e.error, "HTTP 400 · /submissions/CIK000000null.json"); assert.ok(!/secret/.test(e.error));
+});

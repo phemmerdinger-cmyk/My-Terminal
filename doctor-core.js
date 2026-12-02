@@ -161,5 +161,19 @@
       labels: ["doctor"] };
   }
 
-  return { phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
+  // Another live copy of the bots = a fresh heartbeat from a different process on a DIFFERENT host. The same host with a
+  // new id is this server restarting (its old process's heartbeat is still fresh), not a second server.
+  function otherServer(hb, me) {
+    if (!hb || !me || hb.id === me.id || !(me.now - hb.at < 15 * MIN)) return null;
+    if (hb.host && me.host && String(hb.host).toLowerCase() === String(me.host).toLowerCase()) return null;
+    return { host: hb.host, ageMin: (me.now - hb.at) / MIN };
+  }
+  // Baseline for the day trader's cumulative counters. They start at 0 when the process starts, so the first check
+  // after a restart counts from 0 (everything this process did today), not from the counters' value at that moment.
+  function dayBase(prev, day, counters) {
+    if (prev && prev.day === day) return prev;
+    return prev ? { day, ...counters } : { day, barsOk: 0, barsFail: 0, scans: 0 };
+  }
+
+  return { phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, otherServer, dayBase, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
 });

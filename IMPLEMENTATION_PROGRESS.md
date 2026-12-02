@@ -3,6 +3,14 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### System Doctor fixes after the one-strategy deploy (2026-12-02)
+- "Another server is running the same bots" was this server's own previous process after the restart (same host, new id). `doctor-core.otherServer(hb, me)` ignores a heartbeat from the same host; a different host within 15 min is still flagged.
+- "Day trader hasn't scanned today" was a counting error after a restart: the baseline was taken at the first check, so earlier scans counted as 0. `doctor-core.dayBase` starts a new process's baseline at 0 (counters reset with the process).
+- Quant "Approved entries canceled by current desk risk checks": `qtExecute` now refreshes the desk's market mark (stale after 3 min, last refreshed at approval) and retries for the same 150 s as a late bar before canceling; the error now names the desk's reason. A strategy switch with no trades now also starts the quant book clean, and `qtDropPreStrategyState()` removes the old strategy's decisions/error/plan once (trades are never touched).
+- SEC EDGAR "37% success": failures were HTTP 400/404 with no request named. `data/health.js` failures now include the request path (no query string), so the Doctor shows which SEC request fails. Not yet fixed: the failing request itself.
+- Day trader status text now describes the opening-range breakout instead of the retired setups.
+- Tests: three new cases in `tests/doctor-core.test.js`. 438/438 pass.
+
 ### One published strategy per bot (2026-12-02)
 - Each paper bot now runs exactly one published strategy. New `STRATS` ids/versions archive the old runs and start fresh $30,000 runs on the next load.
   - Swing v5 `connors-rsi2` (server.js `apScore`/`apDecide`): Connors RSI(2) pullback on the 45 `AP_FALLBACK` large caps — at the opening scan, buy after a close above the 200-day with RSI(2) < 10 (deepest first, 10 equal slots); sell on a close above the 5-day, after 7 trading days, or an 8% stop (no trailing stop). The old multi-signal rules stay as `apScoreLegacy`/`apDecideLegacy` (not called).

@@ -3475,7 +3475,7 @@ async function dtView() {
     allForecasts: RISK.expectancy(SH.all.n, SH.all.sum, SH.all.sq), qualified: RISK.expectancy(SH.qual.n, SH.qual.sum, SH.qual.sq) };
   return { ...DT, kind: "day", diag: { market: BOTDIAG.market, ...BOTDIAG.day }, rawPositions: DT.positions, positions, value, startValue: DT_START, bustAt: DT_PAPER_FLOOR, spxNow, marketOpen: open, current, analytics: st, universe: DT_UNIVERSE, quantFactors: { day: DTQ.day, t: DTQ.t, weights: DTB.QW, labels: DT_QF, top: Object.entries(DTQ.by).sort((a, b) => b[1].score - a[1].score).slice(0, 8).map(([s, x]) => ({ sym: s, score: +x.score.toFixed(2), lead: x.lead })), bottom: Object.entries(DTQ.by).sort((a, b) => a[1].score - b[1].score).slice(0, 8).map(([s, x]) => ({ sym: s, score: +x.score.toFixed(2), lead: x.lead })) },
     research: { t: DTR.t, market: DTR.market, top: Object.entries(DTR.by).sort((a, b) => b[1].lean - a[1].lean).filter(([, x]) => Math.abs(x.lean) >= 0.08).map(([sym, x]) => ({ sym, lean: x.lean, reasons: x.reasons, spider: x.spider, swing: x.swing, quant: x.quant, sector: x.sector, grade: x.grade })) }, durable: !!(UP_URL && UP_TOKEN),
-    status: open ? (DT.day?.halted ? "Daily loss limit hit — entry pause" : `${DT.day?.reversalSignals || 0} ETF reversal setups · ${DT.day?.momentumSignals || 0} confirmed momentum setups today`) : "Market closed — returns at the opening bell; unmatched positions wait for an observed price",
+    status: open ? (DT.day?.halted ? "Daily loss limit hit — entry pause" : (() => { const o = DT.day?.orb || {}, n = Object.keys(o).length; return n ? `Opening range breakout today: ${Object.entries(o).map(([s, d]) => `${s} ${d}`).join(", ")}` : etParts().min < 575 ? "Waiting for the 9:30–9:34 opening range on SPY, QQQ, IWM, DIA" : "No opening range breakout today (none signaled in the 9:35–9:37 window)"; })()) : "Market closed — returns at the opening bell; unmatched positions wait for an observed price",
     strategy: { ...STRATS.day, active: DT.strategy || null }, researchMode: research, daily: (DT.daily || []).slice(-30),
     model: DTB.scorecard(DT.brain), pend: undefined, entries: undefined, legacyShadow: undefined, legacyResearch: undefined,
     orders: Object.entries(DT.entries).map(([sym, f]) => ({ sym, dir: f.idea.dir, at: f.fillAt * 1000 })),
@@ -3582,14 +3582,14 @@ function drExpect() { try { return process.env.DOCTOR_EXPECT ? JSON.parse(proces
 const lastT = (L) => (L || []).reduce((m, x) => Math.max(m, +x.t || 0), 0) || null;
 async function drIntentFacts(now, t, ph) {
   // per-day baselines for the day trader's cumulative counters
-  if (!DR.base || DR.base.day !== t.day) DR.base = { day: t.day, barsOk: BOTDIAG.day.barsOk, barsFail: BOTDIAG.day.barsFail, scans: BOTDIAG.day.scans || 0 };
+  DR.base = DRC.dayBase(DR.base, t.day, { barsOk: BOTDIAG.day.barsOk, barsFail: BOTDIAG.day.barsFail, scans: BOTDIAG.day.scans || 0 });
   const st = SPIDER ? SPIDER.status() : null, jobs = st ? st.stats.jobs : 0;
   if (!DR.spider || DR.spider.jobs !== jobs) DR.spider = { jobs, at: now };
   // two servers on one Upstash: each run leaves a heartbeat; another fresh one means a second copy is live
   let otherServer = null;
   if (UP_URL && UP_TOKEN) try {
     const hb = JSON.parse((await upCmd(["GET", "pft:doctor:heartbeat"])) || "null");
-    if (hb && hb.id !== DR_ID && now - hb.at < 15 * 60e3) otherServer = { host: hb.host, ageMin: (now - hb.at) / 60e3 };
+    otherServer = DRC.otherServer(hb, { id: DR_ID, host: DR_HOST, now });
     await upCmd(["SET", "pft:doctor:heartbeat", JSON.stringify({ id: DR_ID, host: DR_HOST, at: now }), "EX", 3600]);
   } catch {}
   let cashPct = null; try { const v = qtValue({}); if (v > 0) cashPct = (100 * QT.cash) / v; } catch {}
@@ -3653,8 +3653,8 @@ async function qtRead() {
     catch (error) { if (error.code !== "ENOENT") throw error; }
   }
   if (raw) QT = { ...qtFresh(), ...raw, resetId: raw.resetId };
-  const c1 = await qtResetCheck(), c2 = await qtVersionCheck();
-  if (c1 || c2) await qtCommit(QT);
+  const c1 = await qtResetCheck(), c2 = await qtVersionCheck(), c3 = qtDropPreStrategyState();
+  if (c1 || c2 || c3) await qtCommit(QT);
   qtLoaded = true;
 }
 // Strategy registry: a new Quant-trader version archives the run (marked at the last recorded value, not at cost) and starts a new one.
@@ -3667,8 +3667,22 @@ async function qtVersionCheck() {
       spxRet: QT.spx0 && last && last.s ? +((last.s / QT.spx0 - 1) * 100).toFixed(2) : null, strategy: QT.strategy || { id: "daniel-macro-quant", version: 1, note: "before the strategy registry" }, reason: `Strategy change → v${STRATS.quant.version}`, marked: last ? "last recorded daily value" : "cost basis (no recorded value)" };
     await archivePush("quant", { ...rec, tradeLog: QT.trades, equity: QT.equity, decisions: QT.decisions });
     QT = { ...qtFresh(), runs: [rec, ...(Array.isArray(QT.runs) ? QT.runs : [])] };
+  } else {
+    // nothing traded under the old rules: start clean anyway, so the old strategy's decisions, error and plan don't linger
+    QT = { ...qtFresh(), runs: Array.isArray(QT.runs) ? QT.runs : [] };
   }
   QT.strategy = { id: STRATS.quant.id, version: STRATS.quant.version, since: Date.now() };
+  return true;
+}
+// Leftovers from before the current strategy when the switch happened without trades (before the fix above):
+// decisions, the error and the plan made under the old rules are dropped once. Trades are never touched.
+function qtDropPreStrategyState() {
+  const since = QT.strategy && QT.strategy.since;
+  if (!since || (QT.trades && QT.trades.length)) return false;
+  const old = (QT.decisions || []).filter((d) => d.t < since);
+  if (!old.length && !(QT.pending && QT.pending.at < since)) return false;
+  QT = { ...QT, decisions: (QT.decisions || []).filter((d) => d.t >= since), pending: QT.pending && QT.pending.at >= since ? QT.pending : null,
+    lastError: null, lastDay: (QT.decisions || []).some((d) => d.t >= since) ? QT.lastDay : null, robust: null };
   return true;
 }
 async function qtResetCheck() {
@@ -3758,8 +3772,15 @@ async function qtExecute(t, started) {
     return;
   }
   if (!deskRisk.mayExecute()) {
-    await qtCommit({ ...QT, pending: null, lastError: "Approved entries canceled by current desk risk checks" });
-    return;
+    // The desk's market mark goes stale after 3 minutes and was last refreshed at approval: refresh it first, and keep
+    // retrying for the same 150 seconds as a late bar, before giving up on the day's rebalance.
+    await deskRisk.prepare(targets);
+    if (!deskRisk.mayExecute()) {
+      if (Date.now() <= (at + 150) * 1000) { setTimeout(qtTick, 12_000); return; }
+      const why = (() => { try { const v = deskRisk.view(); return v.error || v.reason || null; } catch { return null; } })();
+      await qtCommit({ ...QT, pending: null, lastError: `Approved entries canceled by current desk risk checks${why ? ` (${why})` : ""}` });
+      return;
+    }
   }
   const orders = plan.orders.map((o) => ({ ...o, shares: Math.min(o.shares, o.shares * o.approvalPrice / prices[o.sym]) }));
   await qtSettleOrders(plan, orders, prices, at, null);

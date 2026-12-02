@@ -17,6 +17,9 @@ function redact(s) {
     .replace(/\b(ghp|gho|github_pat)_[A-Za-z0-9_]+/g, "$1_***");
 }
 
+// which request failed (path only, no query string, so nothing secret), e.g. " · /api/xbrl/companyfacts/CIK0000320193.json"
+function pathOf(url) { try { const p = new URL(url).pathname; return p && p !== "/" ? " · " + p.slice(0, 90) : ""; } catch { return ""; } }
+
 function createHealth(now = () => Date.now()) {
   const H = { started: now(), sources: {}, errors: [] };
   function note(url, ok, err) {
@@ -30,7 +33,7 @@ function createHealth(now = () => Date.now()) {
   function track(fn, urlOf) {
     return async function (...a) {
       const u = urlOf(...a);
-      try { const r = await fn.apply(this, a); if (r && typeof r.ok === "boolean" && typeof r.status === "number" && !r.ok) note(u, false, "HTTP " + r.status); else note(u, true); return r; }
+      try { const r = await fn.apply(this, a); if (r && typeof r.ok === "boolean" && typeof r.status === "number" && !r.ok) note(u, false, "HTTP " + r.status + pathOf(u)); else note(u, true); return r; }
       catch (e) { note(u, false, e); throw e; }
     };
   }
@@ -47,4 +50,4 @@ function createHealth(now = () => Date.now()) {
   return { note, error, track, view, _H: H };
 }
 
-module.exports = { createHealth, hostLabel, redact };
+module.exports = { createHealth, hostLabel, redact, pathOf };
