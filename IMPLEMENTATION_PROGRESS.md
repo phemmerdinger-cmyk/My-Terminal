@@ -3,6 +3,12 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Head of Finance: reviews the bots and fixes them itself (2026-12-02)
+- `head-of-finance-core.js` (UMD, tested in `tests/head-of-finance-core.test.js`): a runbook over the System Doctor's findings, every Doctor run (10 min, Mon–Fri 6 AM–5 PM ET). Fixes itself: restart the swing/day loop (stalled, erroring, not scanning, bars failing), drop a quant plan that missed its window, clear a quant error so the next run starts clean — at most 3 tries per problem, 15 min apart. Hands off to the code fixer (GitHub issue via `drFile`, when `GITHUB_TOKEN` is set): code bugs at once, runbook problems still there after 3 tries, a data source failing for over a day. Never acts on owner-only calls (desk drawdown lock, a second live server). Problems that go away are closed in its log.
+- server.js: `HOF.review` runs after the Doctor's own quick heals in `drTick`; `hofAct()` performs the actions (reuses `drHeal` for loop restarts); `/api/doctor` adds `headOfFinance { status, log, open }`. Memory is per process (a restart starts a fresh review).
+- Bot HQ: the System Doctor card is now the Head of Finance card (status line, findings, its log).
+- The scheduled code fixer (a Claude Code cloud task on the owner's plan, outside the website, so no automatic paid AI calls from the site) reads the `doctor` GitHub issues. It needs `GITHUB_TOKEN` on the server to receive them.
+
 ### System Doctor fixes after the one-strategy deploy (2026-12-02)
 - "Another server is running the same bots" was this server's own previous process after the restart (same host, new id). `doctor-core.otherServer(hb, me)` ignores a heartbeat from the same host; a different host within 15 min is still flagged.
 - "Day trader hasn't scanned today" was a counting error after a restart: the baseline was taken at the first check, so earlier scans counted as 0. `doctor-core.dayBase` starts a new process's baseline at 0 (counters reset with the process).

@@ -107,13 +107,20 @@
     </div></div>`;
   }
   async function loadDr(run) { try { D.dr = await get("/api/doctor" + (run ? "?run=1" : "")); D.drErr = null; } catch (e) { D.drErr = e.message; } const b = $("drBox"); if (b) b.innerHTML = drHtml(); const btn = $("drRun"); if (btn) btn.onclick = () => { btn.disabled = true; btn.textContent = "Checking…"; loadDr(true); }; }
-  // System Doctor: what it checked, what it fixed on its own, and what needs a code change
+  // Head of Finance (runs on the System Doctor's checks): what it checked, what it fixed on its own, what it handed to
+  // the code fixer, and what only the owner can decide
   function drHtml() {
-    const d = D.dr; if (!d) return `<div class="card" style="margin-top:12px"><div class="ch">System Doctor</div><div class="cb">${D.drErr ? `<div class="err">${h(D.drErr)}</div>` : '<div class="empty">Loading…</div>'}</div></div>`;
+    const d = D.dr; if (!d) return `<div class="card" style="margin-top:12px"><div class="ch">Head of Finance</div><div class="cb">${D.drErr ? `<div class="err">${h(D.drErr)}</div>` : '<div class="empty">Loading…</div>'}</div></div>`;
     const tag = (x) => x.fix === "auto" ? '<span class="tag ok">Fixed itself</span>' : x.fix === "code" ? '<span class="tag bad">Needs code fix</span>' : x.fix === "review" ? '<span class="tag warn">Not doing its job</span>' : (x.key === "intent-two-servers" || x.key === "intent-desk-locked") ? '<span class="tag bad">Action needed</span>' : '<span class="tag warn">Watching</span>';
     const fs = d.findings.map((x) => `<div class="row" style="display:block">${tag(x)} ${h(x.text)}${x.issue ? ` · <a href="${h(x.issue.url)}" target="_blank" rel="noopener">issue #${x.issue.number}</a>` : ""}${x.healed && x.healed.action ? `<div class="note">Action: ${h(x.healed.action.replace(/-/g, " "))}</div>` : ""}</div>`).join("");
-    return `<div class="card" style="margin-top:12px"><div class="ch">System Doctor <em>· ${d.at ? "last check " + h(when(d.at)) : "no check yet"} · ${h(d.schedule)}</em> <button class="btn" id="drRun" style="float:right;font-size:11px;padding:2px 8px">Check now</button></div><div class="cb">
-      ${d.at ? (fs || '<div class="note">All clear: quotes, pre-market math, the 1D chart, bot loops, server errors and your browser all checked out.</div>') : '<div class="empty">The first check runs a few minutes after the server starts.</div>'}
+    const hf = d.headOfFinance, lvl = hf && hf.status ? hf.status.level : "ok";
+    const hfTag = lvl === "ok" ? '<span class="tag ok">All good</span>' : lvl === "owner" ? '<span class="tag bad">Needs you</span>' : lvl === "code" ? '<span class="tag bad">Code fixer</span>' : '<span class="tag warn">Working on it</span>';
+    const kindTag = { fix: "Fixed", escalate: "Handed off", resolved: "Resolved" };
+    const hfLog = hf && hf.log && hf.log.length ? `<div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">HEAD OF FINANCE LOG</div>${hf.log.slice(0, 8).map((x) => `<div class="note">${h(when(x.t))} · ${h(kindTag[x.kind] || x.kind)} · ${h(x.text)}</div>`).join("")}` : "";
+    return `<div class="card" style="margin-top:12px"><div class="ch">Head of Finance <em>· reviews every bot ${h(d.schedule)} · ${d.at ? "last review " + h(when(d.at)) : "no review yet"}</em> <button class="btn" id="drRun" style="float:right;font-size:11px;padding:2px 8px">Check now</button></div><div class="cb">
+      ${hf && hf.status ? `<div class="row" style="display:block">${hfTag} ${h(hf.status.text)}</div>` : ""}
+      ${d.at ? (fs || '<div class="note">All clear: quotes, pre-market math, the 1D chart, bot loops, server errors and your browser all checked out.</div>') : '<div class="empty">The first review runs a few minutes after the server starts.</div>'}
+      ${hfLog}
       ${d.heals.length ? `<div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">RECENT AUTOMATIC FIXES</div>${d.heals.slice(0, 6).map((x) => `<div class="note">${h(when(x.t))} · ${h(x.action.replace(/-/g, " "))} · ${h(x.text)}</div>`).join("")}` : ""}
       <div class="note">${d.github.on ? "Code-level bugs are filed as GitHub issues for the scheduled fixer." : "Code-level bugs are listed here. Add a GITHUB_TOKEN on Render to have them filed for the scheduled fixer."}${d.github.error ? " GitHub: " + h(d.github.error) : ""}</div>
     </div></div>`;

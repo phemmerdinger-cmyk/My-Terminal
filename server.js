@@ -3547,7 +3547,8 @@ if (DEPLOY.runJobs) setTimeout(() => { pmTick(); setInterval(pmTick, 5 * 60e3).u
 // With GITHUB_TOKEN (fine-grained, Issues: write on this repo only) set, each code-level bug is filed once as a GitHub
 // issue labelled "doctor" for the scheduled fixer. Free: GitHub's API, no paid services.
 const DRC = require("./doctor-core.js");
-const DR = { at: 0, findings: [], heals: [], issues: {}, client: [], filedToday: { day: "", n: 0 }, runs: 0 };
+const HOF = require("./head-of-finance-core.js");
+const DR = { at: 0, findings: [], heals: [], issues: {}, client: [], filedToday: { day: "", n: 0 }, runs: 0, hof: HOF.fresh(), hofStatus: null };
 async function drHeal(x) {
   const h = DRC.healFor(x); if (!h) return null;
   try {
@@ -3618,12 +3619,36 @@ async function drTick(force = false) {
   if (warm) try { found.push(...DRC.checkIntent(await drIntentFacts(now, t, ph), drExpect())); } catch (e) { found.push({ key: "intent-check-failed", sev: "warn", area: "bots", fix: "code", text: "The 'working as intended' checks failed: " + String(e.message || e).slice(0, 120), evidence: {} }); }
   const prev = Object.fromEntries(DR.findings.map((x) => [x.key, x]));
   DR.findings = found.map((x) => ({ ...x, first: prev[x.key] ? prev[x.key].first : now }));
-  for (const x of DR.findings) { if (x.fix === "auto") x.healed = await drHeal(x); else if (x.fix === "code") await drFile(x); }
+  for (const x of DR.findings) { if (x.fix === "auto") x.healed = await drHeal(x); }
+  // Head of Finance: fixes the bots' own problems from its runbook, hands the rest to the code fixer, leaves owner calls alone
+  const hof = HOF.review(DR.findings, DR.hof, now); DR.hof = hof.mem; DR.hofStatus = hof.status;
+  for (const a of hof.actions) { const x = DR.findings.find((f) => f.key === a.key); const r = await hofAct(a); if (x) x.healed = r; }
+  for (const e of hof.escalate) { const x = DR.findings.find((f) => f.key === e.key); if (x) await drFile({ ...x, text: `${x.text} (${e.why})` }); }
   DR.at = now; DR.runs++;
+}
+// The Head of Finance's own fixes. Each is safe to repeat; none changes money limits or the desk lock.
+async function hofAct(a) {
+  try {
+    if (a.action === "restart-swing" || a.action === "restart-day") {
+      const r = await drHeal({ key: a.action === "restart-swing" ? "bot-swing-stalled" : "bot-day-stalled", fix: "auto", text: a.why });
+      if (!r) return { t: Date.now(), key: a.key, action: a.action, skipped: "loop is still inside a tick" };
+      return r;
+    }
+    if (a.action === "quant-clear-missed") {
+      if (!qtLoaded) await qtLoad();
+      if (QT.pending && QT.pending.executeDay < etParts().day) await qtCommit({ ...QT, pending: null, lastError: null });
+    } else if (a.action === "quant-retry") {
+      if (!qtLoaded) await qtLoad();
+      if (QT.lastError && !qtBusy) await qtCommit({ ...QT, lastError: null });
+    }
+    const rec = { t: Date.now(), key: a.key, action: a.action, text: a.why };
+    DR.heals.unshift(rec); DR.heals = DR.heals.slice(0, 60); return rec;
+  } catch (e) { return { t: Date.now(), key: a.key, action: a.action, failed: String(e.message || e) }; }
 }
 const drView = () => ({ at: DR.at, runs: DR.runs, awake: DM.awakeWindow(), findings: DR.findings.map((x) => ({ ...x, issue: DR.issues[x.key] || null })), heals: DR.heals.slice(0, 20),
   github: { on: !!process.env.GITHUB_TOKEN, error: DR.githubError || null }, schedule: "every 10 min, Mon–Fri 6:00 AM–5:00 PM ET",
-  expectations: DRC.mergeExpect(drExpect()) });
+  expectations: DRC.mergeExpect(drExpect()),
+  headOfFinance: { status: DR.hofStatus || HOF.status({ actions: [], escalate: [], owner: [], watch: [], open: 0 }), log: DR.hof.log.slice(0, 20), open: Object.keys(DR.hof.open).length, maxTries: HOF.MAX_TRIES } });
 if (DEPLOY.runJobs) setTimeout(() => { drTick(); setInterval(drTick, 10 * 60e3).unref(); }, 3 * 60_000);
 
 // ---------------------------------------------------------------- Quant Trader (third paper bot): systematic, uses the Quant Lab's math
