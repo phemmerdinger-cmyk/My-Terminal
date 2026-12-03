@@ -91,13 +91,11 @@ test("the in-site reader only fetches allowlisted public-domain hosts over https
   }
 });
 
-test("only the dashboard allows outgoing frames from known news publishers", async () => {
+test("no page allows outgoing frames (publisher pages open on the publisher's site, not inside Market Desk)", async () => {
   const cookie = (await login("test-site-password-123")).headers.get("set-cookie").split(";")[0];
   const dashboard = await get("/", { cookie });
   const policy = dashboard.headers.get("content-security-policy");
-  const frames = policy.split(";").find((directive) => directive.trimStart().startsWith("frame-src ")).trim().split(/\s+/).slice(1);
-  assert.ok(frames.includes("https://www.cnbc.com") || frames.includes("https://*.cnbc.com"));
-  assert.ok(frames.every((source) => /^https:\/\/(?:\*\.)?[\w.]+$/.test(source)));
+  assert.doesNotMatch(policy, /frame-src/);
   assert.match(policy, /frame-ancestors 'self'/);
   assert.equal(dashboard.headers.get("x-frame-options"), "SAMEORIGIN");
   for (const route of ["/login", "/trade"]) {

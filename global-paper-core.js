@@ -37,6 +37,14 @@ function marketReview(at = Date.now(), reviewedAt = 0) {
   return { day, active, needsReview: minute >= 540 && !reviewed, allowsOrders: minute < 540 || (!active && reviewed) };
 }
 
+// 9:30 AM–4:00 PM New York time on weekdays belongs to the US market: the three bots trade US stocks then, so the global
+// books open no new positions (exits, stops and session-end sales still run so nothing is left stranded).
+function usHours(at = Date.now()) {
+  const { minute } = localClock(at, "America/New_York");
+  const wd = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short" }).format(new Date(at));
+  return wd !== "Sat" && wd !== "Sun" && minute >= 570 && minute < 960;
+}
+
 function eligibleQuote(asset, quote, now, after = 0) {
   if (!PAPER.usableQuote(quote, now, after) || quote.delayMin > 0 || quote.reference) return false;
   if (asset.type === "equity") {
@@ -115,4 +123,4 @@ function quantSignal(asset, bars, position, price, equity) {
   return dollars > 0 ? { side: "BUY", amount: dollars, bar, why } : { side: "SELL", amount: -dollars, bar, why };
 }
 
-module.exports = { START, MARKETS, RULES, MINUTE, localClock, marketReview, eligibleQuote, completedBars, swingSignal, daySignal, quantSignal };
+module.exports = { START, MARKETS, RULES, MINUTE, localClock, usHours, marketReview, eligibleQuote, completedBars, swingSignal, daySignal, quantSignal };

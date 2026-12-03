@@ -15,7 +15,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}
 .td.no-markets.no-order{grid-template-columns:48px minmax(0,1fr) 0;grid-template-areas:"rail chart chart" "rail chart chart" "rail acct acct"}
 .td.no-account{grid-template-rows:minmax(0,1fr) minmax(0,1fr) 0}.td.no-account .acct{display:none}
 .td.no-markets .markets,.td.no-order .order{display:none}
-.td.full{padding:0;gap:0;grid-template-columns:0 1fr 0;grid-template-rows:1fr 0 0;grid-template-areas:"rail chart markets" "rail chart order" "rail acct acct"}
+.td.full{height:100vh;padding:0;gap:0;grid-template-columns:0 1fr 0;grid-template-rows:1fr 0 0;grid-template-areas:"rail chart markets" "rail chart order" "rail acct acct"}
 .td.full>*:not(.chart-card){display:none}.td.full .chart-card{border-radius:0;border:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 
@@ -26,6 +26,9 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}
 .rail-grp{display:flex;flex-direction:column;gap:3px}
 .rail-grp button{width:34px;height:30px;border:1px solid transparent;border-radius:6px;background:none;color:var(--dim);font-size:15px}
 .rail-grp button:hover{color:var(--text);background:var(--card2)}.rail-grp button.on{color:var(--orange);background:var(--sel);border-color:#3a2a10}
+#scrollMode{padding:0;font:700 8.5px var(--mono);border-color:var(--line2)}
+#scrollMode[aria-pressed="true"]{color:var(--amber);background:var(--sel);border-color:#564020}
+#scrollMode:focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
 .rail-lab{font:700 8.5px var(--mono);letter-spacing:.1em;color:var(--dim2);margin-top:8px}
 .rail-exit{margin-top:auto;color:var(--dim);text-decoration:none;font-size:16px;padding:6px}.rail-exit:hover{color:var(--orange)}
 
@@ -131,15 +134,21 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}
 .bots-rail button{font:700 10px var(--mono);color:var(--amber);border-color:var(--line2)}
 .bots-rail button:hover,.bots-rail button:focus-visible,.bots-rail button[aria-expanded="true"]{border-color:var(--orange);color:var(--amber);background:var(--sel)}
 .bot-chart-hint{position:absolute;left:8px;bottom:6px;z-index:7;max-width:calc(100% - 72px);margin:0;padding:3px 7px;border:1px solid var(--line2);border-radius:4px;background:#101010ed;color:var(--amber);font:600 10px var(--mono);pointer-events:none}
-.bot-panel{grid-area:1/3/2/4;z-index:10;border-color:var(--line2);font-size:13px}
+.td.bot-workspace:not(.full){grid-template-columns:48px minmax(0,1fr) 440px;grid-template-rows:minmax(0,0.85fr) minmax(0,1.15fr) 230px;grid-template-areas:"rail chart watch" "rail chart bot" "rail bot-account bot-account"}
+.td.bot-workspace> :is(.markets,.order,.acct){display:none}
+.td.bot-workspace [data-panel]{display:none}
+.bot-watchlist{grid-area:watch}
+.bot-account{grid-area:bot-account}
+.bot-panel{grid-area:bot;border-color:var(--line2);font-size:13px}
 .bot-heading,.bot-controls{display:flex;flex:none;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 11px;border-bottom:1px solid var(--line)}
 .bot-heading h2{margin:0;font-size:16px}.bot-close{margin-left:auto;border-color:var(--line2)}
+.bot-watchlist .bot-heading h2{font-size:13px}
 .bot-mode{color:var(--amber);font:700 10px var(--mono);text-transform:uppercase;letter-spacing:.05em}
 .bot-controls{padding-block:5px;justify-content:space-between;gap:4px 8px}
 .bot-live-state{color:var(--dim);font:600 10.5px var(--mono)}
 .bot-controls .tbtn{border-color:var(--line2)}
 .bot-controls .tbtn[aria-pressed="true"]{background:var(--sel);border-color:#564020;color:var(--amber)}
-.bot-panel :focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
+.td.bot-workspace :is(.bot-panel,.bot-watchlist,.bot-account) :focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
 .bot-run{margin:0 0 9px;padding:6px 8px;border-radius:4px;background:var(--sel);color:var(--amber);font-size:11.5px;overflow-wrap:anywhere}
 .bot-run:empty,.bot-why:empty,.bot-live-state:empty{display:none}
 .bot-run.down{color:var(--down)}
@@ -166,17 +175,38 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}
 .bot-table .mono{white-space:nowrap}
 .bot-symbol{padding:0;border:0;background:none;color:var(--amber);font-weight:700;text-decoration:underline;text-underline-offset:2px}
 .bot-body .empty{margin:0;padding:3px 0;color:var(--dim)}
-
-@media (width > 1100px){
-  .td:not(.full):has(>.bot-panel:not([hidden]))>.markets{visibility:hidden}
-  .td.no-order>.bot-panel{grid-row-end:3}
-  .td.no-markets:not(.full):has(>.bot-panel:not([hidden])){grid-template-areas:"rail chart ." "rail chart order" "rail acct acct"}
-  .td.no-markets.no-order:not(.full):has(>.bot-panel:not([hidden])){grid-template-columns:48px minmax(0,1fr) 440px}
-}
+.bot-activity{padding:0 11px}
+.bot-watchlist td:nth-child(2),.bot-watchlist th:nth-child(2){text-align:left}
+.bot-watchlist tr[aria-current="true"] td{background:var(--sel)}
+.bot-watchlist .bot-watch-open{margin-left:5px;color:var(--up);font-size:10px}
 @media (max-width:1100px){
   html,body{overflow:auto}
   .td{height:auto;grid-template-columns:44px minmax(0,1fr);grid-template-rows:62vh auto auto auto;grid-template-areas:"rail chart" "rail markets" "rail order" "rail acct"}
   .acct{min-height:260px}.markets{max-height:360px}
-  .td:not(.full):has(>.bot-panel:not([hidden])){grid-template-columns:44px minmax(0,1fr);grid-template-rows:62vh auto auto auto auto;grid-template-areas:"rail chart" "rail bot" "rail markets" "rail order" "rail acct"}
+  .td.bot-workspace:not(.full){grid-template-columns:44px minmax(0,1fr);grid-template-rows:62vh auto auto auto;grid-template-areas:"rail chart" "rail watch" "rail bot" "rail bot-account"}
+  .td.bot-workspace:not(.full) :is(.tbar,.bbar){flex-wrap:wrap}
+  .bot-watchlist{min-height:140px;max-height:300px}
   .bot-panel{grid-area:bot;max-height: min(65vh,460px)}
+  .bot-account{min-height:260px;max-height:420px}
+}
+
+/* The expanded layout scrolls at page level and keeps the rail in reach. */
+html:has(.td.roomy:not(.full)){overflow-y:auto}
+body:has(>.td.roomy:not(.full)){height:auto;overflow:visible}
+.td.roomy:not(.full){height:auto;min-height:100vh}
+.td.roomy:not(.full)>.rail{position:sticky;top:6px;align-self:start;max-height:calc(100dvh - 12px);z-index:12}
+.td.roomy:not(.full) :is(.tbar,.bbar){flex-wrap:wrap}
+
+@media (width > 1100px){
+  .td.roomy:not(.full){grid-template-rows:minmax(320px,40vh) minmax(430px,48vh) minmax(360px,46vh)}
+  .td.roomy.no-account:not(.full){grid-template-rows:minmax(320px,40vh) minmax(430px,48vh) 0}
+  .td.roomy.bot-workspace:not(.full){grid-template-rows:minmax(320px,40vh) minmax(430px,48vh) minmax(360px,46vh)}
+}
+
+@media (max-width:1100px){
+  .td.roomy:not(.full){grid-template-rows:minmax(460px,65vh) auto auto auto}
+  .td.roomy.bot-workspace:not(.full){grid-template-rows:minmax(460px,65vh) auto auto auto}
+  .td.roomy:not(.full) .markets{min-height:360px;max-height:480px}
+  .td.roomy:not(.full) :is(.acct,.bot-account){min-height:360px}
+  .td.roomy:not(.full) .bot-panel{max-height:min(76vh,540px)}
 }

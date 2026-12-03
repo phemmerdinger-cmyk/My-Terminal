@@ -53,9 +53,13 @@ function buildBriefing({ slot, slots, session, dataDay, ST, DISC, trader, now, s
   sections.push({ key: "indexes", title: "Major index movements", why: "Comparing indexes shows which part of the market (growth, value, small caps, rates, commodities) is driving the day.", items: s2, table, empty: table.length ? null : "Index data not collected yet." });
 
   // 3) news
-  const s3 = (nd ? nd.top : []).slice(0, 7).map((n) => ({ text: n.title, kind: "fact", src: n.source, url: n.link, at: n.time, tickers: n.tickers, tone: n.tone, tag: n.trending ? "top story" : null }));
+  const s3 = (nd ? nd.top : []).slice(0, 7).map((n) => ({ text: n.title, kind: "fact", src: n.source, url: n.link, at: n.time, tickers: n.tickers, tone: n.tone,
+    tag: n.access === "article" ? "article read" : n.access === "publisher-summary" ? "publisher summary" : "headline only",
+    detail: [...(n.points?.length ? n.points : n.detail ? [n.detail] : []),
+      ...(n.figures?.length ? [`Reported figures: ${n.figures.join(" · ")}`] : []), ...(n.dates?.length ? [`Dates mentioned: ${n.dates.join(" · ")}`] : [])].join(" · ") || null }));
+  if (nd?.coverage) s3.push({ text: `${nd.coverage.articles} articles read and ${nd.coverage.summaries} publisher summaries found across ${nd.coverage.checked} stories checked.`, kind: "fact", src: "Market Desk Analyst", at: nd.at });
   if (nd && nd.themes.length) s3.push({ text: `Most-covered themes: ${nd.themes.map((t) => `${t.name} (${t.n})`).join(", ")}`, kind: "fact", src: "Market Desk news feeds", at: nd.at });
-  add("news", "Most important market news", s3, "Ranked by Google/CNBC top-story status, headline tone, recency and whether it names a stock you hold.", "News has not been collected yet.");
+  add("news", "Most important market news", s3, "Source details accompany stories where the publisher page or summary was accessible.", "News has not been collected yet.");
 
   // 4) sectors
   const secs = (mk && mk.sectors) || [];

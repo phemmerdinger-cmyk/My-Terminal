@@ -12,7 +12,7 @@
   const IND = [["vol", "Volume", "#5d5d5d"], ["sma9", "SMA 9", "#4aa3ff"], ["sma20", "SMA 20", "#ffb340"], ["sma50", "SMA 50", "#e46cff"], ["ema9", "EMA 9", "#21c3c3"], ["vwap", "VWAP", "#d9d9d9"], ["rsi", "RSI 14", "#ffb340"], ["ext", "Extended hours", "#7a7a7a"]];
   const TYPES = [["candle", "Candles", "🕯"], ["bar", "Bars", "┃"], ["line", "Line", "〰"], ["area", "Area", "◢"]];
   const RANGES = [["1d", "1m"], ["5d", "5m"], ["1M", "15m"], ["3M", "1H"], ["1y", "1D"], ["5y", "1W"]];
-  const DEF = { sym: "SPY", tf: "5m", ctype: "candle", scale: "auto", cat: "US ETFs", fav: ["SPY", "EURUSD=X", "BTC-USD", "GC=F"], panels: { markets: true, order: true, account: true },
+  const DEF = { sym: "SPY", tf: "5m", ctype: "candle", scale: "auto", cat: "US ETFs", fav: ["SPY", "EURUSD=X", "BTC-USD", "GC=F"], panels: { markets: true, order: true, account: true }, scroll: false,
     ind: { vol: true, sma9: true, sma20: true, sma50: false, ema9: false, vwap: false, rsi: true, ext: false }, draw: {} };
 
   // ---- saved layout (personal store when available, else this browser)
@@ -25,7 +25,7 @@
   let watchedBot = null;
   const chartSymbol = () => watchedBot?.symbol || S.sym;
   if (!T.TIMEFRAMES[S.tf]) S.tf = "5m";
-  const save = () => store.set({ sym: S.sym, tf: S.tf, ctype: S.ctype, scale: S.scale, cat: S.cat, fav: S.fav, panels: S.panels, ind: S.ind, draw: S.draw, watch: S.watch });
+  const save = () => store.set({ sym: S.sym, tf: S.tf, ctype: S.ctype, scale: S.scale, cat: S.cat, fav: S.fav, panels: S.panels, scroll: S.scroll, ind: S.ind, draw: S.draw, watch: S.watch });
 
   async function api(path, opts) {
     const r = await fetch(path, { credentials: "same-origin", cache: "no-store", ...opts });
@@ -73,7 +73,7 @@
   const main = base($("chartMain")), sub = base($("chartRsi"));
   main.applyOptions({ timeScale: { tickMarkFormatter: (t) => (intraday() ? nyT(t) : nyD(t)) } });
   sub.applyOptions({ timeScale: { visible: false } });
-  let price = null, loadedChart = null, lastMarkers = "[]";
+  let price = null, loadedChart = null, lastMarkers = "[]", lastBotEntry = null;
   function makePrice() {
     if (price) main.removeSeries(price);
     const o = { priceLineVisible: true, lastValueVisible: true };
@@ -83,6 +83,7 @@
       : main.addCandlestickSeries({ ...o, upColor: "#21c37a", downColor: "#ff5c5c", borderVisible: false, wickUpColor: "#21c37a", wickDownColor: "#ff5c5c" });
     S.lines = { price: [], trend: S.lines.trend, pos: [] };
     lastMarkers = "[]";
+    lastBotEntry = null;
   }
   makePrice();
   const volume = main.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
@@ -142,9 +143,22 @@
   }
   // the open position's entry, stop loss and take profit on the chart, with their P&L
   function drawPosLines() {
+    const sym = chartSymbol();
+    const botPosition = loadedChart?.sym === sym && watchedBot?.data?.positions?.find((p) => p.sym === sym);
+    const botEntry = botPosition?.chartEntry ?? (botPosition && !botPosition.market ? botPosition.entry : null);
+    const key = watchedBot ? `${sym}:${botEntry}:${botPosition?.dir}` : null;
+    if (watchedBot && key === lastBotEntry) return;
+    lastBotEntry = key;
     for (const pl of S.lines.pos) try { price.removePriceLine(pl); } catch {}
     S.lines.pos = [];
-    if (watchedBot) return;
+    if (watchedBot) {
+      if (Number.isFinite(botEntry) && botEntry > 0) {
+        const short = botPosition.dir === "short";
+        S.lines.pos.push(price.createPriceLine({ price: botEntry, color: short ? "#ff5c5c" : "#21c37a", lineWidth: 1, lineStyle: 2,
+          axisLabelVisible: true, title: short ? "SHORT ENTRY" : "LONG ENTRY" }));
+      }
+      return;
+    }
     const p = S.acct && S.acct.positions.find((x) => x.sym === S.sym); if (!p) return;
     const lvl = (v) => T.levelPnl({ dir: p.dir, entry: p.cost, shares: p.shares, mult: p.mult || 1, level: v });
     const loc = p.local && p.price > 0 ? p.local.price / p.price : 1, at = (usd) => usd * loc; // local currency per US$
@@ -203,8 +217,19 @@
   $("typeBar").onclick = (e) => { const b = e.target.closest("[data-type]"); if (!b) return; S.ctype = b.dataset.type; save(); markBars(); makePrice(); price.setData(seriesData(S.candles)); drawLines(); drawBotMarkers(); };
   document.querySelector(".bbar").addEventListener("click", (e) => { const b = e.target.closest("[data-scale]"); if (!b) return; S.scale = b.dataset.scale === S.scale ? "auto" : b.dataset.scale; save(); applyScale(); });
   $("shot").onclick = () => { try { const cv = main.takeScreenshot(); cv.toBlob((bl) => { const a = document.createElement("a"); a.href = URL.createObjectURL(bl); a.download = `${disp(chartSymbol())}-${S.tf}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }); } catch {} };
-  $("full").onclick = () => { const on = !$("td").classList.contains("full"); $("td").classList.toggle("full", on); try { if (on && !document.fullscreenElement) document.documentElement.requestFullscreen(); else if (!on && document.fullscreenElement) document.exitFullscreen(); } catch {} };
-  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) $("td").classList.remove("full"); });
+  $("full").onclick = () => { const on = !$("td").classList.contains("full"); $("td").classList.toggle("full", on); applyScrollLayout(); try { if (on && !document.fullscreenElement) document.documentElement.requestFullscreen(); else if (!on && document.fullscreenElement) document.exitFullscreen(); } catch {} };
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) { $("td").classList.remove("full"); applyScrollLayout(); } });
+
+  function applyScrollLayout() {
+    const desk = $("td"), enabled = S.scroll === true;
+    desk.classList.toggle("roomy", enabled);
+    $("scrollMode").setAttribute("aria-pressed", String(enabled));
+    const chartScroll = !enabled || desk.classList.contains("full");
+    const controls = { handleScroll: { mouseWheel: chartScroll, vertTouchDrag: chartScroll }, handleScale: { mouseWheel: chartScroll } };
+    main.applyOptions(controls);
+    sub.applyOptions(controls);
+  }
+  $("scrollMode").onclick = () => { S.scroll = !S.scroll; applyScrollLayout(); save(); };
 
   // ---- panels on / off
   function applyPanels() {
@@ -216,8 +241,8 @@
   // ---- symbol change + command line (with worldwide search)
   function setSym(sym) {
     const s = T.cleanSym(sym); if (!s) return;
+    if (watchedBot) { setBotFollowing(false); watchSymbol(s); $("cmd").value = ""; return; }
     S.sym = s;
-    if (watchedBot) { watchedBot.symbol = null; setBotFollowing(false); updateBotChart(); }
     S.pend = null; save(); $("cmd").value = ""; S.review = false; if (S.edit && S.edit !== s) S.edit = null;
     renderOrder(); renderMarkets(); loadChart(true); loadQuotes([s]); $("fav").textContent = S.fav.includes(s) ? "★" : "☆";
   }
@@ -263,8 +288,10 @@
   $("fav").onclick = () => { const sym = chartSymbol(); S.fav = S.fav.includes(sym) ? S.fav.filter((x) => x !== sym) : [...S.fav, sym]; save(); $("fav").textContent = S.fav.includes(sym) ? "★" : "☆"; if (S.cat === "★ Favorites") { renderMarkets(); loadQuotes(S.fav); } };
 
   async function loadQuotes(extra = []) {
-    const want = [...new Set([S.sym, chartSymbol(), ...extra, ...listSyms(), ...((S.acct && S.acct.positions) || []).map((p) => p.sym)])].slice(0, 80);
+    const symbols = watchedBot ? [chartSymbol()] : [S.sym, ...listSyms(), ...(S.acct?.positions || []).map((p) => p.sym)];
+    const want = [...new Set([...symbols, ...extra])].slice(0, 80);
     for (let i = 0; i < want.length; i += 40) { try { const j = await api(`/api/quotes?symbols=${encodeURIComponent(want.slice(i, i + 40).join(","))}`); Object.assign(S.quotes, j.quotes); } catch {} }
+    if (watchedBot) { renderStatus(); legend(null); return; }
     const rates = [...new Set(Object.values(S.quotes).filter((q) => q && q.currency && q.currency !== "USD" && q.instrumentType !== "CURRENCY").map((q) => "USD" + T.majorOf(q.currency).ccy + "=X"))];
     if (rates.length) { try { const j = await api(`/api/quotes?symbols=${encodeURIComponent(rates.join(","))}`); Object.assign(S.quotes, j.quotes); } catch {} }
     renderMarkets(); renderStatus(); legend(null); if (!S.edit) renderEst(); else renderEditVals();
@@ -406,6 +433,7 @@
   // ---- live paper bot activity
   const BOT_NAMES = { swing: "Swing Trader", day: "Day Trader", quant: "Quant Trader" };
   const botPanel = $("botPanel"), botButtons = $("paperBots");
+  const botSurfaces = [botPanel, $("botWatchlist"), $("botAccount")];
   const detailTime = (at) => Number.isFinite(at) ? `<time datetime="${new Date(at).toISOString()}">${when(at)}</time>` : "";
   const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
@@ -424,7 +452,12 @@
     $("botChartHint").hidden = !watchedBot;
     if (watchedBot) setText("botChartHint", `Paper fills · ${BOT_NAMES[watchedBot.id]} · ${disp(chartSymbol())}`);
     setText("fav", S.fav.includes(chartSymbol()) ? "★" : "☆");
+    for (const row of $("botWatchRows").querySelectorAll("tr[data-watch-symbol]")) {
+      if (row.dataset.watchSymbol === chartSymbol()) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    }
     drawBotMarkers();
+    if (watchedBot) drawPosLines();
   }
 
   function watchSymbol(symbol) {
@@ -437,25 +470,63 @@
     return changed;
   }
 
-  function followLatest() {
-    const d = watchedBot.data;
-    return d ? watchSymbol(d.trades?.[0]?.sym || d.pending?.[0]?.sym || d.positions?.[0]?.sym) : false;
+  function botFocus(d) {
+    return d.focusSymbol || d.pending?.[0]?.sym || d.positions?.[0]?.sym ||
+      d.watchlist?.find((item) => item.active)?.sym || d.watchlist?.[0]?.sym || d.trades?.[0]?.sym;
   }
 
   function setBotFollowing(on) {
     watchedBot.follow = on;
     $("botFollow").setAttribute("aria-pressed", String(on));
-    if (on) followLatest();
+    const data = watchedBot.data;
+    if (on && data) watchSymbol(data.trades?.[0]?.sym || botFocus(data));
   }
 
   const tickerButton = (sym) => sym ? `<button class="bot-symbol" type="button" data-bot-symbol="${esc(sym)}" aria-label="Chart ${esc(disp(sym))}">${esc(disp(sym))}</button>` : "—";
   const moneyPnl = (n) => `<span class="mono ${cls(n)}">${T.usd(n)}</span>`;
 
   function botTable(title, headings, rows, empty) {
-    if (!rows.length) return `<h3>${title}</h3><p class="empty">${empty}</p>`;
+    if (!rows.length) return `<p class="empty">${empty}</p>`;
     const header = headings.map((label) => `<th scope="col">${label}</th>`).join("");
     const body = rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("");
-    return `<h3>${title}</h3><div class="bot-table"><table aria-label="${title}"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
+    return `<div class="bot-table"><table aria-label="${title}"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
+  }
+
+  function renderBotActivity(bot) {
+    if (!bot.data) return;
+    const { positions = [], pending = [], trades = [] } = bot.data;
+    let html;
+    if (bot.tab === "positions") {
+      const rows = positions.map((p) => [tickerButton(p.sym), p.dir === "short" ? "Short" : "Long", shn(p.shares),
+        p.market ? T.usd(p.entry, 4) : fpx(p.sym, p.entry), p.market ? T.usd(p.price, 4) : fpx(p.sym, p.price), moneyPnl(p.pnl)]);
+      html = botTable("Open positions", ["Symbol", "Side", "Shares", "Entry", "Last mark", "P&L"], rows, "No open positions.");
+    } else if (bot.tab === "pending") {
+      const rows = pending.map((o) => [tickerButton(o.sym), esc(o.side || "—"), esc(o.why || (o.executeDay ? `Scheduled for ${o.executeDay}` : "Queued"))]);
+      html = botTable("Pending orders", ["Symbol", "Side", "Reason"], rows, "No pending orders.");
+    } else {
+      const rows = trades.map((t) => `<li>${detailTime(t.t)}<b class="${/^(BUY|COVER)$/.test(t.side) ? "up" : "down"}">${esc(t.side || "—")}</b> ${tickerButton(t.sym)} · ${shn(t.shares)} @ ${t.market ? T.usd(t.price, 4) : fpx(t.sym, t.price)}${t.market ? ` · ${esc(t.market)}` : ""}${t.why ? `<p>${esc(t.why)}</p>` : ""}</li>`).join("");
+      html = rows ? `<ol class="bot-event-list" aria-label="Recent paper fills, Eastern time">${rows}</ol>` : '<p class="empty">No paper fills recorded.</p>';
+    }
+    if (html !== bot.activity) { $("botActivity").innerHTML = html; bot.activity = html; }
+  }
+
+  function setBotTab(bot, tab) {
+    bot.tab = tab;
+    for (const button of $("botTabs").querySelectorAll("[data-bot-view]")) {
+      const on = button.dataset.botView === tab;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
+    $("botActivity").scrollTop = 0;
+    renderBotActivity(bot);
+  }
+
+  function renderBotWatchlist(bot, d) {
+    const fromAccount = [...(d.pending || []), ...(d.positions || []), ...(d.trades || [])];
+    const watch = d.watchlist || [...new Map(fromAccount.map((row) => [row.sym, row])).values()];
+    const rows = watch.map((item) => `<tr data-watch-symbol="${esc(item.sym)}"><td>${tickerButton(item.sym)}</td><td>${esc(item.market || "—")}${item.active ? ' <span class="bot-watch-open">Open</span>' : ""}</td><td${item.at ? ` title="${esc(when(item.at))} ET"` : ""}>${fpx(item.sym, item.chartPrice ?? item.price)}</td></tr>`).join("");
+    const html = rows ? `<table aria-label="Bot watchlist"><thead><tr><th scope="col">Symbol</th><th scope="col">Market</th><th scope="col">Last price</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="empty">No instruments reported yet.</p>';
+    if (bot.watchlist !== html) { $("botWatchRows").innerHTML = html; bot.watchlist = html; }
   }
 
   function renderBot(bot, d) {
@@ -464,7 +535,8 @@
     const { title, why, phase } = d.activity || {};
     setText("botStatus", title || "Waiting for bot status");
     setText("botWhy", why || "");
-    setText("botLiveState", d.asOf ? `Live · ${nyFmt.format(new Date(d.asOf))} ET` : "Connected");
+    const worker = d.workerOnline === false ? "Worker offline" : d.workerOnline === true ? "Worker online" : "Live";
+    setText("botLiveState", d.asOf ? `${worker} · ${nyFmt.format(new Date(d.asOf))} ET` : worker);
     $("botStatus").classList.toggle("down", phase === "error");
 
     const positions = d.positions || [];
@@ -479,17 +551,8 @@
       $("botRuleList").innerHTML = [...rules, ...(d.global?.rules || [])].map((rule) => `<li>${esc(rule)}</li>`).join("");
     }
 
-    const pending = (d.pending || []).map((o) => [tickerButton(o.sym), esc(o.side || "—"), esc(o.why || (o.executeDay ? `Scheduled for ${o.executeDay}` : "Queued"))]);
-    const holdings = positions.map((p) => [tickerButton(p.sym), p.dir === "short" ? "Short" : "Long", shn(p.shares),
-      fpx(p.sym, p.entry), fpx(p.sym, p.price), moneyPnl(p.pnl)]);
-    const fills = (d.trades || []).slice(0, 6).map((t) => `<li>${detailTime(t.t)}<b class="${/^(BUY|COVER)$/.test(t.side) ? "up" : "down"}">${esc(t.side || "—")}</b> ${tickerButton(t.sym)} · ${shn(t.shares)} @ ${t.market ? T.usd(t.price, 4) : fpx(t.sym, t.price)}${t.market ? ` · ${esc(t.market)}` : ""}${t.why ? `<p>${esc(t.why)}</p>` : ""}</li>`).join("");
-    const activity = `<h3>Recent paper fills (ET)</h3>${fills ? `<ol class="bot-event-list">${fills}</ol>` : '<p class="empty">No paper fills recorded.</p>'}` +
-      (pending.length ? botTable("Pending orders", ["Symbol", "Side", "Reason"], pending) : "") +
-      botTable("Open positions", ["Symbol", "Side", "Shares", "Entry", "Last mark", "P&L"], holdings, "No open positions.");
-    if (bot.activity !== activity) {
-      $("botActivity").innerHTML = activity;
-      bot.activity = activity;
-    }
+    renderBotActivity(bot);
+    renderBotWatchlist(bot, d);
     const events = (d.events || []).slice(0, 8).map((e) => `<li>${detailTime(e.t)}<b>${esc(e.title)}</b>${e.sym ? ` · ${tickerButton(e.sym)}` : ""}${e.why ? `<p>${esc(e.why)}</p>` : ""}</li>`).join("");
     if (bot.events !== events) {
       $("botEvents").innerHTML = events ? `<h3>Recent decisions (ET)</h3><ol class="bot-event-list">${events}</ol>` : "";
@@ -497,9 +560,13 @@
     }
     $("botData").hidden = false;
 
-    const changedChart = bot.follow && followLatest();
     const latest = d.trades?.[0];
-    if (!changedChart && prior && latest?.sym === loadedChart?.sym && latest?.sym === chartSymbol() && latest.id !== prior.trades?.[0]?.id) loadChart(false);
+    const previous = prior?.trades?.[0];
+    const newFill = prior && latest && latest.id !== previous?.id && (!previous || latest.t >= previous.t);
+    const next = newFill ? latest.sym : !prior || d.focusSymbol !== prior.focusSymbol ? botFocus(d) : null;
+    const changedChart = bot.follow && next && watchSymbol(next);
+    if (!changedChart && !prior && loadedChart?.sym !== chartSymbol()) loadChart(true);
+    else if (!changedChart && newFill && latest.sym === chartSymbol()) loadChart(false);
     updateBotChart();
   }
 
@@ -512,22 +579,25 @@
     } catch (err) {
       if (watchedBot === bot) {
         setText("botLiveState", "Reconnecting…");
-        if (!bot.data) { setText("botStatus", "Live activity is unavailable"); setText("botWhy", err.message); }
+        if (!bot.data) {
+          setText("botStatus", "Live activity is unavailable"); setText("botWhy", err.message);
+          if (loadedChart?.sym !== chartSymbol()) loadChart(true);
+        }
       }
     } finally { bot.loading = false; }
   }
 
-  botButtons.onclick = async (event) => {
-    const button = event.target.closest("[data-bot]");
-    if (!button || watchedBot?.button === button) return;
+  async function selectBot(button, checkStrategy = true) {
+    if (!button || !Object.hasOwn(BOT_NAMES, button.dataset.bot)) return;
+    if (watchedBot?.button === button) { closeBotPanel(); return; }
     watchedBot?.button.setAttribute("aria-expanded", "false");
-    const bot = { id: button.dataset.bot, button, symbol: watchedBot?.symbol };
+    const bot = { id: button.dataset.bot, button, manualY: watchedBot?.manualY ?? window.scrollY };
     watchedBot = bot;
     button.setAttribute("aria-expanded", "true");
     setBotFollowing(true);
     setText("botTitle", BOT_NAMES[bot.id]);
     setText("botLiveState", "Connecting…");
-    setText("botRun", "Requesting a paper strategy check…");
+    setText("botRun", checkStrategy ? "Requesting a paper strategy check…" : "");
     setText("botStatus", "Waiting for bot status");
     setText("botWhy", "");
     $("botRun").classList.remove("down");
@@ -535,11 +605,17 @@
     $("botData").hidden = true;
     $("botStrategy").open = false;
     $("botBody").scrollTop = 0;
-    botPanel.hidden = false;
+    $("botWatchRows").innerHTML = '<p class="empty">Loading watchlist…</p>';
+    $("botActivity").innerHTML = '<p class="empty">Loading paper activity…</p>';
+    setBotTab(bot, "fills");
+    setBotWorkspace(true);
+    setBotLocation(bot.id);
+    window.scrollTo({ top: 0 });
     $("botClose").focus({ preventScroll: true });
     drawPosLines();
     updateBotChart();
     loadBotActivity(bot);
+    if (!checkStrategy) return;
     try {
       await api(`/api/trade/bot/run?id=${bot.id}`, { method: "POST", signal: AbortSignal.timeout(8500) });
       if (watchedBot === bot) setText("botRun", "");
@@ -550,29 +626,48 @@
       }
     }
     if (watchedBot === bot) loadBotActivity(bot);
-  };
+  }
+  botButtons.onclick = (event) => selectBot(event.target.closest("[data-bot]"));
+
+  function setBotLocation(id) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("bot", id);
+    else url.searchParams.delete("bot");
+    if (url.href !== location.href) history.replaceState(history.state, "", url);
+  }
+
+  function setBotWorkspace(on) {
+    $("td").classList.toggle("bot-workspace", on);
+    for (const section of botSurfaces) section.hidden = !on;
+  }
 
   function closeBotPanel() {
     if (!watchedBot) return;
-    const { button } = watchedBot;
+    const { button, manualY } = watchedBot;
     const changedChart = chartSymbol() !== S.sym;
     watchedBot = null;
-    botPanel.hidden = true;
+    setBotWorkspace(false);
+    setBotLocation(null);
     button.setAttribute("aria-expanded", "false");
     button.focus({ preventScroll: true });
     updateBotChart();
     if (changedChart) { S.pend = null; loadChart(true); }
     else drawPosLines();
+    loadAcct().then(() => { if (!watchedBot) { renderOrder(); loadQuotes(); } });
+    window.scrollTo({ top: manualY });
   }
   $("botClose").onclick = closeBotPanel;
   $("botFollow").onclick = () => setBotFollowing(!watchedBot.follow);
-  botPanel.addEventListener("click", (event) => {
-    const target = event.target.closest("[data-bot-symbol]");
-    if (target) { setBotFollowing(false); watchSymbol(target.dataset.botSymbol); }
-  });
-  botPanel.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { event.stopPropagation(); closeBotPanel(); }
-  });
+  $("botTabs").onclick = (event) => { const button = event.target.closest("[data-bot-view]"); if (button && watchedBot) setBotTab(watchedBot, button.dataset.botView); };
+  for (const section of botSurfaces) {
+    section.addEventListener("click", (event) => {
+      const target = event.target.closest("[data-bot-symbol], tr[data-watch-symbol]");
+      if (target && watchedBot) { setBotFollowing(false); watchSymbol(target.dataset.botSymbol || target.dataset.watchSymbol); }
+    });
+    section.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { event.stopPropagation(); closeBotPanel(); }
+    });
+  }
 
   function refreshWatchedBot() {
     if (!document.hidden && watchedBot) loadBotActivity(watchedBot);
@@ -581,9 +676,11 @@
   setInterval(refreshWatchedBot, 2500);
 
   // ---- start + live refresh
-  renderCats(); markBars(); applyScale(); applyPanels(); renderOrder(); renderMarkets(); $("fav").textContent = S.fav.includes(S.sym) ? "★" : "☆";
-  loadChart(true); loadAcct().then(() => { loadQuotes(); renderOrder(); });
-  setInterval(() => { if (!document.hidden) loadQuotes(); }, 15_000);
-  setInterval(() => { if (!document.hidden) loadAcct().then(() => { if (S.edit) renderEditVals(); }); }, 15_000);
-  setInterval(() => { if (!document.hidden && intraday()) loadChart(false); }, 45_000);
+  renderCats(); markBars(); applyScale(); applyPanels(); applyScrollLayout(); renderOrder(); renderMarkets(); $("fav").textContent = S.fav.includes(S.sym) ? "★" : "☆";
+  const linkedBot = new URLSearchParams(location.search).get("bot");
+  if (Object.hasOwn(BOT_NAMES, linkedBot)) selectBot(botButtons.querySelector(`[data-bot="${linkedBot}"]`), false);
+  else { loadChart(true); loadAcct().then(() => { if (!watchedBot) { loadQuotes(); renderOrder(); } }); }
+  setInterval(() => { if (!document.hidden) { loadQuotes(); if (watchedBot?.data) loadChart(false); } }, 15_000);
+  setInterval(() => { if (!document.hidden && !watchedBot) loadAcct().then(() => { if (S.edit) renderEditVals(); }); }, 15_000);
+  setInterval(() => { if (!document.hidden && !watchedBot && intraday()) loadChart(false); }, 45_000);
 })();

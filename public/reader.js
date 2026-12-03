@@ -5,15 +5,15 @@
    - Full text only for public-domain / public-record sources (Federal Reserve, BLS, BEA, Treasury, SEC filings).
    - Every other publisher: their own headline and summary, credited, plus a clearly labelled Market Desk briefing
      written by rules from the headline, live prices, related coverage and the analyst's stored research. It never
-     invents what the article says. A separate pane can show the publisher's page when the publisher allows it.
-   Text is escaped. Publisher pages load in an isolated iframe. */
+     invents what the article says. The original link is always one click away.
+   Nothing fetched from another site is inserted as HTML: all text goes through esc(). */
 (function () {
   "use strict";
   if (typeof S === "undefined") return;
   const LS = { saved: "md_saved_v1", size: "md_rd_size", panes: "md_rd_panes" };
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-  const R = { open: false, cur: null, list: [], filter: "all", q: "", art: null, publisher: null, size: load(LS.size, 17), panes: load(LS.panes, { left: true, right: true }), focus: false, tab: "art", saved: load(LS.saved, {}), req: 0 };
+  const R = { open: false, cur: null, list: [], filter: "all", q: "", art: null, size: load(LS.size, 17), panes: load(LS.panes, { left: true, right: true }), focus: false, tab: "art", saved: load(LS.saved, {}), req: 0 };
   const src = (i) => (typeof SRC !== "undefined" && SRC[i.source]) || { name: i.source || "News", short: i.source || "", c: "#8aa" };
   const when = (t) => (t ? new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " ET" : "");
   const short = (t) => { if (!t) return ""; const s = (Date.now() - t) / 1000; return s < 3600 ? Math.max(1, Math.round(s / 60)) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d"; };
@@ -28,77 +28,13 @@
       <div class="rdr-tabs"><button data-rt="feed">Feed</button><button data-rt="art" class="on">Article</button><button data-rt="intel">Intelligence</button></div>
       <div class="rdr-tools"><button data-ra="left" title="Show or hide the feed">☰</button><button data-ra="smaller" title="Smaller text">A−</button><button data-ra="bigger" title="Larger text">A+</button>
       <button data-ra="save" title="Save this article (S)">☆ Save</button><button data-ra="focus" title="Full-screen reading">⤢ Focus</button><button data-ra="right" title="Show or hide intelligence">◧</button>
-      <a class="rdr-orig" data-publisher target="_blank" rel="noopener noreferrer" aria-controls="rdrPublisher">Original</a><button data-ra="close" class="rdr-x" title="Close (Esc)">✕</button></div></div>
+      <a class="rdr-orig" target="_blank" rel="noopener noreferrer">Original ↗</a><button data-ra="close" class="rdr-x" title="Close (Esc)">✕</button></div></div>
     <div class="rdr-grid"><aside class="rdr-l"><div class="rdr-lh"><input id="rdrQ" placeholder="Search headlines, tickers…" autocomplete="off">
         <div class="rdr-f">${[["all", "All"], ["priority", "For you"], ["mine", "My stocks"], ["breaking", "Breaking"], ["official", "Official"], ["saved", "★ Saved"]].map(([k, l]) => `<button data-rf="${k}">${l}</button>`).join("")}</div></div><div class="rdr-list" id="rdrList"></div></aside>
       <main class="rdr-c"><div class="rdr-prog"><i id="rdrProg"></i></div><div class="rdr-scroll" id="rdrScroll"><article class="rdr-art" id="rdrArt"></article></div></main>
-      <aside class="rdr-r" id="rdrIntel"></aside></div>
-    <aside class="rdr-publisher" id="rdrPublisher" aria-labelledby="rdrPublisherName" hidden>
-      <header class="rdr-publisher-bar">
-        <h2 id="rdrPublisherName"></h2>
-        <button type="button" class="rdr-orig" data-ra="publisher-view" hidden>Show summary</button>
-        <a class="rdr-orig" id="rdrPublisherLink" target="_blank" rel="noopener noreferrer">Open publisher ↗</a>
-        <button type="button" class="rdr-orig rdr-x" data-ra="publisher-close" aria-label="Close publisher panel">✕</button>
-      </header>
-      <p class="rdr-publisher-note" id="rdrPublisherNote" role="status" hidden></p>
-      <div class="rdr-publisher-body" id="rdrPublisherBody"></div>
-    </aside>`;
+      <aside class="rdr-r" id="rdrIntel"></aside></div>`;
   document.body.appendChild(box);
   const $r = (sel) => box.querySelector(sel);
-
-  function articleURL(raw) {
-    let url; try { url = new URL(raw); } catch { return null; }
-    return url.protocol === "https:" && !url.username && !url.password && !url.port ? url.href : null;
-  }
-  const articleBody = (paras) => paras.map((p) => (p.h ? `<h3>${esc(p.t)}</h3>` : p.pre ? `<pre>${esc(p.t)}</pre>` : `<p>${esc(p.t)}</p>`)).join("");
-  const articleSummary = (i, a) => [i.summary, a?.description].filter(Boolean).map((x) => String(x).trim()).filter((x) => x.length > 20).sort((x, y) => y.length - x.length)[0];
-
-  function renderPublisher() {
-    if (!R.publisher || !R.cur) return;
-    const i = R.cur, a = R.art, name = a?.publisher || src(i).name, full = a?.full && a.paragraphs.length;
-    const frameURL = articleURL(a?.frameUrl), showFrame = frameURL && !full && !R.publisher.summary;
-    const frameNote = showFrame ? "If the page is unavailable here, open it on the publisher’s site." : "";
-    const unavailable = a?.frameBlocked ? "This publisher requires its site to open the full story." : "The full story is available from the publisher.";
-    const note = $r("#rdrPublisherNote"), body = $r("#rdrPublisherBody"), toggle = $r('[data-ra="publisher-view"]');
-    $r("#rdrPublisherName").textContent = name;
-    const link = $r("#rdrPublisherLink"), original = articleURL(a?.url || i.link);
-    link.hidden = !original;
-    if (original) link.href = original;
-    toggle.hidden = !frameURL || !!full;
-    toggle.textContent = showFrame ? "Show summary" : "Show publisher page";
-    note.textContent = !a ? "Checking publisher availability…" : frameNote || (!full && !frameURL ? unavailable : "");
-    note.hidden = !note.textContent;
-    if (showFrame) {
-      const frame = document.createElement("iframe");
-      frame.title = `Full story on ${name}`;
-      frame.setAttribute("sandbox", "allow-scripts");
-      frame.referrerPolicy = "no-referrer";
-      frame.src = frameURL;
-      body.replaceChildren(frame);
-      return;
-    }
-    const summary = articleSummary(i, a);
-    body.innerHTML = `<article class="rdr-art"><h1>${esc(cleanT((full && a.title) || i.title))}</h1>${full ? `<div class="rdr-body">${articleBody(a.paragraphs)}</div>` : `<section class="rdr-sum"><h4>Publisher summary</h4>${summary ? `<blockquote>${esc(summary)}</blockquote>` : "<p>No summary is available for this story.</p>"}</section>`}</article>`;
-    body.scrollTop = 0;
-  }
-
-  function openPublisher(trigger) {
-    R.publisher = { trigger, summary: false };
-    box.classList.add("publisher-open");
-    $r("#rdrPublisher").hidden = false;
-    renderPublisher();
-    $r('[data-ra="publisher-close"]').focus();
-  }
-
-  function closePublisher(restoreFocus = false) {
-    if (!R.publisher) return;
-    const { trigger } = R.publisher;
-    R.publisher = null;
-    box.classList.remove("publisher-open");
-    $r("#rdrPublisher").hidden = true;
-    $r("#rdrPublisherBody").replaceChildren();
-    if (restoreFocus) (trigger.isConnected ? trigger : $r(".rdr-orig")).focus();
-  }
 
   function applyLayout() {
     box.classList.toggle("no-l", !R.panes.left); box.classList.toggle("no-r", !R.panes.right); box.classList.toggle("focus", R.focus);
@@ -165,9 +101,7 @@
   }
   function renderArticle() {
     const i = R.cur; if (!i) return; const a = R.art, s = src(i), rel = related(i);
-    const url = articleURL(a?.url || i.link), original = $r(".rdr-orig");
-    original.hidden = !url;
-    if (url) original.href = url;
+    $r(".rdr-orig").href = (a && a.url) || i.link || "#";
     const head = `<div class="rdr-kick">${esc(cat(i))}${breaking(i) ? ` · <b>${esc(breaking(i))}</b>` : ""}</div><h1>${esc(cleanT((a && a.full && a.title) || i.title))}</h1>
       <div class="rdr-by"><span class="rdr-pub" style="--c:${s.c}">${esc(i.source === "official" ? (a && a.publisher) || i.agency || s.name : s.name)}</span>${a && a.author ? `<span>By ${esc(String(a.author).replace(/^by\s+/i, "").slice(0, 80))}</span>` : ""}<span>${esc(when(i.time) || (a && a.published) || "")}</span></div>`;
     let body;
@@ -175,17 +109,17 @@
     else if (a.full && a.paragraphs.length) {
       const tk = takeaways(a.paragraphs);
       body = `<div class="rdr-rights">✓ Full text · ${esc(a.rights)}</div>${tk.length ? `<div class="rdr-key"><h4>Key points <em>sentences picked from the release</em></h4><ul>${tk.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
-        <div class="rdr-body">${articleBody(a.paragraphs)}</div>`;
+        <div class="rdr-body">${a.paragraphs.map((p) => (p.h ? `<h3>${esc(p.t)}</h3>` : p.pre ? `<pre>${esc(p.t)}</pre>` : `<p>${esc(p.t)}</p>`)).join("")}</div>`;
     } else {
-      const sum = articleSummary(i, a);
+      const sum = [i.summary, a.description].filter(Boolean).map((x) => String(x).trim()).filter((x, n, arr) => x && arr.indexOf(x) === n && x.length > 20).sort((x, y) => y.length - x.length)[0];
       body = `<div class="rdr-rights">${esc(a.rights || "Publisher's article.")}</div>
         ${a.image ? `<div class="rdr-img"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.parentNode.remove()"></div>` : ""}
         <section class="rdr-sum"><h4>The publisher's summary</h4>${sum ? `<blockquote>${esc(sum)}</blockquote><cite>— ${esc(s.name)}</cite>` : `<p class="dim">${esc(s.name)} doesn't share a summary for this story.</p>`}</section>
         <section class="rdr-brief"><h4>Market Desk briefing <em>written by rules from the headline, live prices, related coverage and the analyst's research, not from the article itself</em></h4>${briefing(i, rel).map((x) => `<p>${esc(x)}</p>`).join("")}<div id="rdrBriefSpider"></div></section>
-        ${url ? `<a class="btn rdr-read" data-publisher href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-controls="rdrPublisher">Read the full story on ${esc(a.publisher || s.name)}</a>` : ""}${/wsj\.com|morningstar\.com|barrons\.com|ft\.com|bloomberg\.com/.test(i.link || "") ? '<span class="rdr-pay">may require a subscription</span>' : ""}`;
+        <a class="btn rdr-read" href="${esc(a.url || i.link)}" target="_blank" rel="noopener noreferrer">Read the full story on ${esc(a.publisher || s.name)} ↗</a>${/wsj\.com|morningstar\.com|barrons\.com|ft\.com|bloomberg\.com/.test(i.link || "") ? '<span class="rdr-pay">may require a subscription</span>' : ""}`;
     }
     $r("#rdrArt").innerHTML = head + body;
-    $r("#rdrScroll").scrollTop = 0; prog(); renderIntel(rel); renderPublisher();
+    $r("#rdrScroll").scrollTop = 0; prog(); renderIntel(rel);
   }
   function prog() { const sc = $r("#rdrScroll"), m = sc.scrollHeight - sc.clientHeight; $r("#rdrProg").style.width = (m > 4 ? Math.min(100, (sc.scrollTop / m) * 100) : 100) + "%"; }
 
@@ -217,7 +151,6 @@
 
   // ------------------------------------------------------------ open / navigate
   async function show(i) {
-    closePublisher();
     R.cur = i; R.art = null; const id = ++R.req; if (innerWidth < 900) R.tab = "art";
     applyLayout(); renderList(); renderArticle();
     try { const a = await api("/api/article?url=" + encodeURIComponent(i.link)); if (id !== R.req) return; R.art = a; }
@@ -225,13 +158,11 @@
     renderArticle(); applyLayout();
   }
   function openReader(i) { if (!i) return; R.open = true; box.hidden = false; document.body.classList.add("rdr-open"); show(i); }
-  function close() { closePublisher(); R.open = false; box.hidden = true; document.body.classList.remove("rdr-open"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  function close() { R.open = false; box.hidden = true; document.body.classList.remove("rdr-open"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
   function step(d) { const k = R.list.findIndex((x) => R.cur && x.id === R.cur.id); const n = R.list[k + d]; if (n) show(n); }
   const findItem = (id) => R.list.find((x) => x.id === id) || (S._feedMap && S._feedMap.get(id)) || ((S.news && S.news.items) || []).find((x) => x.id === id) || R.saved[id];
 
   box.addEventListener("click", (e) => {
-    const publisher = e.target.closest("a[data-publisher]");
-    if (publisher && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) { e.preventDefault(); openPublisher(publisher); return; }
     const rt = e.target.closest("[data-rt]"); if (rt) { R.tab = rt.dataset.rt; applyLayout(); return; }
     const rf = e.target.closest("[data-rf]"); if (rf) { R.filter = rf.dataset.rf; applyLayout(); renderList(); return; }
     const row = e.target.closest("[data-rid]"); if (row) { const it = findItem(row.dataset.rid); if (it) show(it); return; }
@@ -239,8 +170,6 @@
     const rq = e.target.closest("[data-rq]"); if (rq) { close(); openQuote(rq.dataset.rq); return; }
     const ra = e.target.closest("[data-ra]"); if (!ra) return; const k = ra.dataset.ra;
     if (k === "close") close();
-    else if (k === "publisher-close") closePublisher(true);
-    else if (k === "publisher-view" && R.publisher) { R.publisher.summary = !R.publisher.summary; renderPublisher(); }
     else if (k === "left") { R.panes.left = !R.panes.left; save(LS.panes, R.panes); }
     else if (k === "right") { R.panes.right = !R.panes.right; save(LS.panes, R.panes); }
     else if (k === "smaller" || k === "bigger") { R.size = Math.max(14, Math.min(24, R.size + (k === "bigger" ? 1 : -1))); save(LS.size, R.size); }
@@ -253,7 +182,7 @@
   $r("#rdrScroll").addEventListener("scroll", prog, { passive: true });
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && R.focus) { R.focus = false; applyLayout(); } });
   document.addEventListener("keydown", (e) => { if (!R.open || /input|textarea|select/i.test((e.target.tagName || ""))) return;
-    if (e.key === "Escape") { if (R.publisher) closePublisher(true); else close(); } else if (e.key === "j" || e.key === "ArrowDown" && e.altKey) step(1); else if (e.key === "k" || e.key === "ArrowUp" && e.altKey) step(-1); else if (e.key === "s") toggleSave(); });
+    if (e.key === "Escape") close(); else if (e.key === "j" || e.key === "ArrowDown" && e.altKey) step(1); else if (e.key === "k" || e.key === "ArrowUp" && e.altKey) step(-1); else if (e.key === "s") toggleSave(); });
   // every headline on the site that carries data-story (and anything marked data-read) opens here instead of leaving
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a[data-story], a[data-read]"); if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

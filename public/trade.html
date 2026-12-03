@@ -28,12 +28,13 @@
       <button data-panel="markets" class="on" title="Markets">☰</button>
       <button data-panel="order" class="on" title="Order / position">⇅</button>
       <button data-panel="account" class="on" title="Account">▤</button>
+      <button type="button" id="scrollMode" aria-label="Scroll layout" aria-pressed="false" title="Toggle the expanded scrolling layout">SCROLL</button>
     </div>
     <div class="rail-lab" aria-hidden="true">BOTS</div>
     <div class="rail-grp bots-rail" id="paperBots" role="group" aria-label="Paper trading bots">
-      <button type="button" data-bot="swing" aria-label="Watch Swing Trader" aria-controls="botPanel" aria-expanded="false" title="Watch Swing Trader">SWG</button>
-      <button type="button" data-bot="day" aria-label="Watch Day Trader" aria-controls="botPanel" aria-expanded="false" title="Watch Day Trader">DAY</button>
-      <button type="button" data-bot="quant" aria-label="Watch Quant Trader" aria-controls="botPanel" aria-expanded="false" title="Watch Quant Trader">QNT</button>
+      <button type="button" data-bot="swing" aria-label="Watch Swing Trader" aria-controls="botPanel botWatchlist botAccount" aria-expanded="false" title="Watch Swing Trader">SWG</button>
+      <button type="button" data-bot="day" aria-label="Watch Day Trader" aria-controls="botPanel botWatchlist botAccount" aria-expanded="false" title="Watch Day Trader">DAY</button>
+      <button type="button" data-bot="quant" aria-label="Watch Quant Trader" aria-controls="botPanel botWatchlist botAccount" aria-expanded="false" title="Watch Quant Trader">QNT</button>
     </div>
     <a class="rail-exit" href="/" title="Back to Market Desk">⇦</a>
   </nav>
@@ -71,11 +72,16 @@
     </div>
   </section>
 
+  <section class="card bot-watchlist" id="botWatchlist" aria-labelledby="botWatchTitle" hidden>
+    <div class="bot-heading"><h2 id="botWatchTitle">Bot watchlist</h2></div>
+    <div class="mtable" id="botWatchRows"></div>
+  </section>
+
   <aside class="card bot-panel" id="botPanel" aria-labelledby="botTitle" hidden>
     <div class="bot-heading">
       <h2 id="botTitle"></h2>
       <span class="bot-mode">Paper trading</span>
-      <button class="tbtn bot-close" id="botClose" type="button">Close</button>
+      <button class="tbtn bot-close" id="botClose" type="button">← My Trader</button>
     </div>
     <div class="bot-controls">
       <span id="botLiveState" class="bot-live-state"></span>
@@ -89,7 +95,6 @@
       <p class="bot-run" id="botRun" role="status"></p>
       <div class="bot-data" id="botData" hidden>
         <div class="bot-summary" id="botSummary"></div>
-        <div id="botActivity"></div>
         <div class="bot-events" id="botEvents"></div>
         <details class="bot-strategy" id="botStrategy" hidden>
           <summary>Strategy rules</summary>
@@ -99,6 +104,15 @@
       </div>
     </div>
   </aside>
+
+  <section class="card bot-account" id="botAccount" aria-label="Bot paper account" hidden>
+    <div class="ahead"><div class="tabs" id="botTabs" role="group" aria-label="Bot account views">
+      <button type="button" data-bot-view="positions" aria-pressed="false">Positions</button>
+      <button type="button" data-bot-view="pending" aria-pressed="false">Pending</button>
+      <button type="button" data-bot-view="fills" aria-pressed="true" class="on">Fills</button>
+    </div></div>
+    <div class="abody bot-activity" id="botActivity"></div>
+  </section>
 
   <!-- markets -->
   <section class="card markets" id="pMarkets">

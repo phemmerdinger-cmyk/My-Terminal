@@ -107,3 +107,12 @@ test("foreign equity breakouts use the local opening window while forex uses a r
   const hourly = Array.from({ length: 13 }, (_, i) => bar(at - (13 - i) * 5 * M, i === 12 ? 1.02 : 1));
   assert.match(G.daySignal(forex, hourly, null, 1.02, at, {}).why, /previous hour/);
 });
+
+test("9:30 AM to 4:00 PM New York time on weekdays is US-market time; global books open nothing then", () => {
+  const ny = (iso) => Date.parse(iso); // EST in December: UTC−5
+  assert.equal(G.usHours(ny("2026-12-03T14:29:00Z")), false, "9:29 AM");
+  assert.equal(G.usHours(ny("2026-12-03T14:30:00Z")), true, "9:30 AM");
+  assert.equal(G.usHours(ny("2026-12-03T20:59:00Z")), true, "3:59 PM");
+  assert.equal(G.usHours(ny("2026-12-03T21:00:00Z")), false, "4:00 PM");
+  assert.equal(G.usHours(ny("2026-12-05T15:00:00Z")), false, "Saturday");
+});

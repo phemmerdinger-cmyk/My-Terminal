@@ -85,10 +85,9 @@ const SOURCES = {
 };
 
 // ---------------------------------------------------------------- cache
-// Agent work hours: every background agent (swing, day, quant, Coach reviews, Analyst research, strategy lab, risk desk,
-// predictions, Pre-Market Desk, System Doctor) works Mon–Fri 6:00 AM–5:00 PM New York time, on the server, whether or
-// not the owner's computer is on. Owner-pressed actions still run any time. ALWAYS_ON=1 lifts it (tests/dev).
-const onDuty = () => !!process.env.AP_TEST || process.env.ALWAYS_ON === "1" || DM.awakeWindow();
+// Oracle keeps the worker available around the clock; strategy sessions still control orders.
+const workdayOnly = process.env.ALWAYS_ON === "0";
+const onDuty = () => !!process.env.AP_TEST || !workdayOnly || DM.awakeWindow();
 const cache = new Map(); // url -> {at, data, promise}
 async function cached(key, ttlMs, fn) {
   const hit = cache.get(key);
@@ -263,6 +262,7 @@ async function newsArchive(range, tickers) {
   });
 }
 
+const analystFeeds = new Map();
 async function getNews(tickers, range) {
   const jobs = [];
   for (const key of Object.keys(SOURCES)) {
@@ -304,6 +304,10 @@ async function getNews(tickers, range) {
     per[k] = (per[k] || 0) + 1;
     return i.tickers.length ? per[k] <= (long ? 120 : 1e9) : per[k] <= (long ? 60 : 90);
   }).slice(0, long ? 6000 : 500);
+  if (!long) {
+    for (const item of items) { analystFeeds.delete(item.id); analystFeeds.set(item.id, item); }
+    while (analystFeeds.size > 1200) analystFeeds.delete(analystFeeds.keys().next().value);
+  }
   return {
     updated: Date.now(),
     sources: { ...Object.fromEntries(Object.entries(SOURCES).map(([k, s]) => [k, { name: s.name, ok: !!status[k] }])), official: { name: "Official (Fed, SEC, BLS, BEA, Treasury)", ok: !!status.official } },
@@ -346,18 +350,17 @@ async function getTrending() {
 
 // ---------------------------------------------------------------- article preview (publisher's own share metadata)
 // Only the preview info publishers provide for link sharing (og:title / description / image / author / time).
-// The publisher's response headers also tell the reader when to show its summary instead of an embedded page.
-const NEWS_FRAME = require("./news-frame-core.js");
+const PREVIEW_HOSTS = /(^|\.)(yahoo\.com|cnbc\.com|morningstar\.com|seekingalpha\.com|wsj\.com|reuters\.com|bloomberg\.com|marketwatch\.com|barrons\.com|ft\.com|nytimes\.com|apnews\.com|forbes\.com|fool\.com|investopedia\.com|businessinsider\.com|axios\.com|cnn\.com|bbc\.co\.uk|bbc\.com|theverge\.com|techcrunch\.com|federalreserve\.gov|sec\.gov)$/i;
 async function articlePreview(url) {
-  const u = NEWS_FRAME.publisherURL(url);
-  if (!u) return { url, limited: true };
+  const u = new URL(url);
+  if (u.protocol !== "https:" || u.username || u.password || u.port || !PREVIEW_HOSTS.test(u.hostname)) return { url, limited: true };
   return cached("pv:" + url, 60 * 60_000, async () => {
-    const { html, frame } = await get(u.href, "text/html", async (res) => ({ html: (await res.text()).slice(0, 400_000), frame: NEWS_FRAME.publisherFrame(res.url, res.headers) }));
+    const html = (await get(u.href, "text/html")).slice(0, 400_000);
     const meta = (names) => { for (const n of names) {
       const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${n}["'][^>]*content=["']([^"']+)["']`, "i")) || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${n}["']`, "i"));
       if (m) return decode(m[1]).trim(); } return null; };
     const img = meta(["og:image", "twitter:image", "twitter:image:src"]);
-    return { url, ...frame, title: meta(["og:title", "twitter:title"]), description: meta(["og:description", "twitter:description", "description"]),
+    return { url, title: meta(["og:title", "twitter:title"]), description: meta(["og:description", "twitter:description", "description"]),
       image: img && /^https:\/\//.test(img) ? img : null, author: ((a) => a && /^https?:\/\//.test(a) ? a.replace(/\/+$/, "").split("/").pop().replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : a)(meta(["author", "article:author", "parsely-author", "sailthru.author"])),
       published: meta(["article:published_time", "parsely-pub-date", "pubdate", "date"]), site: meta(["og:site_name"]) };
   });
@@ -468,7 +471,7 @@ async function articleFull(url) {
     });
   }
   const pv = await articlePreview(u.href).catch(() => ({ url: u.href, limited: true }));
-  return { url: u.href, host: u.hostname, full: false, publisher: pv.site || u.hostname.replace(/^www\./, ""), rights: "Publisher's article: the publisher's own summary is shown below.", title: pv.title || null, description: pv.description || null, author: pv.author || null, published: pv.published || null, image: pv.image || null, frameUrl: pv.frameUrl, frameBlocked: pv.frameBlocked, paragraphs: [] };
+  return { url: u.href, host: u.hostname, full: false, publisher: pv.site || u.hostname.replace(/^www\./, ""), rights: "The publisher’s summary is shown below. The full story is available from the original link.", title: pv.title || null, description: pv.description || null, author: pv.author || null, published: pv.published || null, image: pv.image || null, paragraphs: [] };
 }
 
 // ---------------------------------------------------------------- Smart Money (free feeds: regulators, newsletters, earnings calls, Reddit)
@@ -2584,8 +2587,11 @@ async function briefView() {
     { bot: "Day trader", orders: [], at: null, empty: Object.keys(DT.positions).length ? `${Object.keys(DT.positions).length} open position(s); new trades are decided intraday` : "Decides intraday from 5-minute bars — nothing pre-planned" },
   ];
   const sig = apSig || {};
-  return TEAM.buildBrief({ day: t.day, now, since, findings, plans, earningsToday: today, earningsHeld, heldSignals, desk,
+  const brief = TEAM.buildBrief({ day: t.day, now, since, findings, plans, earningsToday: today, earningsHeld, heldSignals, desk,
     defense: sig.defense || null, riskOff: !!sig.riskOff, regime: QT.regimeState || null, vetoes: AP_CHECKS.filter((c) => c.verdict === "veto" && c.t >= since) });
+  const news = SPIDER?.latestNews();
+  if (news?.coverage && now - news.at < 30 * 3600_000) brief.news = { at: news.at, coverage: news.coverage, top: news.top.slice(0, 5) };
+  return brief;
 }
 
 // ---- Coach (VP of Finance): reviews the other bots with rules + real prices (public/coach-core.js), then fixes what they do wrong (coach-actions-core.js).
@@ -4109,7 +4115,7 @@ async function viewTradeBotLive(res, bot) {
     const pnl = price == null ? null : bot === "day" ? DTC.pnlOf(p, price) :
       (price - entry) * p.shares - (bot === "quant" ? QTC.entryFee(p) : 0);
     const stop = bot === "swing" ? entry * (1 - apStops(p)[0]) : p.stop ?? null;
-    return { sym, dir, shares: p.shares, entry, price, pnl, stop, target: p.target ?? null, why: p.why || p.setup || null };
+    return { sym, dir, shares: p.shares, entry, chartEntry: entry, price, pnl, stop, target: p.target ?? null, why: p.why || p.setup || null, at: p.at ?? null };
   });
   const pending = bot === "day" ? Object.entries(book.entries || {}).map(([sym, order]) => ({ sym, side: order.side < 0 ? "SHORT" : "BUY",
     shares: order.approval?.shares ?? null, t: order.decisionAt, fillAt: order.fillAt * 1000, why: order.idea?.why || null })) :
@@ -4123,12 +4129,21 @@ async function viewTradeBotLive(res, bot) {
   const value = positions.reduce((sum, p) => sum + (p.dir === "short" ? -1 : 1) * p.shares * (p.price ?? p.entry), book.cash);
   const world = await globalPaper.view(bot).catch(() => null);
   const merge = (first, second) => [...first, ...(second || [])];
+  const watch = bot === "day" ? ORBC.ORB.universe : bot === "swing" ? AP_FALLBACK : [...QTC.QT_EQUITY, ...QTC.QT_DEFENSIVE, QTC.QT_CASH];
+  const watchlist = merge([...new Set([...watch, ...Object.keys(book.positions || {})])].map((sym) => ({ sym, market: "U.S.",
+    price: runner.marks[sym] > 0 ? runner.marks[sym] : null, active: session.open && !marketBlocked })), world?.watchlist);
+  const livePending = merge(pending.slice(0, 24), world?.pending);
+  const liveFills = merge(tradeBotLive.recentFills(bot, book.trades, QTC.closedPnl), world?.trades).sort((a, b) => b.t - a.t).slice(0, 30);
+  const recentlyFocused = runner.busy() && log.current?.sym;
+  const latestFill = liveFills[0];
+  const focusSymbol = livePending[0]?.sym || recentlyFocused || (latestFill && at - latestFill.t < 15 * 60_000 ? latestFill.sym : null) ||
+    watchlist.find((item) => item.active)?.sym || positions[0]?.sym || world?.positions[0]?.sym || latestFill?.sym || watchlist[0]?.sym || null;
   return send(res, 200, { bot, asOf: at, bookAsOf: book.updated || null, strategy: { ...STRATS[bot], active: book.strategy || null },
-    marketOpen: session.open && (bot === "quant" || !marketBlocked), cash: book.cash, value,
+    marketOpen: session.open && (bot === "quant" || !marketBlocked), workerOnline: DEPLOY.runJobs, cash: book.cash, value,
     activity: world?.reviewing ? world.activity : !session.open && world?.activity ? world.activity : activity,
     events: merge(log.events, world?.events).sort((a, b) => b.t - a.t).slice(0, 20),
-    positions: merge(positions.slice(0, 24), world?.positions), pending: merge(pending.slice(0, 24), world?.pending),
-    trades: merge(tradeBotLive.recentFills(bot, book.trades, QTC.closedPnl), world?.trades).sort((a, b) => b.t - a.t).slice(0, 30),
+    positions: merge(positions.slice(0, 24), world?.positions), pending: livePending,
+    trades: liveFills, watchlist, focusSymbol,
     global: world ? { start: world.start, cash: world.cash, value: world.value, activity: world.activity, rules: world.rules } : null });
 }
 
@@ -4418,6 +4433,30 @@ function botsLive() {
 // (set SEC_USER_AGENT in Render, e.g. "Market Desk research your@email"). We stay far below
 // the limit: one SEC request at a time, results cached for 12 hours.
 const SEC_UA = process.env.SEC_USER_AGENT || "Market Desk personal research project (github.com/phemmerdinger-cmyk/My-Terminal)";
+// ---- research stream for the Bot HQ globe: GDELT's worldwide news index (every 15 min, thousands of articles a batch)
+// plus Fed, BLS, BEA, EIA and SEC feeds go into a small local queue (node:sqlite, 3 days kept). Each item that comes in
+// lights an input lane; each item indexed, trade filled or pre-buy check made lights an output lane. Nothing is invented:
+// no items → no lights. Free sources only.
+let researchStream = null;
+try {
+  const { createResearchStream } = require("./web/research-stream.js"), { createStreamSources } = require("./web/stream-sources.js");
+  const sources = createStreamSources({ secUserAgent: SEC_UA });
+  researchStream = createResearchStream({ filename: path.join(require("os").tmpdir(), "md-research-stream", "stream.db"), scan: sources.scan,
+    outcomes: () => {
+      const rows = [], trades = (bot, list) => { for (const t of (list || []).slice(0, 200)) if (Number.isFinite(t.t) && /^(BUY|SELL|SHORT|COVER)$/.test(t.side)) rows.push({ key: "trades", id: `${bot}:${t.id || t.t}:${t.sym}:${t.side}`, t: t.t }); };
+      trades("swing", AP.trades); trades("day", DT.trades); trades("quant", QT.trades);
+      for (const c of AP_CHECKS.slice(0, 200)) if (Number.isFinite(c.t)) rows.push({ key: "checks", id: `${c.sym}:${c.t}`, t: c.t });
+      return rows;
+    } });
+} catch (e) { console.error("research stream unavailable:", e.message); }
+if (researchStream && DEPLOY.runJobs && !process.env.AP_TEST) {
+  setTimeout(() => {
+    researchStream.pollSources().catch(() => {});
+    setInterval(() => researchStream.pollSources().catch(() => {}), 60_000).unref();
+    setInterval(() => { try { researchStream.drain(); } catch {} }, 1_000).unref();
+    setInterval(() => researchStream.recordOutcomes().catch(() => {}), 15_000).unref();
+  }, 20_000);
+}
 let secChain = Promise.resolve();
 // SEC requests: retry twice on dropped connections or 5xx (with a growing pause), and report the real network reason
 async function secFetch(url, accept, timeout) {
@@ -4983,6 +5022,8 @@ async function deskRoute(req, res) {
   } catch (e) { return send(res, 502, { error: String(e.message || e) }); }
 }
 const SPIDER_W = Math.max(0, Math.min(0.15, process.env.SPIDER_TRADER_WEIGHT != null ? +process.env.SPIDER_TRADER_WEIGHT || 0 : 0.05));
+const { createNewsReader } = require("./web/news-sources.js");
+const readNewsSources = createNewsReader({ userAgent: "MarketDeskAnalyst/1.0" });
 const SPIDER = process.env.SPIDER_OFF || !DEPLOY.runJobs ? null : createSpider({ // local mode: THE WEB runs on the public server
   store: createWebStore({ url: UP_URL, token: UP_TOKEN }),
   sp500List: SP500, holidays: NYSE_HOLIDAYS, earlyClose: NYSE_EARLY,
@@ -4990,6 +5031,7 @@ const SPIDER = process.env.SPIDER_OFF || !DEPLOY.runJobs ? null : createSpider({
   quotes: (syms) => getQuotes(syms),
   history: (sym, range) => history(sym, range),
   news: (tickers, range) => getNews(tickers, range),
+  readNewsSources,
   trending: () => getTrending(),
   smart: () => getSmart(),
   sp500: () => sp500Snapshot(),
@@ -5012,6 +5054,7 @@ const SPIDER = process.env.SPIDER_OFF || !DEPLOY.runJobs ? null : createSpider({
 });
 if (SPIDER) SPIDER.start(15e3, process.env.SPIDER_FIRST_DELAY_MS ? +process.env.SPIDER_FIRST_DELAY_MS : 45e3);
 const webManual = { briefing: 0, run: [] };
+let newsReportJob = null;
 async function webRoute(req, res, u) {
   if (!SPIDER) return send(res, 503, { error: "THE WEB is turned off (SPIDER_OFF is set)." });
   await SPIDER.load();
@@ -5030,6 +5073,29 @@ async function webRoute(req, res, u) {
     return send(res, 202, { started: true, slot });
   }
   if (p === "summary") return send(res, 200, await SPIDER.liveSummary());
+  if (p === "news-report" && req.method === "GET") {
+    return send(res, 200, newsReportJob || { state: "idle", report: null });
+  }
+  if (p === "news-report" && req.method === "POST") {
+    if (["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 403, { error: "Open Market Desk to run the News Analyst." });
+    let body;
+    try { body = await readBody(req, 100_000); } catch { return send(res, 400, { error: "Invalid News Analyst request." }); }
+    if (!Array.isArray(body?.ids) || body.ids.length > 500 || body.ids.some((id) => typeof id !== "string" || id.length > 180)) {
+      return send(res, 400, { error: "Provide story IDs from the Market Desk feed." });
+    }
+    if (newsReportJob?.state !== "reading") {
+      const recent = [...analystFeeds.values()].filter((item) => item.time && item.time > Date.now() - 30 * 3600_000);
+      const wanted = new Set(body.ids), chosen = recent.filter((item) => wanted.has(item.id));
+      const job = { state: "reading", report: null };
+      newsReportJob = job;
+      (async () => {
+        const rows = chosen.length ? { items: chosen } : recent.length ? { items: recent.slice(-500) } : await getNews([], "24h");
+        job.report = await SPIDER.newsReport(rows, chosen, { manual: true, progress: (report) => { job.report = report; } });
+        job.state = "done";
+      })().catch(() => { job.state = "error"; });
+    }
+    return send(res, 202, newsReportJob);
+  }
   if (p === "signals") return send(res, 200, { ...SPIDER.researchSignals({ symbols: parseList(qp("symbols"), 40) }), traderWeight: SPIDER_W, traderUse: SPIDER_W > 0 ? `The swing bot adds at most ±${SPIDER_W.toFixed(2)} to a stock's ranking score from the analyst's insider, earnings and sector-news findings (paper money only).` : "The bots don't use analyst research right now (SPIDER_TRADER_WEIGHT is 0)." });
   if (p === "control") { // pause/resume, frequency, monitored companies and sectors, job types, notifications
     if (req.method === "POST") { let b = {}; try { b = await readBody(req); } catch { return send(res, 400, { error: "bad data" }); } return send(res, 200, SPIDER.setCtrl(b || {})); }
@@ -5234,7 +5300,6 @@ function serveFile(req, res, file) {
     const done = () => {
       const html = /html/.test(type);
       const hdr = { ETag: c.etag, "Cache-Control": html || /javascript|css/.test(type) ? "no-cache" : "public, max-age=86400" }; // code always revalidates (cheap 304) so a deploy never mixes old and new files
-      if (file === path.join(PUBLIC, "index.html")) hdr["Content-Security-Policy"] = `${SEC_HEADERS["Content-Security-Policy"]}; frame-src ${NEWS_FRAME.FRAME_SOURCES}`;
       if (req.headers["if-none-match"] === c.etag) return send(res, 304, "", type, hdr);
       const gz = /\bgzip\b/.test(String(req.headers["accept-encoding"] || "")) && c.gz;
       send(res, 200, gz || c.raw, type, gz ? { ...hdr, "Content-Encoding": "gzip", Vary: "Accept-Encoding" } : hdr);
@@ -5384,6 +5449,12 @@ async function handle(req, res) {
         try { await ghSave(token); } catch (e) { return send(res, 400, { error: String(e.message || e).slice(0, 200) }); }
         return send(res, 200, { ok: true, github: drView().github });
       }
+      if (u.pathname === "/api/hq/flow" && req.method === "GET") {
+        if (!researchStream) return send(res, 503, { error: "Research stream unavailable on this server" });
+        const after = u.searchParams.has("after") ? Number(u.searchParams.get("after")) : null, snap = researchStream.snapshot(after);
+        return send(res, 200, { ...snap, boot: snap.epoch });
+      }
+      if (u.pathname === "/api/hq/flow/search" && req.method === "GET") { if (!researchStream) return send(res, 503, { error: "Research stream unavailable" }); return send(res, 200, researchStream.search(u.searchParams.get("q"), u.searchParams.get("category"))); }
       if (u.pathname === "/api/doctor/github" && req.method === "GET") { try { return send(res, 200, await ghActivity()); } catch (e) { return send(res, 502, { error: String(e.message || e).slice(0, 160) }); } }
       if (u.pathname === "/api/doctor" && req.method === "GET") { if (u.searchParams.get("run") === "1") await drTick(true); return send(res, 200, drView()); }
       if (u.pathname === "/api/doctor/report" && req.method === "POST") { // errors from the owner's browser (owner-only; size-capped)
@@ -5511,7 +5582,7 @@ async function handle(req, res) {
           }
         } catch (e) { return send(res, 502, { error: String(e.message || e) }); }
       }
-      if (u.pathname === "/api/health") return send(res, 200, { ok: true, mode: DEPLOY.mode || "legacy", duty: { on: onDuty(), hours: "Mon–Fri 6:00 AM–5:00 PM ET" }, hqUrl: isOwner(req) ? (DEPLOY.hqPort ? `http://127.0.0.1:${DEPLOY.hqPort}/` : DEPLOY.ownerSite ? "/hq" : process.env.HQ_URL || null) : null, serverKey: !!process.env.ANTHROPIC_API_KEY, claudeUsedToday: claudeUsed(), claudeDailyLimit: DAILY_LIMIT, claudeBudget: budgetView(), durableSync: !!(UP_URL && UP_TOKEN), streaming: typeof WebSocket !== "undefined", stocksStreaming: !!FINNHUB, feeds: { yahoo: YGATE.stats(), coinbase: cb.open }, streamConnected: live.open, streamTradeAt: live.providerTradeAt, web: SPIDER ? { on: true, durable: !!(UP_URL && UP_TOKEN) } : { on: false } });
+      if (u.pathname === "/api/health") return send(res, 200, { ok: true, mode: DEPLOY.mode || "legacy", duty: { on: onDuty(), hours: workdayOnly ? "Mon–Fri 6:00 AM–5:00 PM ET" : "24/7" }, hqUrl: isOwner(req) ? (DEPLOY.hqPort ? `http://127.0.0.1:${DEPLOY.hqPort}/` : DEPLOY.ownerSite ? "/hq" : process.env.HQ_URL || null) : null, serverKey: !!process.env.ANTHROPIC_API_KEY, claudeUsedToday: claudeUsed(), claudeDailyLimit: DAILY_LIMIT, claudeBudget: budgetView(), durableSync: !!(UP_URL && UP_TOKEN), streaming: typeof WebSocket !== "undefined", stocksStreaming: !!FINNHUB, feeds: { yahoo: YGATE.stats(), coinbase: cb.open }, streamConnected: live.open, streamTradeAt: live.providerTradeAt, web: SPIDER ? { on: true, durable: !!(UP_URL && UP_TOKEN) } : { on: false } });
       // The dashboard is owner-only.
       const owner = isOwner(req);
       const go = (loc, extra = {}) => send(res, 302, "", "text/plain", { Location: loc, ...extra });

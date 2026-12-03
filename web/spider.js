@@ -482,6 +482,66 @@ function createSpider(deps) {
   }
   const tone = (title) => { try { return deps.tone ? deps.tone(title) : 0; } catch { return 0; } };
   const srcName = (k) => (deps.sourceName ? deps.sourceName(k) : k) || k;
+
+  const headlineKey = (s) => String(s).toLowerCase().replace(/\W+/g, "").slice(0, 80);
+  let manualNewsRead = false;
+  async function newsReport(feed, preferred = [], { themes, manual = false, progress } = {}) {
+    await load();
+    if (!manual && manualNewsRead && ST.newsDigest?.coverage) return ST.newsDigest;
+    const items = (feed.items || []).filter((i) => i.title && (!i.time || now() - i.time < 30 * HOUR));
+    const yours = new Set(held()), picks = new Set(preferred.map((i) => i.id));
+    const ranked = items.map((i) => {
+      const sentiment = i._tone ?? tone(i.title);
+      const score = (i._trend ? 3 : 0) + Math.abs(sentiment) + (1 - (i.pct ?? 0.5)) * 1.5 +
+        ((i.tickers || []).some((t) => yours.has(t)) ? 1.5 : 0) + (i.time ? clamp(1 - (now() - i.time) / DAY, 0, 1) : 0) + (picks.has(i.id) ? 0.25 : 0);
+      return { ...i, sentiment, score };
+    }).sort((a, b) => b.score - a.score);
+    const picked = [], titles = new Set(), links = new Set(), outlets = new Set();
+    const wrapper = (i) => /^https:\/\/news\.google\.com\//i.test(i.link || "");
+    function add(i) {
+      const k = headlineKey(i.title);
+      if (!k || (titles.has(k) && (!manual || !i.link)) || (i.link && links.has(i.link))) return;
+      titles.add(k); if (i.link) links.add(i.link); outlets.add(i.source); picked.push(i);
+    }
+    // Give every feed a chance, with direct publisher links preferred over aggregation links.
+    for (const i of [...ranked.filter((item) => !wrapper(item)), ...ranked.filter(wrapper)]) {
+      if (picked.length >= 12) break;
+      if (!outlets.has(i.source)) add(i);
+    }
+    const cap = manual ? items.length : 12;
+    for (const i of ranked) { if (picked.length >= cap) break; add(i); }
+    const row = (i, r) => {
+      let link = null;
+      try { const u = new URL(r?.url || i.link); if (u.protocol === "https:" && !u.username && !u.password && !u.port) link = u.href; } catch {}
+      return { title: i.title, link, source: i.agency || srcName(i.source), time: i.time, tone: i.sentiment, tickers: i.tickers || [], trending: !!i._trend,
+        access: r?.access || "headline", detail: r?.detail || null, points: r?.points || [], figures: r?.figures || [], dates: r?.dates || [],
+        reason: r?.reason || "Article text unavailable" };
+    };
+    const recentThemes = themes || THEMES.map(([name, re]) => ({ name, n: items.filter((i) => re.test(i.title)).length }))
+      .filter((t) => t.n >= 6).sort((a, b) => b.n - a.n).slice(0, 4);
+    const read = [];
+    function digest() {
+      const strongest = [...read.filter((i) => i.access === "article"), ...read.filter((i) => i.access !== "article")];
+      return { at: now(), count: items.length, outlets: [...outlets].map(srcName), top: strongest.slice(0, 12), themes: recentThemes,
+        coverage: { checked: read.length, total: picked.length, articles: read.filter((i) => i.access === "article").length,
+          summaries: read.filter((i) => i.access === "publisher-summary").length } };
+    }
+    if (manual) manualNewsRead = true;
+    try {
+      if (progress) progress({ ...digest(), stories: [] });
+      for (let k = 0; k < picked.length; k += 12) {
+        const batch = picked.slice(k, k + 12);
+        const notes = deps.readNewsSources ? await deps.readNewsSources(batch).catch(() => []) : [];
+        read.push(...batch.map((item, i) => row(item, notes[i])));
+        const snapshot = digest();
+        if (manual || !manualNewsRead) { ST.newsDigest = snapshot; markDirty(); }
+        if (progress) progress({ ...snapshot, stories: read.slice() });
+      }
+      if (manual && read.length) await save().catch(() => {});
+      const snapshot = digest();
+      return manual ? { ...snapshot, stories: read } : snapshot;
+    } finally { if (manual) manualNewsRead = false; }
+  }
   const toneWord = (x) => (x >= 1.5 ? "clearly positive" : x >= 0.5 ? "leaning positive" : x <= -1.5 ? "clearly negative" : x <= -0.5 ? "leaning negative" : "mixed / neutral");
   let SPM = null; // S&P 500 headline matchers, built once
   const spMatchers = () => SPM || (SPM = [...SP.values()].map((r) => { try { return [r.sym, deps.matcher ? deps.matcher(r.sym, r.name) : new RegExp(`\\(${r.sym}\\)`)]; } catch { return null; } }).filter(Boolean));
@@ -625,7 +685,7 @@ function createSpider(deps) {
 
     async news_sweep(c) {
       const syms = tracked().filter((s) => !isIndexish(s)).slice(0, 25);
-      c.phase("fetch", `Reading Yahoo Finance, CNBC, Morningstar, Seeking Alpha and WSJ${syms.length ? ` for ${syms.length} of your tickers` : ""}`);
+      c.phase("fetch", `Collecting market news feeds${syms.length ? ` for ${syms.length} of your tickers` : ""}`);
       const N = await deps.news(syms, "24h");
       const items = (N.items || []).filter((i) => !i.time || now() - i.time < 30 * HOUR);
       let trending = []; try { trending = ((await deps.trending()).items || []).slice(0, 40); } catch {}
@@ -643,7 +703,7 @@ function createSpider(deps) {
         const outlets = uniq(mine.map((i) => srcName(i.source)));
         c.discover({ key: `news:${s}:${day}`, cat: "news", tickers: [s], headline: `${s}: ${mine.length} headline${mine.length > 1 ? "s" : ""} in 24h, tone ${toneWord(sum / Math.max(1, Math.sqrt(mine.length)))}`,
           summary: `Strongest: “${strong.title}” (${srcName(strong.source)}).`, facts: mine.slice(0, 4).map((i) => ({ text: `“${i.title}”`, src: srcName(i.source), at: i.time })),
-          interp: { text: `Tone is scored from headline wording only (rules, not reading the articles). Covered by ${outlets.join(", ")}.`, kind: "interpretation" },
+          interp: { text: `Headline tone reflects the wording in ${outlets.join(", ")}.`, kind: "interpretation" },
           mag: clamp(Math.abs(sum) / 6 + mine.length / 20, 0.2, 0.9), tone: clamp(Math.round(sum / 2), -2, 2), conf: clamp(0.4 + outlets.length * 0.1, 0.4, 0.8),
           sources: mine.slice(0, 4).map((i) => ({ name: srcName(i.source), url: i.link, at: i.time })), links: [{ label: `${s} research`, go: "q:" + s }, { label: "News", go: "#news" }],
           hyp: Math.abs(sum) >= 4 && SP.has(s) ? { sym: s, dir: sum > 0 ? 1 : -1, days: 7, claim: `If the ${sum > 0 ? "positive" : "negative"} news matters, ${s} should ${sum > 0 ? "beat" : "trail"} the S&P 500 over the next week.` } : null });
@@ -668,10 +728,9 @@ function createSpider(deps) {
           interp: { text: "Similar news across several companies in one sector can signal an industry-wide development worth checking.", kind: "speculation" }, mag: clamp(m.size / 6, 0.4, 0.85), tone: up ? 1 : -1, conf: 0.5, sources: list.slice(0, 4).map(([, i]) => ({ name: srcName(i.source), url: i.link, at: i.time })) });
       }
       // a compact digest the briefing uses for "most important news"
-      const ranked = items.map((i) => ({ i, s: (i._trend ? 3 : 0) + Math.abs(i._tone) + (1 - (i.pct ?? 0.5)) * 1.5 + ((i.tickers || []).some((t) => held().includes(t)) ? 1.5 : 0) + (i.time ? clamp(1 - (now() - i.time) / DAY, 0, 1) : 0) }))
-        .sort((a, b) => b.s - a.s).slice(0, 12).map(({ i }) => ({ title: i.title, link: i.link, source: srcName(i.source), time: i.time, tone: i._tone, tickers: i.tickers || [], trending: i._trend }));
-      ST.newsDigest = { at: now(), count: items.length, outlets: Object.entries(N.sources || {}).filter(([, v]) => v.ok).map(([k]) => srcName(k)), top: ranked, themes: themes.map((t) => ({ name: t.name, n: t.hits.length })) };
-      return { summary: `${items.length} headlines · ${themes.length} themes · tone scored for ${syms.length} tickers` };
+      c.phase("fetch", "Reading accessible publisher pages for the briefing");
+      const digest = await newsReport({ items }, [], { themes: themes.map((t) => ({ name: t.name, n: t.hits.length })) });
+      return { summary: `${items.length} headlines · ${digest.coverage.articles}/${digest.coverage.checked} article pages read · ${themes.length} themes` };
     },
 
     async policy_watch(c) {
@@ -1242,6 +1301,7 @@ function createSpider(deps) {
 
   const self = {
     setCtrl, exportData, importData, timeline, researchSignals, marketStress, researchedAt, overnight,
+    newsReport, latestNews: () => ST.newsDigest,
     load, save, start, stop, tick, runNow, liveSummary, enqueue, setContext, status, discoveries, getDiscovery, briefings, briefing, packet, signal, traderAdjust, traderView, promptContext, session, marketOpen,
     graph: (o) => require("./intel").graph({ ST, DISC, SP, sectorOf, industryOf, nameOf, held: held(), tracked: tracked(), traderHeld: traderHeld(), MACRO_LINKS, now: now(), ...o }),
     ask: (question, opts = {}) => require("./intel").ask({ question, spider: self, ST, DISC, BIDX, SP, sectorOf, nameOf, held: held(), tracked: tracked(), now: now(), ...opts }),

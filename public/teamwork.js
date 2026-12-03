@@ -61,6 +61,14 @@
   function briefHtml(b, tw) {
     const flags = b.flags.length ? b.flags.map((f) => `<div class="tw-row"><span class="tw-flag ${f.level}">${LV[f.level]}</span>${h(f.text)}</div>`).join("") : '<div class="tw-row tw-dim">No risk flags this morning.</div>';
     const found = b.overnight.length ? b.overnight.map((d) => `<div class="tw-row"><span class="${toneCls(d.tone)}">${d.tone > 0 ? "▲" : d.tone < 0 ? "▼" : "•"}</span> ${h(d.headline)} ${(d.tickers || []).slice(0, 3).map(symLink).join(" ")}<br><span class="tw-dim">${h(d.cat)} · ${when(d.at)}</span>${src(d.sources)}</div>`).join("") : '<div class="tw-row tw-dim">The analyst has no new findings since the last close.</div>';
+    const news = b.news?.top?.length ? `<section class="tw-card"><h3>Analyst news source notes</h3><div class="tw-dim">${b.news.coverage.articles} articles read of ${b.news.coverage.checked} stories checked · ${when(b.news.at)}</div>${b.news.top.map((n) => {
+      const points = n.points?.length ? n.points : n.detail ? [n.detail] : [];
+      const title = n.link ? `<a href="${h(n.link)}" target="_blank" rel="noopener noreferrer">${h(n.title)}</a>` : h(n.title);
+      const label = n.access === "article" ? "Article read" : n.access === "publisher-summary" ? "Publisher summary" : "Headline only";
+      return `<div class="tw-row"><b>${title}</b> <span class="tw-dim">${h(n.source)} · ${label}</span>
+        ${points.length ? `<ul>${points.map((point) => `<li>${h(point)}</li>`).join("")}</ul>` : ""}
+        ${n.figures?.length ? `<div><b>Reported figures</b> ${h(n.figures.join(" · "))}</div>` : ""}${n.dates?.length ? `<div><b>Dates mentioned</b> ${h(n.dates.join(" · "))}</div>` : ""}</div>`;
+    }).join("")}</section>` : "";
     const plans = b.plans.map((p) => `<div class="tw-row"><b>${h(p.bot)}</b>${p.at ? ` <span class="tw-dim">· planned ${when(p.at)}</span>` : ""}${p.orders.length ? p.orders.slice(0, 10).map((o) => `<div><span class="${o.side === "BUY" ? "up" : "down"}">${h(o.side)}</span> ${symLink(o.sym)} ${o.amount ? money(o.amount) : ""} <span class="tw-dim">${h(String(o.why || "").slice(0, 150))}</span></div>`).join("") : `<div class="tw-dim">${h(p.empty)}</div>`}</div>`).join("");
     const earn = b.earningsToday.length ? b.earningsToday.slice(0, 14).map((e) => `<div class="tw-kv"><span>${symLink(e.sym)}${e.relevant ? ' <span class="tw-tag">held / on the bots\' list</span>' : ""}</span><span class="tw-dim">${e.hour === "bmo" ? "before the open" : e.hour === "amc" ? "after the close" : "time not given"}${e.epsEstimate != null ? ` · EPS est. ${e.epsEstimate}` : ""}</span></div>`).join("") : '<div class="tw-row tw-dim">No earnings reports on the calendar today (Finnhub).</div>';
     return `<div class="tw-head"><div><div class="fx-kick">☀ MORNING BRIEF · ${h(b.day)}</div><h2>Before the opening bell</h2>
@@ -69,6 +77,7 @@
         <section class="tw-card"><h3>Risk flags</h3>${flags}</section>
         <section class="tw-card"><h3>Bot plans for the open</h3>${plans}</section>
         <section class="tw-card"><h3>Analyst: overnight findings</h3>${found}</section>
+        ${news}
         <section class="tw-card"><h3>Earnings today</h3>${earn}</section>
         ${tw ? teamHtml(tw) : ""}
       </div>`;

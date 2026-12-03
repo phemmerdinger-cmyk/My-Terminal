@@ -95,6 +95,24 @@
   function sourceCounts(finds, now = Date.now()) {
     return SOURCES.map(([label, cats]) => { const ds = finds.filter((d) => cats.includes(d.cat)); return { label, n: ds.length, spark: buckets(ds.map((d) => d.u || d.t || 0), { now }) }; });
   }
+
+  // A snapshot sets the display totals. Only new, individually recorded events can animate the wires.
+  function flowPulses(events, cursor, now) {
+    if (!Number.isSafeInteger(cursor) || !Array.isArray(events)) return [];
+    const bySeq = new Map();
+    for (const event of events) {
+      if (!event || !Number.isSafeInteger(event.seq) || event.seq <= cursor) continue;
+      if (!["input", "output"].includes(event.side) || typeof event.key !== "string" || !event.key) continue;
+      if (event.count != null && (!Number.isSafeInteger(event.count) || event.count < 1)) continue;
+      bySeq.set(event.seq, event);
+    }
+    const recent = [...bySeq.values()].sort((a, b) => a.seq - b.seq).slice(-60);
+    // A group of incoming items can be represented by fewer lights to bound drawing work.
+    const interval = Math.min(46, 1400 / Math.max(1, recent.length));
+    return recent.flatMap(({ side, key, count }, i) => Array.from({ length: Math.min(9, count ?? 1) }, (_, item) => ({
+      side, key, start: now + i * interval + item * 160,
+    })));
+  }
   // Reshuffle a bot's own closed trades (with replacement) to show the range of paths the same trades could take.
   function fan(trades, { start = 30000, paths = 60, seed = 11 } = {}) {
     const rets = trades.filter((t) => t.pnl != null).map((t) => t.pnl); if (rets.length < 5) return null;
@@ -107,5 +125,5 @@
   // the five toughness checks as dots (true / false / null = not run)
   const dots = (t) => (t && Array.isArray(t.checks) ? t.checks.map((c) => !!c.ok) : [null, null, null, null, null]);
 
-  return { fromMain, fromLab, drawdowns, monthly, whenItWorks, stats, pipeline, feed, WEEKDAYS, buckets, sourceCounts, SOURCES, fan, dots };
+  return { fromMain, fromLab, drawdowns, monthly, whenItWorks, stats, pipeline, feed, WEEKDAYS, buckets, sourceCounts, SOURCES, flowPulses, fan, dots };
 });

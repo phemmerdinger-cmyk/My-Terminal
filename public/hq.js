@@ -41,6 +41,7 @@
   // ---------------------------------------------------------------- navigation
   document.querySelectorAll("nav.side [data-v]").forEach((b) => (b.onclick = () => show(b.dataset.v)));
   function show(v) {
+    if (isFlowView(D.view) && !isFlowView(v)) resetFlowEvents();
     D.view = v;
     document.querySelectorAll("nav.side [data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
     document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
@@ -49,6 +50,7 @@
     $("crumb").textContent = ({ overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", room: "Inside the globe", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
     try { history.replaceState(null, "", "#" + v + (v === "bot" && D.botId ? "/" + D.botId : "")); } catch {}
     render();
+    if (isFlowView(v)) loadFlow();
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && D.agent) { D.agent = null; agentCard(); } });
 
@@ -144,6 +146,90 @@
   async function loadSpider() { try { D.spider = await get("/api/web/status"); } catch { D.spider = null; } render(true); }
   const finds = () => ((D.raw.finds && D.raw.finds.items) || []);
   const checks = () => ((D.raw.swing && D.raw.swing.teamwork && D.raw.swing.teamwork.checks) || []);
+  const F = { snapshot: null, cursor: null, pulses: [], inFlight: false, epoch: 0, error: false };
+  const INPUT_LANES = [
+    { key: "filings", label: "SEC filings", kind: "sec" }, { key: "news", label: "News & movers", kind: "company" },
+    { key: "earnings", label: "Earnings", kind: "earnings" }, { key: "macro", label: "Macro & markets", kind: "macro" },
+  ];
+  const OUTPUT_LANES = [
+    { key: "research", label: "Indexed research", sub: "research items recorded", color: OR, go: "research" },
+    { key: "signals", label: "Signals", sub: "named research signals", color: OR, go: "research" },
+    { key: "checks", label: "Pre-buy checks", sub: "paper trade reviews", color: AM, go: "decisions" },
+    { key: "trades", label: "Trades", sub: "paper fills", color: UP, go: "paper" },
+  ];
+  const isFlowView = (view) => view === "globe" || view === "overview";
+  function resetFlowEvents() { F.cursor = null; F.pulses = []; F.epoch++; }
+  async function loadFlow() {
+    if (!isFlowView(D.view) || document.hidden || F.inFlight) return;
+    F.inFlight = true;
+    const epoch = F.epoch, cursor = F.cursor;
+    try {
+      const snapshot = await get("/api/hq/flow" + (cursor == null ? "" : "?after=" + cursor));
+      if (epoch !== F.epoch) return;
+      if (!Number.isSafeInteger(snapshot.cursor)) throw new Error("Invalid flow cursor");
+      const sameStream = snapshot.cursor >= cursor && snapshot.boot === F.snapshot?.boot;
+      const now = performance.now();
+      F.pulses = sameStream ? [...F.pulses.filter((p) => p.start + 1400 > now), ...C.flowPulses(snapshot.events, cursor, now)] : [];
+      F.cursor = snapshot.cursor;
+      F.snapshot = snapshot;
+      F.error = false;
+    } catch {
+      if (epoch !== F.epoch) return;
+      F.error = true;
+      resetFlowEvents();
+    } finally { F.inFlight = false; }
+    if (D.view === "globe") globeUi();
+    else if (D.view === "overview") overview(true);
+  }
+  function flowRows(side) {
+    const input = side === "input";
+    const rows = F.snapshot?.[input ? "inputs" : "outputs"] || [];
+    const known = input ? INPUT_LANES : OUTPUT_LANES, values = new Map(rows.map((x) => [x.key, x]));
+    const extra = rows.filter((x) => !known.some((lane) => lane.key === x.key));
+    return [...known, ...extra].map((lane) => {
+      const value = values.get(lane.key);
+      const kind = lane.kind || (lane.key === "markets" ? "macro" : lane.key === "global" ? "company" : "all");
+      return { ...lane, kind, label: value?.label || lane.label || lane.key, n: value?.count,
+        spark: Array.isArray(value?.spark) ? value.spark : [], color: lane.color || (input ? GR : OR), side };
+    });
+  }
+  function flowStatus() {
+    if (F.error) return "Reconnecting to source activity";
+    if (!F.snapshot) return "Connecting to source activity";
+    const parts = [F.snapshot.online === false ? "Ingestion standby" : "Monitoring source activity"];
+    if (Number.isFinite(F.snapshot.providers)) parts.push(`${fmtN(F.snapshot.providers)} active feeds`);
+    if (Number.isFinite(F.snapshot.rate)) parts.push(`${fmtN(F.snapshot.rate)} items in the last minute`);
+    return parts.join(" · ");
+  }
+  const flowTotal = (ins) => ins.some((x) => Number.isFinite(x.n)) ? fmtN(ins.reduce((sum, x) => sum + (x.n || 0), 0)) : "—";
+  function activePulses(now) {
+    const active = new Map();
+    for (const { side, key, start } of F.pulses) {
+      const progress = (now - start) / 1400;
+      if (progress < 0 || progress > 1) continue;
+      const lane = side + ":" + key;
+      if (!active.has(lane)) active.set(lane, []);
+      active.get(lane).push(progress);
+    }
+    return active;
+  }
+  function flowWire(c, lane, x1, y1, x2, y2, active, fade = 1) {
+    const pulses = active.get(lane.side + ":" + lane.key) || [], mx = (x1 + x2) / 2;
+    for (let i = -2; i <= 2; i++) {
+      c.strokeStyle = lane.color;
+      c.globalAlpha = (i === 0 ? (pulses.length ? 0.3 : 0.13) : (pulses.length ? 0.1 : 0.035)) * fade;
+      c.beginPath(); c.moveTo(x1, y1 + i * 2); c.bezierCurveTo(mx, y1 + i * 2, mx, y2 + i * 3, x2, y2 + i * 3); c.stroke();
+    }
+    for (const t of pulses) {
+      const u = 1 - t;
+      const x = u ** 3 * x1 + 3 * u * t * mx + t ** 3 * x2;
+      const y = u * u * (u + 3 * t) * y1 + t * t * (t + 3 * u) * y2;
+      c.fillStyle = lane.side === "input" ? "#f7f7f7" : lane.color;
+      c.globalAlpha = fade * 0.24; c.beginPath(); c.arc(x, y, 4.5, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = fade; c.beginPath(); c.arc(x, y, 1.8, 0, Math.PI * 2); c.fill();
+    }
+    c.globalAlpha = 1;
+  }
   function gates() {
     const out = [], lab = D.raw.lab && D.raw.lab.toughness;
     for (const m of (lab && lab.mainBots) || []) out.push({ name: m.bot, ...m });
@@ -208,22 +294,23 @@
       + cell("CHECKED", fmtN(checks().length), `${checks().filter((c) => c.verdict === "veto").length} vetoed`, AM) + cell("PASSED TEST", tested.length ? `${passed}` : "—", tested.length ? `of ${tested.length} tested` : "first test after a close", UP)
       + cell("ON PAPER", String(trading), `of ${D.bots.length} bots`, "", `<div class="bar"><s style="width:${D.bots.length ? (trading / D.bots.length) * 100 : 0}%"></s></div>`)
       + cell("LIVE", "—", "", "", '<div class="wait">paper money only</div>') + cell("AI BUDGET", "$0", "of $0 · free data", "", '<div class="bar"><s style="width:0"></s></div>');
-    // brain inputs (left) and outputs (right), each with a sparkline of the last six hours
-    const now = Date.now(), ins = C.sourceCounts(finds(), now), trades7 = D.bots.flatMap((b) => b.trades).filter((t) => t.t && now - t.t < 7 * 864e5);
-    const outs = [{ label: "SIGNALS", n: sig.length, sub: "named research signals", spark: C.buckets(sig.map((s) => (s.inputs && s.inputs[0] && s.inputs[0].at) || 0), { now }), color: OR },
-      { label: "PRE-BUY CHECKS", n: checks().length, sub: "vetoes and cautions", spark: C.buckets(checks().map((c) => c.t), { now }), color: AM },
-      { label: "TRADES", n: trades7.length, sub: "paper fills, last 7 days", spark: C.buckets(trades7.map((t) => t.t), { now, size: 864e5 / 2, n: 14 }), color: UP }];
-    const wrap = $("brainWrap"), W = wrap.clientWidth;
+    const now = Date.now(), ins = flowRows("input"), outs = flowRows("output");
+    const wrap = $("brainWrap"), W = wrap.clientWidth, H = wrap.clientHeight, width = W < 1200 ? 130 : 172;
     wrap.querySelectorAll(".src,.colhead,.nowline").forEach((n) => n.remove());
     const run = sp.running; brain.busy = !!run;
     $("brainState").innerHTML = run ? '<span class="or">● brain running</span>' : "● brain idle";
     const add = (html, style) => { const d = document.createElement("div"); d.innerHTML = html; const n = d.firstChild; Object.assign(n.style, style); wrap.appendChild(n); return n; };
     add(`<div class="nowline"><b>NOW</b>${h(run ? `the analyst: ${run.label}` : "the analyst is idle")}</div>`, { top: "14px" });
-    add(`<div class="nowline"><b>READING</b>${h(run ? run.note || run.phase || run.label : ((sp.queue && sp.queue[0] && "next: " + sp.queue[0].label) || "nothing queued"))}</div>`, { bottom: "10px" });
-    add(`<div class="colhead">SOURCES TODAY &nbsp; Σ ${ins.reduce((a, x) => a + x.n, 0)}</div>`, { left: "18px", top: "60px" });
-    add('<div class="colhead">OUTPUT</div>', { right: "148px", top: "60px" });
-    brain.left = ins.map((x, i) => { const y = 82 + i * 84; const n = add(`<div class="src"><small>${h(x.label.toUpperCase())}</small><b>${x.n}</b><canvas></canvas></div>`, { left: "18px", top: y + "px" }); spark(n.querySelector("canvas"), x.spark, GR); return { x: 18 + 172, y: y + 30, n: x.n }; });
-    brain.right = outs.map((x, i) => { const y = 92 + i * 102; const n = add(`<div class="src out"><small>${h(x.label)}</small><b>${x.n}</b><canvas></canvas><div class="sub">${h(x.sub)}</div></div>`, { right: "18px", top: y + "px" }); spark(n.querySelector("canvas"), x.spark, x.color); return { x: W - 18 - 172, y: y + 30, n: x.n, color: x.color }; });
+    add(`<div class="nowline"><b>FEED</b>${h(flowStatus())}</div>`, { bottom: "10px" });
+    add(`<div class="colhead">ITEMS TODAY &nbsp; Σ ${flowTotal(ins)}</div>`, { left: "18px", top: "56px" });
+    add('<div class="colhead">OUTPUT TODAY</div>', { right: "18px", top: "56px" });
+    const cards = (lanes, input) => lanes.map((lane, i) => {
+      const y = 78 + i * Math.min(92, (H - 105) / lanes.length);
+      const n = add(`<div class="src${input ? "" : " out"}"><small>${h(lane.label.toUpperCase())}</small><b>${fmtN(lane.n)}</b><canvas></canvas>${lane.sub ? `<div class="sub">${h(lane.sub)}</div>` : ""}</div>`, { [input ? "left" : "right"]: "18px", top: y + "px", width: width + "px" });
+      spark(n.querySelector("canvas"), lane.spark, lane.color);
+      return { ...lane, x: input ? 18 + width : W - 18 - width, y: y + 26 };
+    });
+    brain.left = cards(ins, true); brain.right = cards(outs, false);
     // jobs per minute, last 30 minutes
     const per = Array(30).fill(0); for (const j of sp.recent || []) { const k = Math.floor((now - (j.started || 0)) / 60e3); if (k >= 0 && k < 30) per[29 - k]++; }
     const mx = Math.max(1, ...per); $("epm").innerHTML = per.map((v) => `<i class="${v ? "h" : ""}" style="height:${Math.max(2, (v / mx) * 22)}px"></i>`).join("");
@@ -242,18 +329,9 @@
   function drawBrain() {
     if (D.view !== "overview") return; const k = setup($("brain")); if (!k) return; const { c, w, hh } = k;
     const cx = w / 2, cy = hh / 2 + 6, R = Math.min(w * 0.19, hh * 0.36); brain.a += brain.busy ? 0.006 : 0.0025;
-    const flows = [...brain.left.map((p) => ({ from: [p.x, p.y], to: [cx - R * 0.95, cy + (p.y - cy) * 0.35], color: GR, n: p.n })), ...brain.right.map((p) => ({ from: [cx + R * 0.95, cy + (p.y - cy) * 0.35], to: [p.x, p.y], color: p.color, n: p.n }))];
-    for (const f of flows) {
-      const [x1, y1] = f.from, [x2, y2] = f.to, mx = (x1 + x2) / 2;
-      for (let s = -2; s <= 2; s++) { c.strokeStyle = f.color; c.globalAlpha = s === 0 ? 0.22 : 0.07; c.beginPath(); c.moveTo(x1, y1 + s * 2); c.bezierCurveTo(mx, y1 + s * 2, mx, y2 + s * 3, x2, y2 + s * 3); c.stroke(); }
-      c.globalAlpha = 1;
-      const count = Math.min(6, 1 + Math.floor(Math.log2(1 + (f.n || 0))));
-      for (let i = 0; i < count; i++) {
-        const t = (brain.a * (brain.busy ? 20 : 9) + i / count + (y1 % 7) / 7) % 1, u = 1 - t;
-        const x = u * u * u * x1 + 3 * u * u * t * mx + 3 * u * t * t * mx + t * t * t * x2, y = u * u * u * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y2;
-        c.fillStyle = f.color; { const ga = c.globalAlpha; c.globalAlpha = ga * 0.25; c.beginPath(); c.arc(x, y, 4.2, 0, Math.PI * 2); c.fill(); c.globalAlpha = ga; } c.beginPath(); c.arc(x, y, 1.7, 0, Math.PI * 2); c.fill();
-      }
-    }
+    const active = activePulses(performance.now());
+    for (const p of brain.left) flowWire(c, p, p.x, p.y, cx - R * 0.95, cy + (p.y - cy) * 0.35, active);
+    for (const p of brain.right) flowWire(c, p, cx + R * 0.95, cy + (p.y - cy) * 0.35, p.x, p.y, active);
     if (!brain.pts) { brain.pts = []; for (let i = 0; i < 1500; i++) { const y = 1 - (i / 1499) * 2, r = Math.sqrt(1 - y * y), th = i * 2.39996; brain.pts.push([Math.cos(th) * r, y, Math.sin(th) * r]); } }
     const sa = Math.sin(brain.a), ca = Math.cos(brain.a);
     for (const [x, y, z] of brain.pts) { const X = x * ca + z * sa, Z = -x * sa + z * ca, d = (Z + 1) / 2, s = 0.5 + d; c.fillStyle = `rgba(${brain.busy ? "255,196,130" : "225,225,225"},${0.05 + d * 0.62})`; c.fillRect(cx + X * R, cy + y * R, s, s); }
@@ -268,27 +346,26 @@
   function globeUi() {
     const ui = $("globeUi"), wrap = ui.parentElement, W = wrap.clientWidth, H = wrap.clientHeight, sp = D.spider || {}, run = sp.running, now = Date.now();
     const sig = (D.raw.signals && D.raw.signals.items) || [], trades7 = D.bots.flatMap((b) => b.trades).filter((t) => t.t && now - t.t < 7 * 864e5);
-    const ins = C.sourceCounts(finds(), now), outs = [{ label: "SIGNALS", n: sig.length, sub: "named research signals", spark: C.buckets(sig.map((x) => (x.inputs && x.inputs[0] && x.inputs[0].at) || 0), { now }), color: OR },
-      { label: "PRE-BUY CHECKS", n: checks().length, sub: "vetoes and cautions", spark: C.buckets(checks().map((c) => c.t), { now }), color: AM },
-      { label: "TRADES", n: trades7.length, sub: "paper fills, last 7 days", spark: C.buckets(trades7.map((t) => t.t), { now, size: 864e5 / 2, n: 14 }), color: UP }];
-    const key = [G.open, W, H, run ? run.label : "", ins.map((x) => x.n).join(), outs.map((x) => x.n).join(), PORTS.map(([v]) => portN(v)).join()].join("|");
+    // live research stream (/api/hq/flow): today's real item counts; lanes light only when an item arrives or a result comes out
+    const ins = flowRows("input"), outs = flowRows("output");
+    const key = [G.open, W, H, run ? run.label : "", ins.map((x) => x.key + x.n).join(), outs.map((x) => x.key + x.n).join(), flowStatus(), PORTS.map(([v]) => portN(v)).join()].join("|");
     if (key === G.uiKey) return; G.uiKey = key;
     const ly = (i, n) => Math.round(H / 2 - 34 - ((n - 1) * 88) / 2 + i * 88 - 30);
     ui.innerHTML = ""
       + `<div class="nowline" style="top:22px"><b>NOW</b>${h(run ? `the analyst: ${run.label}` : "the analyst is idle")}</div>`
       + `<div class="nowline" style="bottom:22px"><b>CLICK THE GLOBE</b>to go inside, where the agents sit at their desks · <span class="dim">${h(run ? run.note || run.phase || "" : (sp.queue && sp.queue[0] ? "next: " + sp.queue[0].label : "nothing queued"))}</span></div>`
       + PORTS.map(([v, l], i) => `<div class="gport" data-go="${v}" style="left:${portX(i, W)}px;top:${H - 92}px">${h(l.toUpperCase())}<b>${portN(v)}</b></div>`).join("")
-      + `<div class="colhead" style="left:24px;top:${ly(0, ins.length) - 22}px">SOURCES TODAY &nbsp; Σ ${ins.reduce((a, x) => a + x.n, 0)}</div>`
-      + ins.map((x, i) => `<div class="src gsrc" data-kind="${["sec", "company", "earnings", "macro"][i]}" title="Open these findings" style="left:24px;top:${ly(i, ins.length)}px"><small>${h(x.label.toUpperCase())}</small><b>${x.n}</b><canvas></canvas></div>`).join("")
+      + `<div class="colhead" style="left:24px;top:${ly(0, ins.length) - 22}px">ITEMS TODAY &nbsp; Σ ${flowTotal(ins)} <span class="dim">· ${h(flowStatus())}</span></div>`
+      + ins.map((x, i) => `<div class="src gsrc" data-kind="${h(x.kind)}" title="Open these findings" style="left:24px;top:${ly(i, ins.length)}px"><small>${h(String(x.label).toUpperCase())}</small><b>${Number.isFinite(x.n) ? fmtN(x.n) : "—"}</b><canvas></canvas></div>`).join("")
       + `<div class="colhead" style="right:24px;top:${ly(0, outs.length) - 22}px">OUTPUT</div>`
-      + outs.map((x, i) => `<div class="src out gsrc" data-go="${["research", "decisions", "paper"][i]}" title="Open" style="right:24px;top:${ly(i, outs.length)}px"><small>${h(x.label)}</small><b>${x.n}</b><canvas></canvas><div class="sub">${h(x.sub)}</div></div>`).join("");
+      + outs.map((x, i) => `<div class="src out gsrc" data-go="${h(x.go || "research")}" title="Open" style="right:24px;top:${ly(i, outs.length)}px"><small>${h(String(x.label).toUpperCase())}</small><b>${Number.isFinite(x.n) ? fmtN(x.n) : "—"}</b><canvas></canvas><div class="sub">${h(x.sub || "")}</div></div>`).join("");
     ui.querySelectorAll("[data-go]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); show(b.dataset.go); }));
     ui.querySelectorAll(".gsrc[data-kind]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); R2.kind = b.dataset.kind; R2.fkey = ""; show("research"); }));
     G.ports = PORTS.map((_, i) => ({ x: portX(i, W), y: H - 92, n: 1, color: OR, side: "port" }));
     const cards = [...ui.querySelectorAll(".gsrc")];
     ins.forEach((x, i) => spark(cards[i].querySelector("canvas"), x.spark, GR));
     outs.forEach((x, i) => spark(cards[ins.length + i].querySelector("canvas"), x.spark, x.color));
-    G.flows = [...ins.map((x, i) => ({ side: "in", x: 24 + 172, y: ly(i, ins.length) + 30, n: x.n, color: GR })), ...outs.map((x, i) => ({ side: "out", x: W - 24 - 172, y: ly(i, outs.length) + 30, n: x.n, color: x.color }))];
+    G.flows = [...ins.map((x, i) => ({ side: "input", key: x.key, x: 24 + 172, y: ly(i, ins.length) + 30, n: x.n, color: GR })), ...outs.map((x, i) => ({ side: "output", key: x.key, x: W - 24 - 172, y: ly(i, outs.length) + 30, n: x.n, color: x.color }))];
     const back = $("gBack"); if (back) back.onclick = (e) => { e.stopPropagation(); G.open = false; G.uiKey = ""; globeUi(); };
   }
   function drawGlobe() {
@@ -297,14 +374,10 @@
     const cx = w / 2, cy = hh / 2 - 34, R = Math.min(w * 0.2, hh * 0.3) * (1 + 2.5 * G.z * G.z), busy0 = !!(D.spider && D.spider.running);
     // sources funnel into the globe; signals, checks and trades flow out of it
     const fade = 1 - G.z * 0.6;
+    const live = activePulses(performance.now());
     for (const f of G.flows || []) {
-      const x1 = f.side === "in" ? f.x : cx + R * 0.97, y1 = f.side === "in" ? f.y : cy + (f.y - cy) * 0.3, x2 = f.side === "in" ? cx - R * 0.97 : f.x, y2 = f.side === "in" ? cy + (f.y - cy) * 0.3 : f.y, mx = (x1 + x2) / 2;
-      for (let s2 = -2; s2 <= 2; s2++) { c.strokeStyle = f.color; c.globalAlpha = (s2 === 0 ? 0.24 : 0.08) * fade; c.beginPath(); c.moveTo(x1, y1 + s2 * 2); c.bezierCurveTo(mx, y1 + s2 * 2, mx, y2 + s2 * 3, x2, y2 + s2 * 3); c.stroke(); }
-      c.globalAlpha = fade; const count = Math.min(7, 2 + Math.floor(Math.log2(1 + (f.n || 0))));
-      for (let i = 0; i < count; i++) { const u0 = (t * (busy0 ? 0.32 : 0.16) + i / count + (f.y % 7) / 7) % 1, u = 1 - u0;
-        const x = u * u * u * x1 + 3 * u * u * u0 * mx + 3 * u * u0 * u0 * mx + u0 * u0 * u0 * x2, y = u * u * u * y1 + 3 * u * u * u0 * y1 + 3 * u * u0 * u0 * y2 + u0 * u0 * u0 * y2;
-        c.fillStyle = f.color; const ga = c.globalAlpha; c.globalAlpha = ga * 0.25; c.beginPath(); c.arc(x, y, 4.5, 0, Math.PI * 2); c.fill(); c.globalAlpha = ga; c.beginPath(); c.arc(x, y, 1.8, 0, Math.PI * 2); c.fill(); }
-      c.globalAlpha = 1;
+      const inbound = f.side === "input", gx = inbound ? cx - R * 0.95 : cx + R * 0.95, gy = cy + (f.y - cy) * 0.35;
+      if (inbound) flowWire(c, f, f.x, f.y, gx, gy, live, fade); else flowWire(c, f, gx, gy, f.x, f.y, live, fade);
     }
     for (const pt of G.ports || []) {
       const x1 = cx + (pt.x - cx) * 0.25, y1 = cy + R * 0.92, x2 = pt.x, y2 = pt.y, my = (y1 + y2) / 2;
@@ -891,6 +964,6 @@
   $("homeBtn").onclick = () => { G.open = false; show("globe"); };
   $("toGlobe").onclick = () => show("globe");
   const start = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["globe", "overview", "lab", "research", "strategies", "rules", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("globe");
-  loadBots(); loadSpider(); loadCoach(); loadPm(); loadGh(); setInterval(loadCoach, 10 * 60_000); setInterval(loadBots, 30_000); setInterval(loadSpider, 5_000);
+  loadBots(); loadSpider(); loadCoach(); loadPm(); loadGh(); setInterval(loadCoach, 10 * 60_000); setInterval(loadBots, 30_000); setInterval(loadSpider, 5_000); setInterval(loadFlow, 1_000); // live research stream: new arrivals and results light the globe about every second
   requestAnimationFrame(frame);
 })();

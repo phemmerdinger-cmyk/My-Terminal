@@ -76,6 +76,8 @@ function createGlobalPaper({ store, quotes, history, usdQuote, blocked, clock = 
         continue;
       }
       if (!q || !G.eligibleQuote(G.MARKETS[sym], q, now, order.t)) continue;
+      const oldPosition = book.positions[sym];
+      const oldChartEntry = oldPosition?.chartEntry, oldShares = oldPosition?.shares || 0;
       const result = MYT.place(book, { ...order, note: order.why }, { now, open: true, quote: q });
       delete book.orders[sym]; changed = true;
       if (!result.ok || !result.filled) {
@@ -92,6 +94,8 @@ function createGlobalPaper({ store, quotes, history, usdQuote, blocked, clock = 
       if (order.side === "BUY") {
         const p = book.positions[sym];
         p.why = order.why;
+        if (!oldShares) p.chartEntry = trade.chartPrice;
+        else if (Number.isFinite(oldChartEntry)) p.chartEntry = (oldChartEntry * oldShares + trade.chartPrice * trade.shares) / (oldShares + trade.shares);
         if (order.risk) { p.stop = p.cost * (1 - order.risk); p.target = p.cost * (1 + 2 * order.risk); p.expires = order.expires; }
         if (order.dayKey) book.sessions[sym] = order.dayKey;
       }
@@ -109,7 +113,7 @@ function createGlobalPaper({ store, quotes, history, usdQuote, blocked, clock = 
       const signal = bot === "day" ? G.daySignal(asset, candles, p, q.price, now, q) : bot === "swing"
         ? G.swingSignal(asset, candles, p, q.price, now) : G.quantSignal(asset, candles, p, q.price, equity);
       if (!signal || (signal.bar && signal.bar <= (book.consumed[sym] || 0)) ||
-          (signal.dayKey && signal.dayKey === book.sessions[sym]) || (signal.side === "BUY" && blocked(bot, sym))) continue;
+          (signal.dayKey && signal.dayKey === book.sessions[sym]) || (signal.side === "BUY" && (blocked(bot, sym) || G.usHours(now)))) continue;
       const buy = signal.side === "BUY", requested = signal.amount ?? (signal.weight ?? 0) * equity;
       const amount = buy ? Math.min(requested, Math.max(0, book.cash - 1)) : requested;
       if (!signal.all && amount < 20) continue;
@@ -156,6 +160,8 @@ function createGlobalPaper({ store, quotes, history, usdQuote, blocked, clock = 
         let changed = false;
         for (const bot of selected) {
           const book = next.books[bot];
+          // US session: a buy queued before 9:30 AM ET doesn't fill into the US session
+          if (G.usHours(now)) for (const [sym, o] of Object.entries(book.orders)) if (o.side === "BUY") { delete book.orders[sym]; changed = true; note(book, now, "cancelled", "Global buy cancelled: 9:30 AM–4:00 PM ET is US-market time", "", sym); }
           const filled = applyOrders(bot, book, market, now);
           const queued = queueSignals(bot, book, market, bars, now);
           changed = changed || filled || queued;
@@ -173,11 +179,15 @@ function createGlobalPaper({ store, quotes, history, usdQuote, blocked, clock = 
     const book = state.books[bot], { day, active, needsReview } = reviewState(), at = clock();
     const activity = active || needsReview ? { at, phase: "waiting", title: active ? "9:00–9:30 AM ET market review" : "Waiting for today's market review",
       why: active ? state.reviewWhy && !needsReview ? state.reviewWhy : "Reviewing the latest completed U.S. market session. Automated paper orders resume after the review window." : "The bots are waiting for usable data to complete today's review before placing paper orders." } : progress[bot] || null;
-    const positions = Object.entries(book.positions).map(([sym, p]) => ({ sym, dir: "long", shares: p.shares, entry: p.cost, price: marks[sym]?.price ?? null,
-      pnl: marks[sym] ? (marks[sym].price - p.cost) * p.shares : null, market: G.MARKETS[sym].label }));
+    const positions = Object.entries(book.positions).map(([sym, p]) => ({ sym, dir: "long", shares: p.shares, entry: p.cost, chartEntry: p.chartEntry ?? null, price: marks[sym]?.price ?? null,
+      pnl: marks[sym] ? (marks[sym].price - p.cost) * p.shares : null, market: G.MARKETS[sym].label, at: p.at }));
     const value = MYT.value(book, Object.fromEntries(Object.entries(marks).map(([sym, q]) => [sym, q.price]))).value;
+    const watchlist = Object.entries(G.MARKETS).map(([sym, asset]) => {
+      const q = marks[sym];
+      return { sym, market: asset.label, price: q?.localPrice ?? q?.price ?? null, at: q?.marketTime ?? null, active: G.eligibleQuote(asset, q, at) };
+    });
     return { cash: book.cash, value, start: book.start, day, reviewing: active || needsReview, activity, rules: G.RULES[bot], positions,
-      trades: book.trades.slice(0, 30), pending: Object.values(book.orders), events: book.events };
+      trades: book.trades.slice(0, 30), pending: Object.values(book.orders), events: book.events, watchlist };
   }
 
   return { allowsOrders, reviewState, review, tick, view };
