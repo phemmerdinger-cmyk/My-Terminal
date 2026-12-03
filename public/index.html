@@ -698,6 +698,13 @@ tr[data-scropen],tr[data-dbopen]{cursor:pointer}
 .lv-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:lvPulse 1.6s infinite}
 .lv.off .lv-dot{background:var(--dim);animation:none}
 @keyframes lvPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}70%{box-shadow:0 0 0 8px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+/* Pulsing "live" dots without repaints: a ring that scales and fades on the compositor. Animating box-shadow made the
+   browser repaint the page every frame (measured: home page 91% CPU busy → see IMPLEMENTATION_PROGRESS). */
+.live .dot,.ap-live.on i,.lv-dot{position:relative;animation:none!important;box-shadow:none!important}
+.live .dot::after,.ap-live.on i::after,.lv-dot::after{content:"";position:absolute;inset:0;border-radius:50%;background:inherit;opacity:0;animation:ringPulse 1.8s ease-out infinite;will-change:transform,opacity;pointer-events:none}
+@keyframes ringPulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(2.4);opacity:0}}
+.tape-inner,.ny-board-in{will-change:transform}
+@media (prefers-reduced-motion:reduce){.live .dot::after,.ap-live.on i::after,.lv-dot::after{animation:none}}
 .lv-key{margin-left:auto;display:flex;align-items:center;gap:6px}.lv-key i{display:inline-block;width:12px;height:3px;border-radius:2px}.lv-key i.ai{background:#ff9f43}.lv-key i.dy{background:#ffbe6e;margin-left:6px}.lv-key i.sp{background:#a7afbd;margin-left:6px}
 #apLiveSvg{display:block;width:100%;height:90px;margin-top:4px}
 .ap-side b,.hd-r b,.hd-gh span,.hd-sum b,.bot-sw b,.bot-sw small{font-variant-numeric:tabular-nums}

@@ -17,7 +17,7 @@
 
   // ---------------------------------------------------------------- canvas helpers
   function setup(cv) {
-    if (!cv) return null; const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; if (!r.width || !r.height) return null;
+    if (!cv) return null; const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 1.5); // sharper than 1.5× costs a lot of drawing for little gain if (!r.width || !r.height) return null;
     if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
     const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height); return { c, w: r.width, hh: r.height };
   }
@@ -251,7 +251,7 @@
       for (let i = 0; i < count; i++) {
         const t = (brain.a * (brain.busy ? 20 : 9) + i / count + (y1 % 7) / 7) % 1, u = 1 - t;
         const x = u * u * u * x1 + 3 * u * u * t * mx + 3 * u * t * t * mx + t * t * t * x2, y = u * u * u * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y2;
-        c.fillStyle = f.color; c.shadowColor = f.color; c.shadowBlur = 8; c.beginPath(); c.arc(x, y, 1.7, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0;
+        c.fillStyle = f.color; { const ga = c.globalAlpha; c.globalAlpha = ga * 0.25; c.beginPath(); c.arc(x, y, 4.2, 0, Math.PI * 2); c.fill(); c.globalAlpha = ga; } c.beginPath(); c.arc(x, y, 1.7, 0, Math.PI * 2); c.fill();
       }
     }
     if (!brain.pts) { brain.pts = []; for (let i = 0; i < 1500; i++) { const y = 1 - (i / 1499) * 2, r = Math.sqrt(1 - y * y), th = i * 2.39996; brain.pts.push([Math.cos(th) * r, y, Math.sin(th) * r]); } }
@@ -303,20 +303,22 @@
       c.globalAlpha = fade; const count = Math.min(7, 2 + Math.floor(Math.log2(1 + (f.n || 0))));
       for (let i = 0; i < count; i++) { const u0 = (t * (busy0 ? 0.32 : 0.16) + i / count + (f.y % 7) / 7) % 1, u = 1 - u0;
         const x = u * u * u * x1 + 3 * u * u * u0 * mx + 3 * u * u0 * u0 * mx + u0 * u0 * u0 * x2, y = u * u * u * y1 + 3 * u * u * u0 * y1 + 3 * u * u0 * u0 * y2 + u0 * u0 * u0 * y2;
-        c.fillStyle = f.color; c.shadowColor = f.color; c.shadowBlur = 8; c.beginPath(); c.arc(x, y, 1.8, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0; }
+        c.fillStyle = f.color; const ga = c.globalAlpha; c.globalAlpha = ga * 0.25; c.beginPath(); c.arc(x, y, 4.5, 0, Math.PI * 2); c.fill(); c.globalAlpha = ga; c.beginPath(); c.arc(x, y, 1.8, 0, Math.PI * 2); c.fill(); }
       c.globalAlpha = 1;
     }
     for (const pt of G.ports || []) {
       const x1 = cx + (pt.x - cx) * 0.25, y1 = cy + R * 0.92, x2 = pt.x, y2 = pt.y, my = (y1 + y2) / 2;
       c.strokeStyle = "rgba(255,153,31,.18)"; c.globalAlpha = fade; c.beginPath(); c.moveTo(x1, y1); c.bezierCurveTo(x1, my, x2, my, x2, y2); c.stroke();
       const u0 = (t * 0.22 + pt.x * 0.003) % 1, u = 1 - u0, px = u * u * u * x1 + 3 * u * u * u0 * x1 + 3 * u * u0 * u0 * x2 + u0 * u0 * u0 * x2, py = u * u * u * y1 + 3 * u * u * u0 * my + 3 * u * u0 * u0 * my + u0 * u0 * u0 * y2;
-      c.fillStyle = OR; c.shadowColor = OR; c.shadowBlur = 8; c.beginPath(); c.arc(px, py, 1.8, 0, Math.PI * 2); c.fill(); c.shadowBlur = 0; c.globalAlpha = 1;
+      c.fillStyle = OR; c.globalAlpha = fade * 0.25; c.beginPath(); c.arc(px, py, 4.5, 0, Math.PI * 2); c.fill(); c.globalAlpha = fade; c.beginPath(); c.arc(px, py, 1.8, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
     }
     $("globeUi").querySelectorAll(".gsrc,.colhead,.gport").forEach((el) => (el.style.opacity = String(0.35 + 0.65 * fade)));
     // the particle sphere
     if (!G.pts) { G.pts = []; for (let i = 0; i < 2600; i++) { const y = 1 - (i / 2599) * 2, r = Math.sqrt(1 - y * y), th = i * 2.39996; G.pts.push([Math.cos(th) * r, y, Math.sin(th) * r]); } }
     const sa = Math.sin(G.a), ca = Math.cos(G.a), busy = !!(D.spider && D.spider.running), shell = 1 - G.z * 0.55;
-    for (const [x, y, z] of G.pts) { const X = x * ca + z * sa, Z = -x * sa + z * ca, d = (Z + 1) / 2, s = 0.5 + d * 1.1; c.fillStyle = `rgba(${busy ? "255,196,130" : "228,228,228"},${(0.05 + d * 0.6) * shell})`; c.fillRect(cx + X * R, cy + y * R, s, s); }
+    c.fillStyle = busy ? "rgb(255,196,130)" : "rgb(228,228,228)";
+    for (const [x, y, z] of G.pts) { const X = x * ca + z * sa, Z = -x * sa + z * ca, d = (Z + 1) / 2, s = 0.5 + d * 1.1; c.globalAlpha = Math.round((0.05 + d * 0.6) * shell * 12) / 12; c.fillRect(cx + X * R, cy + y * R, s, s); }
+    c.globalAlpha = 1;
     const glow = c.createRadialGradient(cx, cy, 0, cx, cy, R); glow.addColorStop(0, `rgba(255,153,31,${0.05 + 0.12 * G.z})`); glow.addColorStop(1, "rgba(255,153,31,0)"); c.fillStyle = glow; c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.fill();
     G.nodes = [];
   }
@@ -877,7 +879,10 @@
   }
 
   // ---------------------------------------------------------------- animation loop + start
-  function frame() { try { drawGlobe(); drawBrain(); drawRoom(); } catch (e) { console.warn(e); } requestAnimationFrame(frame); }
+  // ~30 frames a second (12 when the system asks for reduced motion) instead of every screen refresh: the same picture
+  // for about half the work. Browsers already pause this loop in a hidden tab.
+  const FRAME_MS = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches ? 83 : 33; let lastFrame = 0;
+  function frame(now) { requestAnimationFrame(frame); if (now - lastFrame < FRAME_MS - 2) return; lastFrame = now; try { drawGlobe(); drawBrain(); drawRoom(); } catch (e) { console.warn(e); } }
   window.addEventListener("resize", () => render());
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(v)) { if (D.view !== "bot" || D.botId !== v.slice(4)) { D.botId = v.slice(4); show("bot"); } } else if (v !== D.view && document.getElementById("v-" + v)) show(v); });
   get("/api/health").then((x) => { if (x.mainUrl && /^https?:\/\//.test(x.mainUrl)) { $("backLink").href = x.mainUrl; $("backLink").hidden = false; } if (x.mode === "local") $("signOut").hidden = true; }).catch(() => {});

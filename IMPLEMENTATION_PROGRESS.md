@@ -3,6 +3,11 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Less lag: measured and fixed (2026-12-02)
+- Measured in headless Edge (CPU busy over 10 s, local server, 1440×860): Market Desk home 91% → 32%, Bot HQ globe 100% → 16%, overview 79% → 37%, agent room 44% → 21%, Trade Desk 2%.
+- Home: the pulsing "live" dots animated `box-shadow`, which repainted the page every frame. Now a ring pseudo-element that only scales and fades (compositor-only); the tickers get `will-change: transform`; reduced-motion users get no pulse.
+- Bot HQ: the canvas loop runs at ~30 fps (12 with reduced motion) instead of every refresh; canvases render at most 1.5× device pixels; the globe's 2,600 dots use one fill color with stepped `globalAlpha` instead of a new color string per dot; particles use a cheap halo instead of `shadowBlur`.
+
 ### Bot HQ cubicles, real ticker numbers, "Analyst", Trade Desk logo (2026-12-02)
 - Agent room: one even 4 × 4 cubicle grid (`SEATS` in hq.js: 3 units across, 2.8 deep; desks are 2.6 × 1.3), 13 bots plus 3 "open desks" that can't be opened.
 - Holdings ticker on the back wall shows each position's real P&L to the cent and its percent of cost basis (was whole dollars, so small moves read "+$0").
