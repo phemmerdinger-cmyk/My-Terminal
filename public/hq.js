@@ -1,5 +1,5 @@
 /* Bot HQ — the bots' control room, laid out like an agentic trading desk: brain core, research map, strategies,
- * rulebook and an agent room. Reads only the bots' and the spider's own APIs; calculations live in hq-core.js. */
+ * rulebook and an agent room. Reads only the bots' and the analyst's own APIs; calculations live in hq-core.js. */
 (function () {
   "use strict";
   const C = window.MDHQCore, RULES = window.MDHQRules || [];
@@ -154,7 +154,7 @@
   // ---------------------------------------------------------------- top bar + tape
   function top() {
     const sp = D.spider, run = sp && sp.running;
-    $("pSpider").className = "pill hs " + (run ? "busy" : sp ? "on" : ""); $("pSpider").lastChild.textContent = run ? "SPIDER reads" : sp ? "SPIDER idle" : "SPIDER offline";
+    $("pSpider").className = "pill hs " + (run ? "busy" : sp ? "on" : ""); $("pSpider").lastChild.textContent = run ? "ANALYST reads" : sp ? "ANALYST idle" : "ANALYST offline";
     const open = D.raw.swing && D.raw.swing.marketOpen; $("pBots").className = "pill hs " + (open ? "on" : D.bots.length ? "busy" : "");
     // every agent works Mon–Fri 6 AM–5 PM New York time (on the server, laptop on or off)
     const et = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date()).map((x) => [x.type, x.value]));
@@ -218,7 +218,7 @@
     const run = sp.running; brain.busy = !!run;
     $("brainState").innerHTML = run ? '<span class="or">● brain running</span>' : "● brain idle";
     const add = (html, style) => { const d = document.createElement("div"); d.innerHTML = html; const n = d.firstChild; Object.assign(n.style, style); wrap.appendChild(n); return n; };
-    add(`<div class="nowline"><b>NOW</b>${h(run ? `the spider: ${run.label}` : "the spider is idle")}</div>`, { top: "14px" });
+    add(`<div class="nowline"><b>NOW</b>${h(run ? `the analyst: ${run.label}` : "the analyst is idle")}</div>`, { top: "14px" });
     add(`<div class="nowline"><b>READING</b>${h(run ? run.note || run.phase || run.label : ((sp.queue && sp.queue[0] && "next: " + sp.queue[0].label) || "nothing queued"))}</div>`, { bottom: "10px" });
     add(`<div class="colhead">SOURCES TODAY &nbsp; Σ ${ins.reduce((a, x) => a + x.n, 0)}</div>`, { left: "18px", top: "60px" });
     add('<div class="colhead">OUTPUT</div>', { right: "148px", top: "60px" });
@@ -233,7 +233,7 @@
       <div>${col("WHAT CAME IN OVERNIGHT")}${b.overnight.length ? b.overnight.slice(0, 5).map((d) => `<div class="row"><span>${h(d.headline)}</span></div>`).join("") : '<div class="empty">Nothing new since the close.</div>'}</div>
       <div>${col("PLANS FOR THE OPEN")}${b.plans.map((p) => `<div class="row"><span>${h(p.bot)}</span><span class="muted">${p.orders.length ? p.orders.slice(0, 4).map((o) => `${h(o.side)} ${h(o.sym)}`).join(", ") : h(p.empty)}</span></div>`).join("")}</div>
       <div>${col("RISK FLAGS")}${b.flags.length ? b.flags.slice(0, 6).map((f) => `<div class="row"><span class="${f.level === "high" ? "down" : f.level === "med" ? "or" : ""}">${h(f.text)}</span></div>`).join("") : '<div class="empty">None this morning.</div>'}</div></div>`
-      : '<div class="empty">Not measured yet: the report fills in once the spider and the bots have run.</div>';
+      : '<div class="empty">Not measured yet: the report fills in once the analyst and the bots have run.</div>';
     const pp = C.pipeline({ spider: D.spider, signals: D.raw.signals, swing: D.raw.swing }); pp.push({ label: "On paper", value: trading });
     $("pipe").innerHTML = pp.map((s, i) => `<div class="st ${i >= pp.length - 2 ? "ok" : i >= 2 ? "hot" : ""}"><div class="n"></div><small>${h(s.label.toUpperCase())}</small><b>${s.value == null ? "—" : fmtN(s.value)}</b></div>`).join("");
     $("decCount").textContent = `${g.filter((x) => x.status === "fail").length} paused`;
@@ -275,7 +275,7 @@
     if (key === G.uiKey) return; G.uiKey = key;
     const ly = (i, n) => Math.round(H / 2 - 34 - ((n - 1) * 88) / 2 + i * 88 - 30);
     ui.innerHTML = ""
-      + `<div class="nowline" style="top:22px"><b>NOW</b>${h(run ? `the spider: ${run.label}` : "the spider is idle")}</div>`
+      + `<div class="nowline" style="top:22px"><b>NOW</b>${h(run ? `the analyst: ${run.label}` : "the analyst is idle")}</div>`
       + `<div class="nowline" style="bottom:22px"><b>CLICK THE GLOBE</b>to go inside, where the agents sit at their desks · <span class="dim">${h(run ? run.note || run.phase || "" : (sp.queue && sp.queue[0] ? "next: " + sp.queue[0].label : "nothing queued"))}</span></div>`
       + PORTS.map(([v, l], i) => `<div class="gport" data-go="${v}" style="left:${portX(i, W)}px;top:${H - 92}px">${h(l.toUpperCase())}<b>${portN(v)}</b></div>`).join("")
       + `<div class="colhead" style="left:24px;top:${ly(0, ins.length) - 22}px">SOURCES TODAY &nbsp; Σ ${ins.reduce((a, x) => a + x.n, 0)}</div>`
@@ -336,12 +336,12 @@
     return syms.map(([sym, role]) => {
       const f = fs.filter((d) => (d.tickers || []).includes(sym)).slice(0, 2), s = sig.filter((x) => x.sym === sym), k = ch.find((x) => x.sym === sym);
       return `<div class="rs-row"><div class="sym">${h(sym)}</div><div class="role">${h(role)}</div>
-        <div class="ev">${f.length ? f.map((d) => `<div><span class="${d.tone > 0 ? "up" : d.tone < 0 ? "down" : "or"}">${d.tone > 0 ? "▲" : d.tone < 0 ? "▼" : "●"}</span> ${h(d.headline)}<small>${h(((d.sources || [])[0] || {}).name || "spider")} · ${h(when(d.u))}</small></div>`).join("") : '<span class="dim">No spider findings on it yet.</span>'}</div>
+        <div class="ev">${f.length ? f.map((d) => `<div><span class="${d.tone > 0 ? "up" : d.tone < 0 ? "down" : "or"}">${d.tone > 0 ? "▲" : d.tone < 0 ? "▼" : "●"}</span> ${h(d.headline)}<small>${h(((d.sources || [])[0] || {}).name || "spider")} · ${h(when(d.u))}</small></div>`).join("") : '<span class="dim">No analyst findings on it yet.</span>'}</div>
         <div>${s.map((x) => `<span class="tag ${x.dir < 0 ? "bad" : x.dir > 0 ? "ok" : ""}">${h(x.name)}</span>`).join("")}${k ? `<span class="tag ${k.verdict === "veto" ? "bad" : "warn"}">${h(k.verdict)}</span>` : ""}</div></div>`;
     }).join("") || '<div class="empty">Nothing on its list right now.</div>';
   }
   function botPage(light) {
-    const a = agents().find((x) => x.id === D.botId) || agents()[0]; if (!a) return;
+    const a = agents().find((x) => x.id === D.botId && !x.open) || agents()[0]; if (!a) return;
     if (light && a.id !== "spider") return;
     const el = $("botPage"), head = `<div class="card"><div class="bothead"><button class="gback" style="position:static;margin-right:4px" id="bpBack">‹ agent room</button><div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ff991f" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></div>
       <div><h2>${h(a.name)}</h2><p>${h(a.role)}</p></div><div class="st"><span class="tag ${a.busy ? "warn" : ""}">${a.busy ? "working" : "idle"}</span><div style="margin-top:6px">${h(String(a.now).slice(0, 80))}</div></div></div></div>`;
@@ -359,7 +359,7 @@
       if (a.id === "day") ((raw.quantFactors && raw.quantFactors.top) || []).slice(0, 6).forEach((x) => list.has(x.sym) || list.set(x.sym, "top intraday score"));
       if (a.id === "quant") ((raw.latest && raw.latest.ranked) || []).filter((x) => x.picked).forEach((x) => list.has(x.s) || list.set(x.s, "picked by factors"));
       const extra = a.id === "quant" && raw.latest ? `<div class="note">Regime: ${h(raw.latest.regime)}${raw.latest.regimeNote ? " · " + h(raw.latest.regimeNote) : ""}</div>` : a.id === "swing" && raw.lastScan ? `<div class="note">${h(b.detail || "")}${(raw.lastScan.lessons || []).length ? ` · lessons applied: ${raw.lastScan.lessons.map((l) => l.tag).join(", ")}` : ""}</div>` : "";
-      body = `<div class="card" style="margin-top:12px"><div class="ch">Its research <em>· what it holds, plans and is weighing, with the spider's findings on each</em></div><div class="cb">${researchRows([...list.entries()].slice(0, 16))}${extra}</div></div><div id="bpDetail" style="margin-top:12px"></div>`;
+      body = `<div class="card" style="margin-top:12px"><div class="ch">Its research <em>· what it holds, plans and is weighing, with the analyst's findings on each</em></div><div class="cb">${researchRows([...list.entries()].slice(0, 16))}${extra}</div></div><div id="bpDetail" style="margin-top:12px"></div>`;
     } else if (morePage(a) != null) {
       body = morePage(a);
     } else if (a.id === "coach") {
@@ -463,7 +463,7 @@
       return `<div class="fi ${open ? "sel" : ""}" data-f="${h(d.id)}"><div class="fh"><span class="ar ${d.tone > 0 ? "up" : d.tone < 0 ? "down" : "or"}">${d.tone > 0 ? "▲" : d.tone < 0 ? "▼" : "●"}</span><span>${h(d.headline)}</span></div>
         <div class="meta">${(d.tickers || []).slice(0, 4).map((t) => `<span class="tk">${h(t)}</span>`).join("")}${h(d.cat)} · ${h(src.name || "spider")} · ${h(ago(d.u))}</div>
         ${open ? `<div class="more">${h(d.summary || "")}${d.interp && d.interp.text ? `<div style="margin-top:6px"><b style="font-weight:500;color:var(--text)">What it means:</b> ${h(d.interp.text)}</div>` : ""}<div style="margin-top:6px">${(d.sources || []).filter((x) => x.url && /^https?:\/\//.test(x.url)).slice(0, 3).map((x) => `<a href="${h(x.url)}" target="_blank" rel="noopener noreferrer">${h(x.name)} ↗</a>`).join("")}</div></div>` : ""}</div>`; }).join("")
-      : `<div class="empty">${fs.length ? "No findings match." : "The spider hasn't stored any findings yet."}</div>`;
+      : `<div class="empty">${fs.length ? "No findings match." : "The analyst hasn't stored any findings yet."}</div>`;
     document.querySelectorAll("[data-f]").forEach((el) => (el.onclick = (e) => { if (e.target.closest("a")) return; R2.open = R2.open === el.dataset.f ? null : el.dataset.f; research(); })); }
     // thought stream
     $("stream").innerHTML = (sp.recent || []).slice(0, 30).map((j) => `<div><span class="t">${h(tm(j.started))}</span><span>${h(j.label)}${j.summary ? `<br><span class="dim">${h(j.summary)}</span>` : ""}${j.status === "error" ? ' <span class="down">failed</span>' : j.status === "running" ? ' <span class="or">running</span>' : ""}</span></div>`).join("") || '<div class="empty">No jobs yet.</div>';
@@ -545,13 +545,23 @@
   }
 
   // ---------------------------------------------------------------- AGENT ROOM (2.5D, drawn in code)
+  // Even cubicles: a 4 × 4 grid, 3 units apart across and 2.8 deep (desks are 2.6 × 1.3). Unused seats are open desks.
+  const SEATS = { premarket: [-4.5, -4.2], swing: [-1.5, -4.2], day: [1.5, -4.2], brief: [4.5, -4.2],
+    scout: [-4.5, -1.4], spider: [-1.5, -1.4], coach: [1.5, -1.4], hof: [4.5, -1.4],
+    predictor: [-4.5, 1.4], quant: [-1.5, 1.4], risk: [1.5, 1.4], fixer: [4.5, 1.4],
+    research: [-4.5, 4.2] };
+  const OPEN_SEATS = [[-1.5, 4.2], [1.5, 4.2], [4.5, 4.2]];
   function agents() {
+    const list = agentList().map((a) => (SEATS[a.id] ? { ...a, x: SEATS[a.id][0], z: SEATS[a.id][1] } : a));
+    return [...list, ...OPEN_SEATS.map(([x, z], i) => ({ id: "open" + (i + 1), open: true, name: "OPEN DESK", role: "free cubicle", x, z, busy: false, now: "", why: "", found: "", next: "" }))];
+  }
+  function agentList() {
     const sp = D.spider || {}, bot = (id) => D.bots.find((x) => x.id === id), lab = D.bots.filter((x) => x.group === "lab"), open = !!(D.raw.swing && D.raw.swing.marketOpen);
     const botAgent = (id, name, role, x, z, next) => { const b = bot(id); return { id, name, role, x, z, b, busy: !!(b && (b.plans.length || open)),
       now: b ? (b.plans.length ? `Queued ${b.plans.length} order${b.plans.length > 1 ? "s" : ""}: ${b.plans.slice(0, 3).map((o) => `${o.side} ${o.sym}`).join(", ")}` : b.positions.length ? `Watching ${b.positions.length} open position${b.positions.length > 1 ? "s" : ""}` : "Waiting for a setup") : "Offline",
       why: b ? b.detail || b.status : "", found: b && b.trades[0] ? `Last trade: ${b.trades[0].side} ${b.trades[0].sym} — ${String(b.trades[0].why || "").slice(0, 120)}` : "No trades yet", next }; };
     return [
-      { id: "spider", name: "SPIDER", role: "researcher · SEC filings, news, earnings, macro", x: 0, z: 0, busy: !!sp.running,
+      { id: "spider", name: "ANALYST", role: "researcher · SEC filings, news, earnings, macro", x: 0, z: 0, busy: !!sp.running,
         now: sp.running ? sp.running.label : "Idle", why: sp.running ? sp.running.note || sp.running.phase || "" : "Waiting for its next scheduled job",
         found: (sp.recent || [])[0] ? `${sp.recent[0].label}${sp.recent[0].summary ? " — " + sp.recent[0].summary : ""}` : "—", next: (sp.queue || [])[0] ? sp.queue[0].label : "Nothing queued", jobs: sp.recent || [] },
       botAgent("swing", "SWING BOT", "trader · RSI(2) pullbacks in 45 large caps, holds up to 10", -4.2, -2.4, "Decides at the opening bell on completed daily closes; 8% stop checked every minute."),
@@ -581,7 +591,7 @@
         found: gap ? `Biggest gap: ${gap.sym} ${gap.gapPct >= 0 ? "+" : ""}${gap.gapPct.toFixed(1)}%` : "No big gaps in its last scan.", next: "Every 5 minutes, 6:00–9:30 AM and 4:00–5:00 PM ET." },
       { id: "brief", name: "MORNING BRIEF", role: "writer · your overnight report", x: 4.2, z: -4.8, busy: false,
         now: b ? `${(b.overnight || []).length} overnight items · ${(b.flags || []).length} risk flags` : "—", why: "Writes your morning report: what came in overnight, what each bot plans for the open, and the risk flags.",
-        found: b && b.overnight && b.overnight[0] ? b.overnight[0].headline : "Nothing new since the close.", next: "Ready every weekday morning; it updates as the spider and the bots run." },
+        found: b && b.overnight && b.overnight[0] ? b.overnight[0].headline : "Nothing new since the close.", next: "Ready every weekday morning; it updates as the analyst and the bots run." },
       { id: "predictor", name: "CLAUDE PREDICTOR", role: "analyst · two-week stock calls you ask for", x: -4.2, z: 4.8, busy: false,
         now: preds.length ? `${preds.length} predictions saved · ${graded.length} graded` : "No predictions saved on this device yet",
         why: "When you ask, Claude makes a bullish / neutral / bearish two-week call on a stock from live prices, a year of history and the latest headlines. Each call is locked, then graded against the real close two weeks later.",
@@ -590,8 +600,8 @@
         now: "Ready for questions in AI Lab → Research Assistant", why: "Answers questions about stocks, your portfolio and the market in plain English, using the site's live data. It uses the free Gemini tier on the server (Claude only behind your password).",
         found: "Your conversations stay in the AI Lab tab.", next: "Only runs when you ask." },
       { id: "scout", name: "STRATEGY SCOUT", role: "researcher · new quant and hedge-fund strategy research", x: -2.1, z: 0.2, busy: scout.some((j) => j.status === "running"),
-        now: scout[0] ? `Last run ${when(scout[0].started)}` : "Waiting for its next run", why: "A Spider job that reads new quant-finance and hedge-fund research feeds and saves strategy ideas worth backtesting in the Quant Lab.",
-        found: scout[0] && scout[0].summary ? scout[0].summary : "No scout report yet.", next: "About twice a day, when the Spider is on duty." },
+        now: scout[0] ? `Last run ${when(scout[0].started)}` : "Waiting for its next run", why: "A Analyst job that reads new quant-finance and hedge-fund research feeds and saves strategy ideas worth backtesting in the Quant Lab.",
+        found: scout[0] && scout[0].summary ? scout[0].summary : "No scout report yet.", next: "About twice a day, when the Analyst is on duty." },
       { id: "fixer", name: "CODE FIXER", role: "engineer · fixes the code bugs the Head of Finance files", x: 2.1, z: 0.2, busy: openIss.length > 0,
         now: D.gh ? (openIss.length ? `${openIss.length} bug${openIss.length > 1 ? "s" : ""} waiting` : "No open bugs") : "Checking GitHub…",
         why: "A scheduled Claude Code job in the cloud (on your Claude plan, never inside the website). It reads the bug reports the Head of Finance files on GitHub, fixes the code with a test, and pushes only when every test passes.",
@@ -629,7 +639,7 @@
         return `<tr><td><b>${h(e.symbol)}</b></td><td class="${e.stance === "Bullish" ? "up" : e.stance === "Bearish" ? "down" : ""}">${h(e.stance || "—")}</td><td class="mono">${h(when(e.generated))}</td><td class="mono">${e.priceAt ? "$" + (+e.priceAt).toFixed(2) : "—"}</td><td class="mono">${m == null ? '<span class="dim">open</span>' : `<span class="${predOk(e) ? "up" : "down"}">${predOk(e) ? "right" : "wrong"}</span> ${m >= 0 ? "+" : ""}${m.toFixed(1)}%`}</td></tr>`; }).join("")}</table>` : '<div class="empty">No predictions saved in this browser. Ask for one in Market Desk → AI Lab → Claude Predictor.</div>'); }
     if (a.id === "research") return aboutCard(a) + card("How to use it", '<div class="note">Open Market Desk → AI Lab → Research Assistant and ask anything: "why is NVDA down today?", "compare MSFT and GOOGL margins", "what do my bots hold?". Answers use the site\'s live quotes, news and filings.</div><div style="margin-top:8px"><a class="btn" href="/" target="_blank" rel="noopener">Open Market Desk</a></div>');
     if (a.id === "scout") { const sp = D.spider || {}, jobs = (sp.recent || []).filter((j) => j.type === "strategy_scout" || /strateg/i.test(j.label || "")).slice(0, 12);
-      return aboutCard(a) + card("Its runs", jobs.length ? jobs.map((j) => `<div class="row" style="display:block"><span class="mono dim">${h(when(j.started))}</span> ${h(j.label)}${j.summary ? `<div class="note">${h(j.summary)}</div>` : ""}</div>`).join("") : '<div class="empty">No strategy-scout run in the Spider\'s recent jobs.</div>'); }
+      return aboutCard(a) + card("Its runs", jobs.length ? jobs.map((j) => `<div class="row" style="display:block"><span class="mono dim">${h(when(j.started))}</span> ${h(j.label)}${j.summary ? `<div class="note">${h(j.summary)}</div>` : ""}</div>`).join("") : '<div class="empty">No strategy-scout run in the Analyst\'s recent jobs.</div>'); }
     if (a.id === "fixer") { const g = D.gh;
       return aboutCard(a) + (!g ? card("Its work", '<div class="empty">Loading from GitHub…</div>') : card("Bug reports it works on <em>· from the Head of Finance</em>", (g.issues || []).length ? g.issues.map((i) => `<div class="row"><span><span class="tag ${i.state === "open" ? "warn" : "ok"}">${i.state === "open" ? "OPEN" : "FIXED"}</span> <a href="${h(i.url)}" target="_blank" rel="noopener">#${i.n}</a> ${h(i.title.replace(/^\[doctor\] /, ""))}</span><span class="mono dim">${h(when(i.closed || i.at))}</span></div>`).join("") : '<div class="note">No bug reports filed yet. That means the Head of Finance hasn\'t found anything it couldn\'t fix itself.</div>')
         + card("Fixes it pushed", (g.fixes || []).length ? g.fixes.map((c) => `<div class="row"><span><a href="${h(c.url)}" target="_blank" rel="noopener" class="mono">${h(c.sha)}</a> ${h(c.msg)}</span><span class="mono dim">${h(when(c.at))}</span></div>`).join("") : '<div class="note">No fixes needed yet.</div>')
@@ -728,7 +738,7 @@
     const cell = (l, v, c = "") => `<div><small>${l}</small><b class="${c}">${v}</b></div>`;
     const html = cell("PAPER EQUITY", main.length ? money(tot) : "—") + cell("SINCE START", main.length && st ? pct(tot / st - 1, 2) : "—", cls(tot - st)) + cell("OPEN POSITIONS", String(open)) + cell("FILLS · 24H", String(fills))
       + cell("REGIME", q ? h(String(q.regime).toUpperCase()) : "—") + cell("RISK DESK", dk ? h(String(dk.mode).toUpperCase()) : "—", dk && dk.mode !== "armed" ? "or" : "") + cell("COACH FIXES", k ? String((k.fixed || []).length) : "—", k && (k.fixed || []).length ? "or" : "")
-      + cell("SPIDER", D.spider && D.spider.running ? "WORKING" : "IDLE", D.spider && D.spider.running ? "or" : "");
+      + cell("ANALYST", D.spider && D.spider.running ? "WORKING" : "IDLE", D.spider && D.spider.running ? "or" : "");
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   function drawRoom() {
@@ -751,7 +761,9 @@
       onPlane(c, p(-5.6, 2.75, -6), p(5.6, 2.75, -6), p(-5.6, 2.35, -6), 1400, 56, (g) => {
         g.fillStyle = "#050505"; g.fillRect(0, 0, 1400, 56); g.strokeStyle = "rgba(255,153,31,.5)"; g.strokeRect(1, 1, 1398, 54); g.font = "600 26px monospace";
         if (!items.length) { g.fillStyle = "#4a4a4a"; g.fillText("NO OPEN POSITIONS", 20, 38); return; }
-        const segs = items.map((q) => [q.sym + " ", (q.pnl >= 0 ? "▲ +" : "▼ −") + "$" + Math.abs(q.pnl).toFixed(0) + "    ", q.pnl >= 0 ? UPC : DNC]);
+        const segs = items.map((q) => { const basis = Number.isFinite(q.value) ? q.value - q.pnl : null, pc = basis > 0 ? (q.pnl / basis) * 100 : null;
+          const money2 = "$" + Math.abs(q.pnl).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          return [q.sym + " ", (q.pnl >= 0 ? "▲ +" : "▼ −") + money2 + (pc != null ? ` (${pc >= 0 ? "+" : "−"}${Math.abs(pc).toFixed(2)}%)` : "") + "    ", q.pnl >= 0 ? UPC : DNC]; });
         const width = segs.reduce((s, x) => s + g.measureText(x[0] + x[1]).width, 0); let x = 20 - ((t * 60) % Math.max(width, 1));
         g.save(); g.beginPath(); g.rect(4, 2, 1392, 52); g.clip();
         while (x < 1400) { for (const [a2, b2, col] of segs) { g.fillStyle = "#f2f2f2"; g.fillText(a2, x, 38); x += g.measureText(a2).width; g.fillStyle = col; g.fillText(b2, x, 38); x += g.measureText(b2).width; } if (width <= 0) break; }
@@ -769,7 +781,7 @@
     // spotlights under each desk, tinted by that bot's result
     for (const a of A) { const q = p(a.x, 0, a.z + 0.3), r = Math.min(w / 17.5, hh / 15) * 2.4, tone = a.b ? (a.b.ret >= 0 ? "61,220,132" : "255,95,95") : "255,153,31";
       const gr = c.createRadialGradient(q[0], q[1], 2, q[0], q[1], r); gr.addColorStop(0, `rgba(${tone},.16)`); gr.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = gr; c.beginPath(); c.ellipse(q[0], q[1], r, r * 0.5, 0, 0, Math.PI * 2); c.fill(); }
-    // data flowing from the spider to every desk
+    // data flowing from the analyst to every desk
     const s0 = A[0];
     for (const [n, a] of A.slice(1).entries()) { const p1 = p(s0.x, 0.05, s0.z), p2 = p(a.x, 0.05, a.z); c.setLineDash([3, 6]); c.lineDashOffset = -t * 18; c.strokeStyle = "rgba(255,153,31,.3)"; c.beginPath(); c.moveTo(p1[0], p1[1]); c.lineTo(p2[0], p2[1]); c.stroke(); c.setLineDash([]);
       for (let k2 = 0; k2 < 2; k2++) { const f = (t * 0.35 + n * 0.17 + k2 * 0.5) % 1, X = p1[0] + (p2[0] - p1[0]) * f, Y = p1[1] + (p2[1] - p1[1]) * f; c.fillStyle = "rgba(255,153,31,.9)"; c.beginPath(); c.arc(X, Y, 2.2, 0, Math.PI * 2); c.fill(); c.fillStyle = "rgba(255,153,31,.18)"; c.beginPath(); c.arc(X, Y, 6, 0, Math.PI * 2); c.fill(); } }
@@ -818,10 +830,10 @@
   window.addEventListener("mouseup", (e) => {
     const d = room.drag; room.drag = null; if (!d || d.moved || e.target !== rc) return;
     const r = rc.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, hit = room.hits.slice().reverse().find((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1);
-    if (hit) { D.botId = hit.id; D.tab = "overview"; show("bot"); }
+    if (hit && !/^open\d/.test(hit.id)) { D.botId = hit.id; D.tab = "overview"; show("bot"); }
   });
   function agentCard() {
-    const el = $("agent"), a = agents().find((x) => x.id === D.agent); if (!a) { el.hidden = true; return; } el.hidden = false;
+    const el = $("agent"), a = agents().find((x) => x.id === D.agent && !x.open); if (!a) { el.hidden = true; return; } el.hidden = false;
     el.innerHTML = `<span class="state ${a.busy ? "" : "idle"}">${a.busy ? "WORKING" : "IDLE"}</span><h4>${h(a.name)}</h4><div class="role">${h(a.role)}</div>
       <small>NOW</small><p class="now">${h(a.now)}</p><small>WHY</small><p>${h(a.why || "—")}</p><small>FOUND</small><p>${h(a.found || "—")}</p><small>NEXT STEP</small><p>${h(a.next || "—")}</p>
       <small>ON ITS SCREEN</small><canvas id="agentPic"></canvas><button class="back" id="agentBack">Back to the room · Esc</button>`;
@@ -840,7 +852,7 @@
   function declog() {
     const items = [...gates().map((g) => ({ t: null, kind: g.status === "fail" ? "PAUSED" : g.status === "pass" ? "PASSED" : "WAITING", cls: g.status === "fail" ? "bad" : g.status === "pass" ? "ok" : "warn", text: `${g.name}: ${g.label}`, sub: g.gate || g.detail || "" })),
       ...checks().map((c) => ({ t: c.t, kind: c.verdict === "veto" ? "VETO" : "CAUTION", cls: c.verdict === "veto" ? "bad" : "warn", text: `${c.sym} (#${c.rank}) · ${c.note}`, sub: (c.evidence || []).map((e) => e.headline + (e.source ? ` (${e.source})` : "")).join(" · ") }))];
-    const q = D.raw.quant && D.raw.quant.latest; if (q && q.regimeNote) items.unshift({ t: q.t, kind: "REGIME", cls: "warn", text: `Quant trader: ${q.regimeNote}`, sub: q.spiderStress ? `Spider: ${q.spiderStress}` : "" });
+    const q = D.raw.quant && D.raw.quant.latest; if (q && q.regimeNote) items.unshift({ t: q.t, kind: "REGIME", cls: "warn", text: `Quant trader: ${q.regimeNote}`, sub: q.spiderStress ? `Analyst: ${q.spiderStress}` : "" });
     const sw = D.raw.swing && D.raw.swing.lastScan; if (sw && (sw.stress || sw.caution)) items.unshift({ t: sw.t, kind: sw.stress ? "DEFENSE" : "CAUTION", cls: sw.stress ? "bad" : "warn", text: `Swing bot: ${sw.stress || sw.caution}`, sub: sw.stress ? "High-risk holdings trimmed first; no new high-risk buys today." : "New high-risk buys paused." });
     $("declog").innerHTML = items.length ? items.map((x) => `<div class="row"><span><span class="tag ${x.cls}">${x.kind}</span>${h(x.text)}${x.sub ? `<div class="note" style="margin:3px 0 0">${h(x.sub)}</div>` : ""}</span><span class="dim mono" style="white-space:nowrap">${x.t ? h(when(x.t)) : ""}</span></div>`).join("") + '<div class="note">All of these are made by fixed rules on their own. Nothing waits for your approval.</div>' : '<div class="empty">No decisions yet.</div>';
   }
@@ -848,20 +860,20 @@
     const sum = (j) => ((j && j.trades) || []).reduce((a, t) => a + (Number.isFinite(t.cost) ? t.cost : 0), 0);
     const rows = [["Swing bot", sum(D.raw.swing)], ["Day trader", sum(D.raw.day)], ["Quant trader", sum(D.raw.quant)], ...((D.raw.lab && D.raw.lab.experiments) || []).map((e) => [e.label, e.costs])];
     const total = rows.reduce((a, r) => a + (r[1] || 0), 0), box = (k, v, s) => `<div class="card"><div class="cb"><div class="dim mono" style="font-size:10px;letter-spacing:.14em">${k}</div><div class="mono" style="font-size:26px">${v}</div><div class="dim" style="font-size:11.5px">${s}</div></div></div>`;
-    $("costs").innerHTML = `<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">${box("AI MODEL SPEND", "$0", "no paid AI in the bots or the spider")}${box("DATA", "$0", "SEC, FRED, Treasury, Yahoo, Finnhub free tiers")}${box("TRADING COSTS (MODELED)", money(total), "spread + slippage on paper fills")}</div>
+    $("costs").innerHTML = `<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">${box("AI MODEL SPEND", "$0", "no paid AI in the bots or the analyst")}${box("DATA", "$0", "SEC, FRED, Treasury, Yahoo, Finnhub free tiers")}${box("TRADING COSTS (MODELED)", money(total), "spread + slippage on paper fills")}</div>
       ${rows.map(([n, c]) => `<div class="row"><span>${h(n)}</span><span class="mono">${money(c, 2)}</span></div>`).join("")}`;
   }
   function machines() {
     const s = D.raw.sys; if (!s) { $("machines").innerHTML = '<div class="empty">System health unavailable.</div>'; return; }
     const ok = (t) => (t ? `<span class="up">● ${h(when(t))}</span>` : '<span class="dim">● never</span>'), col = (t) => `<div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-bottom:6px">${t}</div>`;
-    $("machines").innerHTML = `<div class="grid g2"><div>${col("PUBLIC SERVER · RUNS THE BOTS AND THE SPIDER")}
+    $("machines").innerHTML = `<div class="grid g2"><div>${col("PUBLIC SERVER · RUNS THE BOTS AND THE ANALYST")}
       <div class="row"><span>Version</span><span class="mono">${h(((s.deployed && s.deployed.commit) || "—").slice(0, 7))} · node ${h(s.deployed && s.deployed.node)}</span></div>
       <div class="row"><span>Up for</span><span class="mono">${s.deployed && s.deployed.uptimeSec != null ? (s.deployed.uptimeSec / 3600).toFixed(1) + " h" : "—"}</span></div>
       <div class="row"><span>Durable storage</span><span>${s.config && s.config.durableStorage ? '<span class="up">on</span>' : '<span class="down">off</span>'}</span></div>
-      <div class="row"><span>Spider scheduler</span><span>${h(s.scheduler ? `${s.scheduler.state}${s.scheduler.running ? " · " + s.scheduler.running : ""}` : "—")}</span></div>
+      <div class="row"><span>Analyst scheduler</span><span>${h(s.scheduler ? `${s.scheduler.state}${s.scheduler.running ? " · " + s.scheduler.running : ""}` : "—")}</span></div>
       <div class="row"><span>Swing bot last tick</span><span>${ok(s.trader && s.trader.swing && s.trader.swing.lastTick)}</span></div></div>
       <div>${col("DATA SOURCES")}${(s.sources || []).map((x) => `<div class="row"><span>${h(x.name)}</span><span>${x.lastFail && (!x.lastOk || x.lastFail > x.lastOk) ? '<span class="down">● failing</span>' : ok(x.lastOk)}</span></div>`).join("")}</div></div>
-      <div class="note">This laptop runs Market Desk and Bot HQ; the always-on public server runs the bots and the spider.</div>`;
+      <div class="note">This laptop runs Market Desk and Bot HQ; the always-on public server runs the bots and the analyst.</div>`;
   }
 
   // ---------------------------------------------------------------- animation loop + start

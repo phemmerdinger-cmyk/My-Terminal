@@ -1,9 +1,9 @@
-/* THE WEB · Spider Control Center: every control does something real on the server spider.
+/* THE WEB · Analyst Control Center: every control does something real on the server spider.
    - Research now: queues a news sweep, a market pulse and a portfolio scan as manual jobs (they run even when paused).
    - Research company: queues a company snapshot for a ticker.
    - Pause / resume, research frequency, monitored companies and sectors, which recurring jobs run, notifications.
    - Live monitor: the job running now, its phase, the queue, finished and failed jobs, budget, storage.
-   - Research timeline: search and filter everything the spider has found; click a company for its timeline.
+   - Research timeline: search and filter everything the analyst has found; click a company for its timeline.
    - Backup: download the research memory as JSON, or restore it from a file. */
 (function () {
   "use strict";
@@ -30,7 +30,7 @@
         <div class="ctl-row"><button class="ctl-btn" id="ctlPause"></button><label>Frequency <select id="ctlFreq"><option value="0.5">Faster (2×)</option><option value="1">Normal</option><option value="2">Slower (½×)</option><option value="4">Much slower (¼×)</option></select></label>
           <label class="ctl-chk"><input type="checkbox" id="ctlNotify"> Notify me about findings on my stocks</label><button class="ctl-btn" id="ctlBrief">📰 Generate briefing</button></div></section>
       <section class="ctl-card"><h3>Live monitor <em id="ctlState"></em></h3><div id="ctlRun"></div><div class="ctl-cols"><div><h4>Queue</h4><div id="ctlQueue"></div></div><div><h4>Finished</h4><div id="ctlDone"></div></div><div><h4>Failed</h4><div id="ctlFail"></div></div></div><div class="ctl-stats" id="ctlStats"></div></section>
-      <section class="ctl-card"><h3>What the spider watches</h3>
+      <section class="ctl-card"><h3>What the analyst watches</h3>
         <label class="ctl-lab">Extra companies to monitor <em>besides your portfolio and watchlist</em><input id="ctlExtra" placeholder="e.g. TSM, ASML, AVGO"></label>
         <div class="ctl-lab">Sectors to monitor</div><div class="ctl-chips" id="ctlSec"></div>
         <div class="ctl-lab">Recurring research <em>untick to switch a job off</em></div><div class="ctl-jobs" id="ctlJobs"></div>
@@ -51,7 +51,7 @@
     $("ctlPause").onclick = async () => { await post("/api/web/control", { paused: !(C.st && C.st.ctrl && C.st.ctrl.paused) }); load(); };
     $("ctlFreq").onchange = async (e) => { await post("/api/web/control", { freq: +e.target.value }); load(); };
     $("ctlNotify").onchange = async (e) => { await post("/api/web/control", { notify: e.target.checked }); if (e.target.checked && "Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {}); };
-    $("ctlBrief").onclick = async () => { try { await post("/api/web/briefing/generate"); toast("📰 The spider is writing a briefing — it appears in THE WEB summary shortly."); } catch (e) { toast(String(e.message || e).replace(/^Error: /, "")); } load(); };
+    $("ctlBrief").onclick = async () => { try { await post("/api/web/briefing/generate"); toast("📰 The analyst is writing a briefing — it appears in THE WEB summary shortly."); } catch (e) { toast(String(e.message || e).replace(/^Error: /, "")); } load(); };
     $("ctlSave").onclick = async () => { const ex = $("ctlExtra").value.split(/[\s,]+/).filter(Boolean), sec = [...$("ctlSec").querySelectorAll("button.on")].map((b) => b.dataset.s), off = [...$("ctlJobs").querySelectorAll("input:not(:checked)")].map((i) => i.dataset.j);
       try { await post("/api/web/control", { extra: ex, sectors: sec, off }); $("ctlSaveMsg").textContent = "Saved."; } catch (e) { $("ctlSaveMsg").textContent = String(e.message || e); } load(); };
     $("ctlSec").onclick = (e) => { const b = e.target.closest("button"); if (b) b.classList.toggle("on"); };
@@ -63,7 +63,7 @@
     load(true); list(); clearInterval(C.poll); C.poll = setInterval(() => { if (!document.hidden && !$("twbCtl").hidden) load(); }, 4000);
   }
   async function load(first) {
-    let st; try { st = await api("/api/web/status"); } catch { $("ctlRun").innerHTML = '<p class="ctl-note">Sign in to control the spider.</p>'; return; }
+    let st; try { st = await api("/api/web/status"); } catch { $("ctlRun").innerHTML = '<p class="ctl-note">Sign in to control the analyst.</p>'; return; }
     C.st = st; const c = st.ctrl || {};
     $("ctlState").textContent = c.paused ? "· paused (automatic research off)" : `· ${st.state}${st.note ? ": " + st.note : ""}`;
     $("ctlPause").textContent = c.paused ? "▶ Resume automatic research" : "⏸ Pause automatic research"; $("ctlPause").classList.toggle("hot", !!c.paused);
@@ -88,11 +88,11 @@
         <b>${esc(d.headline)}</b>${d.summary ? `<p>${esc(String(d.summary).slice(0, 260))}</p>` : ""}${(d.sources || []).length ? `<p class="ctl-src">Sources: ${d.sources.slice(0, 3).map((s) => (s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>` : esc(s.name))).join(" · ")}</p>` : ""}</div>`).join("") : '<p class="ctl-note">Nothing matches those filters.</p>';
   }
   async function showCompany(sym) {
-    const card = $("ctlCoCard"); card.hidden = false; card.innerHTML = `<h3>${esc(sym)} · intelligence timeline <button type="button" class="ctl-x" id="ctlCoX">✕</button></h3><p class="ctl-note"><span class="spin"></span>Collecting the spider's findings, SEC filings and headlines…</p>`;
+    const card = $("ctlCoCard"); card.hidden = false; card.innerHTML = `<h3>${esc(sym)} · intelligence timeline <button type="button" class="ctl-x" id="ctlCoX">✕</button></h3><p class="ctl-note"><span class="spin"></span>Collecting the analyst's findings, SEC filings and headlines…</p>`;
     $("ctlCoX").onclick = () => (card.hidden = true); card.scrollIntoView({ behavior: "smooth", block: "nearest" });
     let j; try { j = await api("/api/web/timeline?symbol=" + encodeURIComponent(sym)); } catch (e) { card.querySelector(".ctl-note").textContent = String(e.message || e); return; }
-    const icon = { spider: "🕷", sec: "📄", news: "📰" };
-    card.innerHTML = `<h3>${esc(sym)} · intelligence timeline <em>${j.items.length} events · spider findings, SEC filings and headlines, each with its source</em><button type="button" class="ctl-x" id="ctlCoX">✕</button></h3>
+    const icon = { spider: "🔎", sec: "📄", news: "📰" };
+    card.innerHTML = `<h3>${esc(sym)} · intelligence timeline <em>${j.items.length} events · analyst findings, SEC filings and headlines, each with its source</em><button type="button" class="ctl-x" id="ctlCoX">✕</button></h3>
       <div class="ctl-tline">${j.items.map((x) => `<div class="ctl-ev ${x.superseded ? "old" : ""}"><span class="ctl-d">${x.t ? new Date(x.t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }) : ""}</span><span class="ctl-i">${icon[x.src] || "•"}</span><div><b>${esc(x.headline)}</b> <em>${esc(x.cat)}${x.kind && x.kind !== "fact" ? " · " + esc(x.kind) : ""}${x.superseded ? " · replaced by a newer version" : ""}${x.expired ? " · may be out of date" : ""}</em>${x.summary ? `<p>${esc(String(x.summary).slice(0, 220))}</p>` : ""}${(x.sources || []).length ? `<p class="ctl-src">${x.sources.slice(0, 2).map((s) => (s.url ? `<a href="${esc(s.url)}" ${x.src === "news" || x.src === "sec" ? "data-read" : ""} data-title="${esc(x.headline)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>` : esc(s.name))).join(" · ")}</p>` : ""}</div></div>`).join("") || '<p class="ctl-note">Nothing on file yet. The research you just queued will add to it.</p>'}</div>`;
     $("ctlCoX").onclick = () => (card.hidden = true);
   }
@@ -102,7 +102,7 @@
     if (!st.ctrl || st.ctrl.notify === false) return;
     let j; try { j = await api(`/api/web/discoveries?mine=1&since=${C.lastNote}&limit=5`); } catch { return; }
     const it = (j.items || []).filter((d) => (d.importance || 0) >= 0.5); C.lastNote = Date.now(); localStorage.setItem("md_sp_seen", String(C.lastNote));
-    for (const d of it.slice(0, 2)) { toast("🕷 " + d.headline); if ("Notification" in window && Notification.permission === "granted") { try { new Notification("Spider: " + (d.tickers || []).join(", "), { body: d.headline, tag: d.id }); } catch {} } }
+    for (const d of it.slice(0, 2)) { toast("🔎 " + d.headline); if ("Notification" in window && Notification.permission === "granted") { try { new Notification("Analyst: " + (d.tickers || []).join(", "), { body: d.headline, tag: d.id }); } catch {} } }
   }
   const iv = setInterval(() => { if (mount()) clearInterval(iv); }, 600);
   setInterval(notifyCheck, 3 * 60e3); setTimeout(notifyCheck, 20e3);

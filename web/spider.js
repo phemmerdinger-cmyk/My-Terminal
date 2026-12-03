@@ -1,4 +1,4 @@
-// THE WEB — the Spider: an autonomous, rules-based research agent that runs on the server.
+// THE WEB — the Analyst: an autonomous, rules-based research agent that runs on the server.
 //
 // How it works
 //   • A planner (every 15 s) decides which research is due: each recurring job has a freshness window that is
@@ -15,9 +15,9 @@
 //     estimates and speculation are labeled as such.
 //   • Directional discoveries (an earnings beat, insider buying) record a testable hypothesis — "should beat the
 //     S&P 500 over the next week" — that a later job grades against real prices. That grading is the only
-//     feedback loop; the Spider does not otherwise learn.
+//     feedback loop; the Analyst does not otherwise learn.
 //
-// The Spider never trades. It has no access to the bots' order functions; it only reads their state.
+// The Analyst never trades. It has no access to the bots' order functions; it only reads their state.
 "use strict";
 const { createStore } = require("./store");
 const { buildBriefing } = require("./briefing");
@@ -188,7 +188,7 @@ function createSpider(deps) {
     return { ok: true, changed, holdings: held().length, watchlist: wl.length };
   }
   const held = () => uniq(ST.context.portfolios.flatMap((p) => p.holdings.map((h) => h.symbol)));
-  const wlAll = () => uniq([...ST.context.watchlist, ...((ST.ctrl && ST.ctrl.extra) || [])]); // your watchlist + companies you asked the spider to monitor
+  const wlAll = () => uniq([...ST.context.watchlist, ...((ST.ctrl && ST.ctrl.extra) || [])]); // your watchlist + companies you asked the analyst to monitor
   const tracked = () => uniq([...held(), ...wlAll()]);
   const traderState = () => { try { return (deps.trader && deps.trader()) || null; } catch { return null; } };
   const traderHeld = () => Object.keys((traderState() || {}).positions || {});
@@ -213,7 +213,7 @@ function createSpider(deps) {
       if (w != null) { syms.push(t); (ex.holders[t] || []).forEach((n) => pfs.add(n)); rel = Math.max(rel, 0.45 + Math.min(0.55, w * 2.2)); reasons.push(`you hold ${t} (${(w * 100).toFixed(0)}% of a portfolio)`); }
       else if (held().includes(t)) { syms.push(t); rel = Math.max(rel, 0.5); reasons.push(`you hold ${t}`); }
       else if (ST.context.watchlist.includes(t)) { rel = Math.max(rel, 0.35); reasons.push(`${t} is on your watchlist`); }
-      else if ((ST.ctrl.extra || []).includes(t)) { rel = Math.max(rel, 0.35); reasons.push(`you asked the spider to monitor ${t}`); }
+      else if ((ST.ctrl.extra || []).includes(t)) { rel = Math.max(rel, 0.35); reasons.push(`you asked the analyst to monitor ${t}`); }
     }
     for (const s of uniq([...sectors, ...tickers.map(sectorOf)])) {
       const w = ex.sectorWeight[s];
@@ -490,7 +490,7 @@ function createSpider(deps) {
   const RUNNERS = {
     async portfolio_scan(c) {
       const pfs = ST.context.portfolios.filter((p) => p.holdings.length);
-      if (!pfs.length) return { summary: "No holdings shared yet — open your Portfolio tab once so the Spider can see them." };
+      if (!pfs.length) return { summary: "No holdings shared yet — open your Portfolio tab once so the Analyst can see them." };
       c.phase("fetch", `Pricing ${held().length} holdings across ${pfs.length} portfolio${pfs.length > 1 ? "s" : ""}`);
       const Q = await q(uniq([...held(), ...wlAll()]).slice(0, 80));
       c.phase("analyze", "Measuring allocation, sector exposure and concentration");
@@ -711,7 +711,7 @@ function createSpider(deps) {
     async macro_check(c) {
       c.phase("fetch", "FRED: Fed funds, CPI, unemployment, GDP, yields, curve, sentiment, Sahm rule");
       const M = await deps.macro();
-      c.phase("analyze", "Comparing the latest readings with what the Spider saw last time");
+      c.phase("analyze", "Comparing the latest readings with what the Analyst saw last time");
       const rows = []; let fresh = 0; const firstRun = !Object.keys(ST.seen.macro).length;
       for (const s of M.series || []) {
         if (!s.data || s.data.length < 2 || s.hidden) continue;
@@ -887,7 +887,7 @@ function createSpider(deps) {
         headline: `${s} ${x.changePct >= 0 ? "+" : "−"}${Math.abs(x.changePct).toFixed(1)}% today${spotted && Math.abs(x.changePct) < 2 ? ` (was ${pctS(spotted)} when spotted)` : ""}${vr ? ` on ${vr.toFixed(1)}× normal volume` : ""} — ${broad ? `part of a sector-wide ${sec} move` : cat ? "likely catalyst found" : "no clear catalyst in tracked sources"}`,
         summary: `${earn ? `Reported earnings ${earn.date} (${earn.surprise >= 0 ? "beat" : "miss"} ${Math.abs(earn.surprise * 100).toFixed(0)}%). ` : ""}${cat ? `Top headline: “${cat.title}” (${srcName(cat.source)}). ` : ""}${secMove != null ? `${sec} ETF ${pctS(secMove)}` : ""}${spy != null ? `, S&P 500 ${pctS(spy)}.` : "."}${peers.length ? ` Peers also moving: ${peers.slice(0, 3).map((p) => `${p.sym} ${pctS(p.chg)}`).join(", ")}.` : ""}`,
         facts: [{ text: `${x.name || s} ${x.price.toFixed(2)}, ${pctS(x.changePct, 2)}${x.volume ? `, volume ${Math.round(x.volume).toLocaleString()}` : ""}`, src: "Yahoo Finance", at: x.marketTime }, ...(avgV ? [{ text: `Average daily volume over the prior ~3 months ${Math.round(avgV).toLocaleString()}`, src: "Yahoo Finance daily history" }] : []), ...(cat ? [{ text: `“${cat.title}”`, src: srcName(cat.source), at: cat.time }] : [])],
-        interp: { text: broad ? "Peers moved the same way, so the driver is probably industry-wide rather than company-specific." : cat ? "The headline is a plausible cause, but timing alone doesn't prove it." : "No matching headline in the five news sources; the cause may be in sources the Spider can't read (analyst notes, options flow).", kind: cat || broad ? "interpretation" : "speculation" },
+        interp: { text: broad ? "Peers moved the same way, so the driver is probably industry-wide rather than company-specific." : cat ? "The headline is a plausible cause, but timing alone doesn't prove it." : "No matching headline in the five news sources; the cause may be in sources the Analyst can't read (analyst notes, options flow).", kind: cat || broad ? "interpretation" : "speculation" },
         mag: clamp(Math.abs(x.changePct) / 10 + (vr ? Math.min(0.3, vr / 15) : 0), 0.35, 1), tone: x.changePct >= 0 ? 1 : -1, conf: cat || broad ? 0.65 : 0.4,
         sources: [{ name: "Yahoo Finance", at: x.marketTime }, ...(cat ? [{ name: srcName(cat.source), url: cat.link, at: cat.time }] : [])], links: [{ label: `${s} research`, go: "q:" + s }] });
       return { summary: `${pctS(x.changePct)}${vr ? `, ${vr.toFixed(1)}× volume` : ""}${broad ? ", sector-wide" : cat ? ", catalyst found" : ", no catalyst"}` };
@@ -945,7 +945,7 @@ function createSpider(deps) {
     },
 
     async explore(c) {
-      c.phase("analyze", "Looking for S&P 500 companies the Spider hasn't researched recently");
+      c.phase("analyze", "Looking for S&P 500 companies the Analyst hasn't researched recently");
       const T = new Set(tracked()), snap = (ST.market && ST.market.movers) || [];
       const cands = [...SP.keys()].filter((s) => !T.has(s) && (!ST.researched[s] || now() - ST.researched[s] > 14 * DAY));
       if (!cands.length) return { summary: "Every S&P 500 company was researched in the last 2 weeks" };
@@ -961,18 +961,18 @@ function createSpider(deps) {
     async ai_trader_sync(c) {
       const T = traderState(); if (!T) return { summary: "AI Trader not loaded yet" };
       const syms = uniq([...Object.keys(T.positions || {}), ...((T.lastScan || {}).top || []).map((x) => x.sym)]).slice(0, 25);
-      c.phase("connect", `Matching Spider research to ${syms.length} AI Trader holdings and candidates`);
+      c.phase("connect", `Matching Analyst research to ${syms.length} AI Trader holdings and candidates`);
       const packets = {}; let conflicts = 0;
       for (const s of syms) {
         const sig = signal(s); packets[s] = { ...sig, at: now() };
         const holds = !!(T.positions || {})[s];
         if (holds && sig.score <= -0.4 && sig.n) {
           conflicts++;
-          c.discover({ key: `aiconf:${s}:${et().day}`, cat: "ai_trader", tickers: [s], headline: `AI Trader holds ${s}, but Spider research leans negative`, summary: sig.reasons.slice(0, 3).join(" · "),
+          c.discover({ key: `aiconf:${s}:${et().day}`, cat: "ai_trader", tickers: [s], headline: `AI Trader holds ${s}, but Analyst research leans negative`, summary: sig.reasons.slice(0, 3).join(" · "),
             facts: sig.reasons.slice(0, 4).map((r) => ({ text: r, kind: "interpretation" })), interp: { text: "The swing bot weighs this as a small score penalty; its stop-loss and news rules decide any sale.", kind: "interpretation" },
             mag: 0.6, tone: -1, conf: sig.conf, sources: [{ name: "THE WEB research memory", at: now() }], links: [{ label: "AI vs S&P 500", go: "#aitrade" }] });
         }
-        if (!holds && sig.score >= 0.5 && sig.n >= 2) c.discover({ key: `aisupp:${s}:${et().day}`, cat: "ai_trader", tickers: [s], headline: `Spider research supports AI Trader candidate ${s}`, summary: sig.reasons.slice(0, 3).join(" · "),
+        if (!holds && sig.score >= 0.5 && sig.n >= 2) c.discover({ key: `aisupp:${s}:${et().day}`, cat: "ai_trader", tickers: [s], headline: `Analyst research supports AI Trader candidate ${s}`, summary: sig.reasons.slice(0, 3).join(" · "),
           facts: sig.reasons.slice(0, 4).map((r) => ({ text: r, kind: "interpretation" })), mag: 0.45, tone: 1, conf: sig.conf, sources: [{ name: "THE WEB research memory", at: now() }], links: [{ label: "AI vs S&P 500", go: "#aitrade" }] });
       }
       ST.trader = { at: now(), packets, held: Object.keys(T.positions || {}), riskOff: (T.lastScan || {}).riskOff, stress: (T.lastScan || {}).stress };
@@ -1044,7 +1044,7 @@ function createSpider(deps) {
     const score = clamp(sum / 3, -1, 1);
     // strongest contributors first, leading with the side that wins
     const reasons = parts.sort((a, b) => (score < 0 ? a[0] - b[0] : b[0] - a[0])).slice(0, 5).map((x) => x[1]);
-    return { sym, score: r2(score), n: ds.length, conf: r2(clamp(w / 3, 0, 1)), reasons, basis: o.trader ? "insider trades, earnings-release tone and sector news patterns (inputs the bot doesn't already score)" : "all directional Spider findings from the last 7 days" };
+    return { sym, score: r2(score), n: ds.length, conf: r2(clamp(w / 3, 0, 1)), reasons, basis: o.trader ? "insider trades, earnings-release tone and sector news patterns (inputs the bot doesn't already score)" : "all directional Analyst findings from the last 7 days" };
   }
   // The full structured research packet AI Trader, the Claude Predictor and the UI use for one stock.
   function packet(symIn) {
@@ -1071,7 +1071,7 @@ function createSpider(deps) {
       hypotheses: all.filter((d) => d.hyp).map((d) => ({ claim: d.hyp.claim, status: d.hyp.status, rel: d.hyp.rel ?? null, from: d.hyp.t0 })).slice(0, 5),
       signal: sig, traderSignal: signal(s, { trader: true }), confidence: sig.conf,
       sources: uniq(recent.flatMap((d) => d.sources.map((x) => x.name))).slice(0, 10),
-      note: "Research only. The Spider never places trades.",
+      note: "Research only. The Analyst never places trades.",
     };
   }
   // Score adjustment for the swing bot: at most ±maxAdj, and only from inputs it doesn't already have.
@@ -1079,7 +1079,7 @@ function createSpider(deps) {
     const sg = signal(sym, { trader: true });
     if (!sg.n) return { adj: 0, note: null };
     const adj = r2(maxAdj * sg.score * sg.conf * 100) / 100;
-    return { adj, note: Math.abs(adj) >= 0.01 ? `Spider: ${sg.reasons[0].replace(/^[▲▼] /, "")}` : null, signal: sg };
+    return { adj, note: Math.abs(adj) >= 0.01 ? `Analyst: ${sg.reasons[0].replace(/^[▲▼] /, "")}` : null, signal: sg };
   }
   const traderView = () => ({ at: ST.trader ? ST.trader.at : null, held: ST.trader ? ST.trader.held : traderHeld(), packets: ST.trader ? ST.trader.packets : {}, riskOff: ST.trader ? ST.trader.riskOff : null, stress: ST.trader ? ST.trader.stress : null });
   // compact text block for Claude prompts (predictor / Ask Claude)
@@ -1182,11 +1182,11 @@ function createSpider(deps) {
     }
     const mac = DISC.filter((d) => (d.cat === "macro" || d.cat === "policy" || d.cat === "market") && d.u >= t - 3 * DAY && d.tone < 0);
     if (mac.length >= 2) out.push({ sym: null, name: "Increased macroeconomic uncertainty", dir: -1, inputs: mac.slice(0, 4).map(ev), calc: `${mac.length} negative macro, policy or market findings in 3 days (at least 2).` });
-    return { at: t, rule: "Signals are rules over the spider's stored findings; inputs and their sources are listed. They feed research and paper trading only.", items: out.sort((a, b) => b.inputs.length - a.inputs.length) };
+    return { at: t, rule: "Signals are rules over the analyst's stored findings; inputs and their sources are listed. They feed research and paper trading only.", items: out.sort((a, b) => b.inputs.length - a.inputs.length) };
   }
 
-  // The spider's OWN read of market stress, from its stored macro/policy/market findings (not the swing bot's state,
-  // which the spider also mirrors). Used by the bots as an independent second opinion.
+  // The analyst's OWN read of market stress, from its stored macro/policy/market findings (not the swing bot's state,
+  // which the analyst also mirrors). Used by the bots as an independent second opinion.
   function marketStress(o = {}) {
     const t = now(), win = (o.days || 2) * DAY;
     const neg = DISC.filter((d) => ["macro", "policy", "market"].includes(d.cat) && d.u >= t - win && d.tone < 0);
@@ -1213,7 +1213,7 @@ function createSpider(deps) {
     if (Array.isArray(c.off)) C.off = uniq(c.off.filter((x) => JOBS[x] && JOBS[x].ttl));
     if (c.notify != null) C.notify = !!c.notify;
     markDirty(); save(true).catch(() => {});
-    if (!C.paused && Array.isArray(c.extra)) for (const t of C.extra.filter((t) => !ST.researched[t]).slice(0, 5)) enqueue("company_snapshot", t, { boost: 0.4, reason: "you added it to the spider's monitored companies" });
+    if (!C.paused && Array.isArray(c.extra)) for (const t of C.extra.filter((t) => !ST.researched[t]).slice(0, 5)) enqueue("company_snapshot", t, { boost: 0.4, reason: "you added it to the analyst's monitored companies" });
     return { ...C };
   }
   function exportData() { return { kind: "market-desk-spider-backup", v: 1, exported: now(), state: ST, discoveries: DISC, briefings: BIDX }; }
@@ -1232,7 +1232,7 @@ function createSpider(deps) {
     markDirty(); await save(true);
     return { added, kept, total: DISC.length };
   }
-  // everything the spider has learned about one company, oldest change last, each with its sources
+  // everything the analyst has learned about one company, oldest change last, each with its sources
   function timeline(symIn) {
     const sym = String(symIn || "").toUpperCase();
     return DISC.filter((d) => d.tickers.includes(sym)).flatMap((d) => [{ t: d.u, first: d.t, cat: d.cat, kind: kindOf(d), headline: d.headline, summary: d.summary, sources: d.sources, importance: d.importance, v: d.v, expired: d.exp && d.exp < now(), hyp: d.hyp ? { claim: d.hyp.claim || d.hyp.text || null, status: d.hyp.status } : null, id: d.id },

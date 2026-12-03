@@ -11,7 +11,7 @@ test("pre-buy check vetoes hard red flags and logs evidence", () => {
   assert.equal(r.verdict, "veto");
   assert.deepEqual(r.vetoes, ["Negative regulatory development"]);
   assert.equal(r.evidence[0].source, "Reuters");
-  assert.match(r.note, /^Spider veto/);
+  assert.match(r.note, /^Analyst veto/);
 });
 
 test("pre-buy check: negative filing vetoes, insider selling only cautions", () => {

@@ -3,6 +3,12 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Bot HQ cubicles, real ticker numbers, "Analyst", Trade Desk logo (2026-12-02)
+- Agent room: one even 4 × 4 cubicle grid (`SEATS` in hq.js: 3 units across, 2.8 deep; desks are 2.6 × 1.3), 13 bots plus 3 "open desks" that can't be opened.
+- Holdings ticker on the back wall shows each position's real P&L to the cent and its percent of cost basis (was whole dollars, so small moves read "+$0").
+- The Spider is now called "Analyst" everywhere on screen (page text, Bot HQ, trade reasons, briefings; 🕷 → 🔎). Code names, routes and saved data keys (`spider`, `/api/web/*`) are unchanged.
+- Trade page: its own candlestick mark (`public/trade-logo.svg`), used as header logo and tab icon, with the name "Trade Desk".
+
 ### MD Trade full-screen page + every bot in Bot HQ (2026-12-02)
 - `/trade` (owner-only, served like `/hq`; `/trade.html` itself is blocked): full-screen My Trader. TradingView layout (drawing tools left, chart center with candles/volume/SMA20/SMA50/EMA9/VWAP and an RSI pane, watchlist + quote + order ticket right, positions/orders/history/account below) with terminal styling (amber command line `TICKER ⏎` with search suggestions, function-key bars, status bar). EXT toggle for pre/after-hours candles (off by default, so stray extended-hours prints don't squash the chart). Orders use the same `/api/mytrader/order` and `/cancel` with REVIEW → PLACE; nothing is simulated in the page. Watchlist, timeframe, indicators and drawings are saved in MDDesk `prefs.trade`. Pure helpers in `public/trade-core.js` (tests: `tests/trade-core.test.js`). The AI Lab "My Trader" button now opens `/trade`.
 - Bot HQ agent room: every bot except My Trader. Added Head of Finance (its card), Pre-Market Desk (its card), Morning Brief, Claude Predictor (saved calls from this browser's `predDB`, graded the same way as Prediction Accuracy), Research Assistant, Strategy Scout (Spider `strategy_scout` runs) and Code Fixer (doctor issues + "Fix doctor issue" commits via owner-only `/api/doctor/github`, cached 5 min, since the page's CSP only allows same-origin requests). The retired Strategy Lab seat is gone. Each opens a page with What it is / Doing now / Latest result / Runs next plus its own data.

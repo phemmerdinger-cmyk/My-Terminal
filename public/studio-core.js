@@ -98,7 +98,7 @@
       if (!d || !d.id || (Number(d.importance) || 0) < minImportance || !(d.tickers || []).some((s) => tracked.has(symbol(s)))) continue;
       const t = Number(d.u || d.t), k = "research:" + d.id + ":" + t;
       if (!Number.isFinite(t) || t <= 0 || nowT - t < 0 || nowT - t > sixHours || next[k]) continue;
-      events.push({ key: k, time: nowT, kind: "Spider research", symbol: (d.tickers || []).find((s) => tracked.has(symbol(s))) || "",
+      events.push({ key: k, time: nowT, kind: "Analyst research", symbol: (d.tickers || []).find((s) => tracked.has(symbol(s))) || "",
         title: String(d.headline).slice(0, 180), detail: "New sourced research on a holding; importance " + d.importance + "/100." });
       next[k] = nowT;
     }

@@ -4,7 +4,7 @@
    What the centre shows depends on what we are allowed to show:
    - Full text only for public-domain / public-record sources (Federal Reserve, BLS, BEA, Treasury, SEC filings).
    - Every other publisher: their own headline and summary, credited, plus a clearly labelled Market Desk briefing
-     written by rules from the headline, live prices, related coverage and the spider's stored research. It never
+     written by rules from the headline, live prices, related coverage and the analyst's stored research. It never
      invents what the article says. The original link is always one click away.
    Nothing fetched from another site is inserted as HTML: all text goes through esc(). */
 (function () {
@@ -115,7 +115,7 @@
       body = `<div class="rdr-rights">${esc(a.rights || "Publisher's article.")}</div>
         ${a.image ? `<div class="rdr-img"><img src="${esc(a.image)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.parentNode.remove()"></div>` : ""}
         <section class="rdr-sum"><h4>The publisher's summary</h4>${sum ? `<blockquote>${esc(sum)}</blockquote><cite>— ${esc(s.name)}</cite>` : `<p class="dim">${esc(s.name)} doesn't share a summary for this story.</p>`}</section>
-        <section class="rdr-brief"><h4>Market Desk briefing <em>written by rules from the headline, live prices, related coverage and the spider's research, not from the article itself</em></h4>${briefing(i, rel).map((x) => `<p>${esc(x)}</p>`).join("")}<div id="rdrBriefSpider"></div></section>
+        <section class="rdr-brief"><h4>Market Desk briefing <em>written by rules from the headline, live prices, related coverage and the analyst's research, not from the article itself</em></h4>${briefing(i, rel).map((x) => `<p>${esc(x)}</p>`).join("")}<div id="rdrBriefSpider"></div></section>
         <a class="btn rdr-read" href="${esc(a.url || i.link)}" target="_blank" rel="noopener noreferrer">Read the full story on ${esc(a.publisher || s.name)} ↗</a>${/wsj\.com|morningstar\.com|barrons\.com|ft\.com|bloomberg\.com/.test(i.link || "") ? '<span class="rdr-pay">may require a subscription</span>' : ""}`;
     }
     $r("#rdrArt").innerHTML = head + body;
@@ -137,16 +137,16 @@
       ${f.bull.length || f.bear.length ? `<section><h4>Possible bullish / bearish factors <em>keyword rules on the text we can show</em></h4>${f.bull.map((x) => `<p class="rdr-bu">▲ ${esc(x)}</p>`).join("")}${f.bear.map((x) => `<p class="rdr-be">▼ ${esc(x)}</p>`).join("")}</section>` : ""}
       <section><h4>Related news</h4>${rel.length ? rel.map((x) => `<button class="rdr-rel" data-rid="${esc(x.id)}">${esc(cleanT(x.title))}<em>${esc(src(x).short || src(x).name)} · ${esc(short(x.time))}</em></button>`).join("") : '<p class="dim">No closely related headlines in the feed.</p>'}</section>
       ${tk2.length ? `<section><h4>SEC filings</h4><div id="rdrSec"><span class="spin"></span></div></section>` : ""}
-      <section><h4>Spider research</h4><div id="rdrSpider"><span class="spin"></span></div></section>`;
+      <section><h4>Analyst research</h4><div id="rdrSpider"><span class="spin"></span></div></section>`;
     if (tk2.length) api("/api/pub/filings?symbols=" + encodeURIComponent(tk2.slice(0, 3).join(","))).then((j) => { if (R.cur !== i) return; const el = $r("#rdrSec"); if (!el) return; const rows = [];
       for (const t of tk2.slice(0, 3)) { const fl = j.filings && j.filings[t]; if (!fl) continue; for (const [k, lab] of [["er", "Earnings release (8-K)"], ["q", "Quarterly report (10-Q)"], ["k", "Annual report (10-K)"]]) if (fl[k]) rows.push(`<button class="rdr-rel" data-rurl="${esc(fl[k].url)}" data-rtitle="${esc(`${t} ${fl[k].form} filed ${fl[k].date}`)}">${esc(t)} · ${esc(lab)}<em>filed ${esc(fl[k].date)} · opens here</em></button>`);
         if (fl.f4 && fl.f4.n30) rows.push(`<p class="dim">${esc(t)}: ${fl.f4.n30} insider filing${fl.f4.n30 > 1 ? "s" : ""} (Form 4) in 30 days.</p>`); }
       el.innerHTML = rows.join("") || '<p class="dim">No SEC filings found for these tickers.</p>'; }).catch(() => { const el = $r("#rdrSec"); if (el) el.innerHTML = '<p class="dim">SEC filings unavailable right now.</p>'; });
     const qs = tk2.length ? "symbols=" + encodeURIComponent(tk2.join(",")) : "q=" + encodeURIComponent((cleanT(i.title).match(/[A-Za-z]{5,}/g) || []).slice(0, 2).join(" "));
     api(`/api/web/discoveries?${qs}&limit=8`).then((j) => { if (R.cur !== i) return; const it = ((j && j.items) || []).filter((d) => !tk2.length || (d.tickers || []).some((t) => tk2.includes(t))).slice(0, 5), el = $r("#rdrSpider"), b = $r("#rdrBriefSpider");
-      if (el) el.innerHTML = it.length ? it.map((d) => `<p class="rdr-find"><b>${esc(d.headline)}</b><em>${esc(d.cat || "finding")}${d.kind && d.kind !== "fact" ? " · " + esc(d.kind) : ""}${d.u || d.t ? " · " + esc(short(d.u || d.t)) : ""}</em></p>`).join("") : '<p class="dim">The spider has no stored research on this yet.</p>';
-      if (b && it.length) b.innerHTML = `<p>The spider's stored research adds: ${it.slice(0, 2).map((d) => `“${esc(d.headline)}”`).join("; ")}.</p>`; })
-      .catch(() => { const el = $r("#rdrSpider"); if (el) el.innerHTML = '<p class="dim">Sign in to see the spider\'s research.</p>'; });
+      if (el) el.innerHTML = it.length ? it.map((d) => `<p class="rdr-find"><b>${esc(d.headline)}</b><em>${esc(d.cat || "finding")}${d.kind && d.kind !== "fact" ? " · " + esc(d.kind) : ""}${d.u || d.t ? " · " + esc(short(d.u || d.t)) : ""}</em></p>`).join("") : '<p class="dim">The analyst has no stored research on this yet.</p>';
+      if (b && it.length) b.innerHTML = `<p>The analyst's stored research adds: ${it.slice(0, 2).map((d) => `“${esc(d.headline)}”`).join("; ")}.</p>`; })
+      .catch(() => { const el = $r("#rdrSpider"); if (el) el.innerHTML = '<p class="dim">Sign in to see the analyst\'s research.</p>'; });
   }
 
   // ------------------------------------------------------------ open / navigate

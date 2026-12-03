@@ -1,5 +1,5 @@
 /* Market Desk · Intelligence Studio.
- * An integrated UI over the EXISTING Spider, Backtest, Health and Portfolio engines.
+ * An integrated UI over the EXISTING Analyst, Backtest, Health and Portfolio engines.
  * Never trades, never calls paid models, never claims a scenario is a forecast. */
 (function () {
   "use strict";
@@ -319,7 +319,7 @@
   async function ask(question) {
     const out=byId("mdsAskOut"); if(!out) return;
     const q=String(question || "").trim().slice(0,600); if (!q) return;
-    out.textContent="Spider is checking saved research and citations…";
+    out.textContent="Analyst is checking saved research and citations…";
     try{
       const r=await api("/api/web/ask",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:q,useClaude:false})});
       out.innerHTML = '<div class="mds-answer"><h3>Research Answer <small>'+(r.mode==="gemini"?"written by Gemini (free) "+(r.citations&&r.citations.length?"from the cited evidence":"· no stored research matched, so no live data"):r.mode==="claude"?"written by Claude (uses credits)":"rules-based · $0 model cost")+'</small></h3><pre id="mdsAnswerText"></pre><div id="mdsAnswerCites"></div></div>';
@@ -327,7 +327,7 @@
       const c=byId("mdsAnswerCites");
       if(r.citations && r.citations.length)c.innerHTML='<h4>Evidence Cited</h4>'+r.citations.slice(0,12).map((d,i)=>`<div class="mds-cite">[${i+1}] ${clean(d.headline || d.title || d.id || "Finding")}${(d.sources||[]).filter((s)=>link(s.url)).slice(0,2).map((s)=>` · <a href="${clean(s.url)}" target="_blank" rel="noopener noreferrer">${clean(s.name)}</a>`).join("")}</div>`).join("");
       else c.innerHTML='<p class="mds-caption">No cited research in the response. Treat the answer as a statement of insufficient evidence.</p>';
-    }catch(e){out.innerHTML='<p class="mds-warning">'+clean(e.message || "Spider unavailable; check System Health")+'</p>';}
+    }catch(e){out.innerHTML='<p class="mds-warning">'+clean(e.message || "Analyst unavailable; check System Health")+'</p>';}
   }
   function scanAlerts() {
     if (document.hidden || !E.initialized || (window.__VISITOR || (typeof VIEW !== "undefined" && VIEW))) return;
@@ -343,7 +343,7 @@
   function renderAlerts() {
     const host=byId("mdsAlertOut"); if(!host) return;
     byId("mdsAlertFreshness").textContent = Core.freshness(S.lastOk,Date.now()).label + " (terminal fetch, not exchange timestamp). Alerts run only while this browser is open; no guaranteed 24/7 monitoring.";
-    host.innerHTML=E.events.length ? `<div class="mds-findings">${E.events.slice(0,45).map((a)=>`<article class="mds-find"><div class="mds-find-meta"><span>${clean(a.kind)}</span><span>${age(a.time)}</span></div><strong>${clean(a.title)}</strong><p>${clean(a.detail || "")}</p>${a.symbol?`<button type="button" data-mssym="${clean(a.symbol)}">Research ${clean(a.symbol)} →</button>`:""}</article>`).join("")}</div>` : '<p class="mds-empty">No alerts recorded yet. Nothing has crossed the configured thresholds while this browser was monitoring.</p><div class="mds-example-panel"><h4>Example alert settings</h4><p>Price move: 3% daily change on a currently updated holding. Spider discovery: importance 80/100 or higher on an owned ticker. This does not create sample alerts.</p><div class="mds-examples"><button type="button" data-ms-alert-example>Use these thresholds</button></div></div>';
+    host.innerHTML=E.events.length ? `<div class="mds-findings">${E.events.slice(0,45).map((a)=>`<article class="mds-find"><div class="mds-find-meta"><span>${clean(a.kind)}</span><span>${age(a.time)}</span></div><strong>${clean(a.title)}</strong><p>${clean(a.detail || "")}</p>${a.symbol?`<button type="button" data-mssym="${clean(a.symbol)}">Research ${clean(a.symbol)} →</button>`:""}</article>`).join("")}</div>` : '<p class="mds-empty">No alerts recorded yet. Nothing has crossed the configured thresholds while this browser was monitoring.</p><div class="mds-example-panel"><h4>Example alert settings</h4><p>Price move: 3% daily change on a currently updated holding. Analyst discovery: importance 80/100 or higher on an owned ticker. This does not create sample alerts.</p><div class="mds-examples"><button type="button" data-ms-alert-example>Use these thresholds</button></div></div>';
     host.querySelectorAll("[data-mssym]").forEach((b)=>b.onclick=()=>{if(typeof openQuote==="function")openQuote(b.dataset.mssym);else setTab("research");});
     const example=host.querySelector("[data-ms-alert-example]");if(example)example.onclick=()=>{opts.priceMove=3;opts.importance=80;byId("mdsMove").value=3;byId("mdsImp").value=80;preferences();renderAlerts();};
   }

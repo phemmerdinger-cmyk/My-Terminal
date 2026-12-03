@@ -1,4 +1,4 @@
-// THE WEB — Market Intelligence Network (graph) and the Spider research assistant (chat).
+// THE WEB — Market Intelligence Network (graph) and the Analyst research assistant (chat).
 // Both work only from stored research and real data: every graph edge carries a plain-language reason,
 // and every chat answer cites the discoveries it used. Nothing is generated from thin air.
 "use strict";
@@ -119,7 +119,7 @@ async function ask({ question, spider, ST, DISC, BIDX, SP, sectorOf, nameOf, hel
   } else if (has(/research everything|affecting my portfolio|my (portfolio|holdings|positions|investments)|portfolio/i) && !has(/\brisk/i)) {
     intent = "portfolio";
     for (const t of ["portfolio_scan", "news_sweep", "filings_watch", "earnings_watch"]) { const j = spider.enqueue(t, null, { boost: 0.8, reason: "you asked for a portfolio research sweep", force: true }); if (j) did.push(`queued: ${typeof spider._internal.JOBS[t].label === "string" ? spider._internal.JOBS[t].label.toLowerCase() : t}`); }
-    if (!held.length) lines.push("I can't see any holdings yet — open the Portfolio tab once so your browser shares them with the Spider.");
+    if (!held.length) lines.push("I can't see any holdings yet — open the Portfolio tab once so your browser shares them with the Analyst.");
     const ex = ST.exposure;
     if (ex) for (const p of ex.pfs) lines.push(`**${p.name}** — $${Math.round(p.value).toLocaleString()}, ${p.dayPct == null ? "today's change unknown (no live prices)" : pctS(p.dayPct, 2) + " today"}. Top sectors: ${Object.entries(p.sectors).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, w]) => `${k} ${(w * 100).toFixed(0)}%`).join(", ")}.`);
     const ds = recent(72, (d) => d.pf && d.pf.rel >= 0.45);
@@ -180,12 +180,12 @@ async function ask({ question, spider, ST, DISC, BIDX, SP, sectorOf, nameOf, hel
   if (claude && (C.length || general)) {
     try {
       if (!C.length) { // no stored research matched (a greeting, a general question): answer in plain English, but no made-up data
-        const txt = await claude(`You are the Spider, the research assistant in a personal market terminal. There is no stored research that matches this question. Answer it helpfully in plain English (greetings, general finance/investing concepts, how to use the research tools). Do NOT state any current prices, percentages, earnings figures, dates of events or news as fact, because you have no live data here; if the question needs them, say the terminal has no stored research on it yet and suggest asking about a specific ticker. Under 150 words, plain text.\n\nQUESTION: ${q}\n\nRULES-BASED NOTE:\n${answer}`);
+        const txt = await claude(`You are the Analyst, the research assistant in a personal market terminal. There is no stored research that matches this question. Answer it helpfully in plain English (greetings, general finance/investing concepts, how to use the research tools). Do NOT state any current prices, percentages, earnings figures, dates of events or news as fact, because you have no live data here; if the question needs them, say the terminal has no stored research on it yet and suggest asking about a specific ticker. Under 150 words, plain text.\n\nQUESTION: ${q}\n\nRULES-BASED NOTE:\n${answer}`);
         if (txt && txt.trim()) { answer = txt.trim(); mode = modelName; }
         return { answer, citations: C, did, intent, mode, tickers: syms, t: now };
       }
       const ev = C.map((c, i) => `[${i + 1}] (${c.cat}, ${new Date(c.u).toISOString().slice(0, 16)}Z, ${c.kind}) ${c.headline} — sources: ${c.sources.map((s) => s.name).join(", ")}`).join("\n");
-      const txt = await claude(`You are the Spider, the research agent in a personal market terminal. Answer the user's question using ONLY the numbered evidence below and the rules-based draft. Cite evidence as [n]. If the evidence doesn't answer something, say so. Never invent prices, numbers or events. Under 200 words, plain text with '- ' bullets allowed.\n\nQUESTION: ${q}\n\nEVIDENCE:\n${ev}\n\nRULES-BASED DRAFT:\n${answer}`);
+      const txt = await claude(`You are the Analyst, the research agent in a personal market terminal. Answer the user's question using ONLY the numbered evidence below and the rules-based draft. Cite evidence as [n]. If the evidence doesn't answer something, say so. Never invent prices, numbers or events. Under 200 words, plain text with '- ' bullets allowed.\n\nQUESTION: ${q}\n\nEVIDENCE:\n${ev}\n\nRULES-BASED DRAFT:\n${answer}`);
       if (txt && txt.trim()) { answer = txt.trim(); mode = modelName; }
     } catch (e) { did.push((modelName === "gemini" ? "Gemini" : "Claude") + " narrative unavailable (" + String(e.message || e).slice(0, 80) + ") — showing the rules-based answer"); }
   }

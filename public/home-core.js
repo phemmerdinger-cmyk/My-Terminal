@@ -111,8 +111,8 @@
     for (const d of (discoveries && discoveries.items) || []) {
       const src = (d.sources || []).find((s) => s && s.url) || (d.sources || [])[0]; if (!src || !d.u) continue;
       const tr = tickerReasons(d.tickers, ctx);
-      const reasons = ["Found by the Spider" + (d.cat ? ` (${d.cat})` : "") + "."].concat(tr.reasons);
-      add({ id: "d:" + d.id, kind: "spider", title: d.headline, summary: d.summary || "", source: "Spider · " + (src.name || "source"), url: https(src.url), go: "web", time: d.u, tickers: (d.tickers || []).map(up), score: tr.score + (d.importance || 0) / 3, reasons, nature: d.interp ? "fact + Spider interpretation" : "fact" });
+      const reasons = ["Found by the Analyst" + (d.cat ? ` (${d.cat})` : "") + "."].concat(tr.reasons);
+      add({ id: "d:" + d.id, kind: "spider", title: d.headline, summary: d.summary || "", source: "Analyst · " + (src.name || "source"), url: https(src.url), go: "web", time: d.u, tickers: (d.tickers || []).map(up), score: tr.score + (d.importance || 0) / 3, reasons, nature: d.interp ? "fact + Analyst interpretation" : "fact" });
     }
     if (earnings && Array.isArray(earnings.yours)) for (const e of earnings.yours) {
       const t = Date.parse(e.date + "T12:00:00Z"), days = Math.round((t - now) / DAY); if (!(days >= -1 && days <= 14)) continue;

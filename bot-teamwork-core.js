@@ -1,4 +1,4 @@
-// Bot + spider teamwork: pure rules that let the paper bots use THE WEB spider's research, and a few rules that
+// Bot + spider teamwork: pure rules that let the paper bots use THE WEB analyst's research, and a few rules that
 // make the bots learn from their own record. No I/O here; server.js supplies the data. Every rule returns its
 // reasons so the site can show why it fired. Paper trading only.
 (function (root, factory) {
@@ -10,11 +10,11 @@
   const r2 = (x) => Math.round(x * 100) / 100;
 
   // ---------------------------------------------------------------- 1) spider check before a swing buy
-  // signals: the spider's named research signals for this stock (researchSignals items with sym === stock)
-  // trader: the spider's trader signal ({ score −1…+1, conf 0…1, n, reasons })
-  // researchedAt: when the spider last researched the stock (null = never)
-  // Hard red flags veto the buy. Softer ones are logged as cautions. A stock the spider hasn't looked at is
-  // allowed (the spider is asked to research it) so a slow research queue never freezes the bot.
+  // signals: the analyst's named research signals for this stock (researchSignals items with sym === stock)
+  // trader: the analyst's trader signal ({ score −1…+1, conf 0…1, n, reasons })
+  // researchedAt: when the analyst last researched the stock (null = never)
+  // Hard red flags veto the buy. Softer ones are logged as cautions. A stock the analyst hasn't looked at is
+  // allowed (the analyst is asked to research it) so a slow research queue never freezes the bot.
   const HARD = new Set(["Negative regulatory development", "Negative earnings development"]);
   function preBuyCheck({ sym, signals = [], trader = null, researchedAt = null, now = Date.now() } = {}) {
     const mine = signals.filter((s) => s && s.sym === sym);
@@ -26,19 +26,19 @@
       else if (s.name === "Insider selling" || s.name === "Elevated company-specific news activity") { cautions.push(s.name); take(s); }
     }
     if (trader && trader.n >= 2 && trader.score <= -0.4 && trader.conf >= 0.3) {
-      vetoes.push(`Spider research leans negative (${trader.score.toFixed(2)})`);
-      (trader.reasons || []).slice(0, 2).forEach((h) => evidence.push({ headline: String(h).replace(/^[▲▼] /, ""), at: null, source: "spider findings" }));
+      vetoes.push(`Analyst research leans negative (${trader.score.toFixed(2)})`);
+      (trader.reasons || []).slice(0, 2).forEach((h) => evidence.push({ headline: String(h).replace(/^[▲▼] /, ""), at: null, source: "analyst findings" }));
     }
     const unchecked = !researchedAt || now - researchedAt > 7 * DAY;
     const verdict = vetoes.length ? "veto" : unchecked && !mine.length ? "unchecked" : cautions.length ? "caution" : "ok";
-    const note = verdict === "veto" ? `Spider veto: ${vetoes.join("; ")}` : verdict === "caution" ? `Spider caution: ${cautions.join("; ")}` :
-      verdict === "unchecked" ? "Spider hasn't researched this stock in the last 7 days (research requested)" : "Spider found no red flags";
+    const note = verdict === "veto" ? `Analyst veto: ${vetoes.join("; ")}` : verdict === "caution" ? `Analyst caution: ${cautions.join("; ")}` :
+      verdict === "unchecked" ? "Analyst hasn't researched this stock in the last 7 days (research requested)" : "Analyst found no red flags";
     return { sym, verdict, vetoes, cautions, evidence: evidence.slice(0, 4), note, wantResearch: unchecked };
   }
 
   // ---------------------------------------------------------------- 2) quant regime with confirmation
   // Lower equity split = more defensive. A new regime is adopted after it shows up on 3 trading days in a row,
-  // or right away when it's MORE defensive and the spider's own market research agrees there is stress.
+  // or right away when it's MORE defensive and the analyst's own market research agrees there is stress.
   const ORDER = { "Risk-on trend": 3, "Choppy / late-cycle": 2, Correction: 1, "Risk-off / high volatility": 0 };
   const CONFIRM_DAYS = 3;
   function confirmRegime(state, raw, day, { spiderStress = null } = {}) {
@@ -49,7 +49,7 @@
     const days = s.pending && s.pending.label === raw ? s.pending.days + 1 : 1;
     const safer = (ORDER[raw] ?? 1) < (ORDER[s.label] ?? 1);
     if (days >= CONFIRM_DAYS || (safer && spiderStress)) {
-      const note = days >= CONFIRM_DAYS ? `Switched to ${raw} after ${days} days in a row` : `Switched to ${raw} early: spider research agrees (${spiderStress})`;
+      const note = days >= CONFIRM_DAYS ? `Switched to ${raw} after ${days} days in a row` : `Switched to ${raw} early: analyst research agrees (${spiderStress})`;
       return { label: raw, state: { label: raw, since: day, pending: null }, changed: true, note };
     }
     return { label: s.label, state: { ...s, pending: { label: raw, days, lastDay: day } }, changed: false,
@@ -63,7 +63,7 @@
     t.push(/safe pick/.test(w) ? "safe" : "high-risk");
     if (/earnings beat/.test(w)) t.push("earnings-beat");
     if (/good news/.test(w)) t.push("news-driven");
-    if (/Spider research/.test(w)) t.push("spider-boost");
+    if (/Analyst research/.test(w)) t.push("spider-boost");
     const m = w.match(/([+-]\d+)% over 3 months/); if (m && +m[1] >= 25) t.push("hot-momentum");
     const d = w.match(/([+-]\d+(\.\d)?)% today/); if (d && +d[1] >= 3) t.push("chased-gap");
     if (/put\/call buy signal/.test(w)) t.push("contrarian");
@@ -82,7 +82,7 @@
     const w = String(sellWhy || "");
     if (/^Thesis broken/.test(w)) return { cause: "thesis", label: "The reasons it was bought were gone" };
     if (/earnings/i.test(w)) return { cause: "earnings", label: "Earnings report went against it" };
-    if (/^Bad news|Spider veto/i.test(w)) return { cause: "bad-news", label: "Company-specific bad news" };
+    if (/^Bad news|Analyst veto/i.test(w)) return { cause: "bad-news", label: "Company-specific bad news" };
     if (/Defense mode|black-swan|VIX|S&P 500 down/i.test(w) || (ctx.spxDay != null && ctx.spxDay <= -1.5)) return { cause: "market", label: "Market-wide selloff" };
     if (/Stop-loss|Trailing stop/i.test(w)) return { cause: "stopped", label: "Hit its stop (price reversal)" };
     if (/average/i.test(w)) return { cause: "trend-break", label: "Trend broke down" };
@@ -133,12 +133,12 @@
     const neg = research && research.n && research.score <= -0.2 && research.conf >= 0.2, pos = research && research.n && research.score >= 0.3 && research.conf >= 0.3;
     const when = days === 0 ? "today" : days === 1 ? "in 1 trading day" : `in ${days} trading days`;
     if (held) {
-      if (neg) return { action: "trim", fraction: 0.5, reason: `Earnings ${when} and spider research leans negative — trimmed half before the report` };
+      if (neg) return { action: "trim", fraction: 0.5, reason: `Earnings ${when} and analyst research leans negative — trimmed half before the report` };
       if (days <= 1 && sleeve === "risk" && pnlPct >= 0.15) return { action: "trim", fraction: 0.33, reason: `Earnings ${when} after a ${Math.round(pnlPct * 100)}% gain — locked in a third before the report` };
       return { action: "hold", reason: `Earnings ${when}; research ${pos ? "leans positive" : "shows no red flags"} — holding through it` };
     }
     if (days <= 1) return { action: "skip", reason: `Earnings ${when} — no new buys right before a report` };
-    if (pos) return { action: "ok", reason: `Earnings ${when}, but spider research leans positive` };
+    if (pos) return { action: "ok", reason: `Earnings ${when}, but analyst research leans positive` };
     return { action: "skip", reason: `Earnings ${when} — waiting for the report before buying` };
   }
 
@@ -150,7 +150,7 @@
     if (vix != null && (vix >= 30 || (vixChg != null && vixChg >= 20))) src.push({ k: "vix", t: `VIX fear index at ${vix.toFixed(1)}${vixChg != null && vixChg >= 20 ? ` (+${vixChg.toFixed(0)}% today)` : ""}` });
     if (spxDay != null && spxDay <= -2) src.push({ k: "spx", t: `S&P 500 down ${spxDay.toFixed(1)}% today` });
     if (swan) src.push({ k: "swan", t: `black-swan headline: “${String(swan).slice(0, 100)}”` });
-    if (spider) src.push({ k: "spider", t: `spider research: ${spider}` });
+    if (spider) src.push({ k: "spider", t: `analyst research: ${spider}` });
     const broad = (spxDay != null && spxDay <= -3) || (breadth != null && breadth >= 0.75 && spxDay != null && spxDay <= -1.5);
     if (broad && breadth != null && breadth >= 0.75) src.push({ k: "breadth", t: `${Math.round(breadth * 100)}% of tracked stocks down 2%+` });
     const on = broad || src.length >= 2;
@@ -164,8 +164,8 @@
     const rr = real.value / real.start - 1, tr = twin.value / twin.start - 1;
     const diff = rr - tr;
     return { realRet: r2(rr * 100), twinRet: r2(tr * 100), diffPts: r2(diff * 100),
-      verdict: Math.abs(diff) < 0.0025 ? "About even so far" : diff > 0 ? "Spider research is helping so far" : "Spider research is hurting so far",
-      note: "Hypothetical paper comparison. The twin starts from the same holdings and fills at scan prices without the spider's score nudges, pre-buy checks or spider defense input." };
+      verdict: Math.abs(diff) < 0.0025 ? "About even so far" : diff > 0 ? "Analyst research is helping so far" : "Analyst research is hurting so far",
+      note: "Hypothetical paper comparison. The twin starts from the same holdings and fills at scan prices without the analyst's score nudges, pre-buy checks or spider defense input." };
   }
 
   // ---------------------------------------------------------------- 8) morning brief
@@ -186,7 +186,7 @@
       plans: i.plans || [],
       earningsToday: (i.earningsToday || []).slice(0, 20),
       flags: flags.sort((a, b) => order[a.level] - order[b.level]),
-      note: "Paper trading only. Findings are the spider's stored research with their sources; plans are what the bots intend to do at the open and can change with the opening prices.",
+      note: "Paper trading only. Findings are the analyst's stored research with their sources; plans are what the bots intend to do at the open and can change with the opening prices.",
     };
   }
 

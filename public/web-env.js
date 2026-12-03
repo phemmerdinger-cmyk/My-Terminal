@@ -4,7 +4,7 @@
      upcoming earnings, macro/policy findings — around a sector heat ring, with a volatility gauge. Click a blip.
    • Intel panel: click any company on the web for its price history, news, fundamentals (SEC), research findings,
      your exposure across portfolios and related companies.
-   • Spider console: click the spider (or 🕷 Console) for its live task queue, recent work and findings, and send it
+   • Analyst console: click the analyst (or 🔎 Console) for its live task queue, recent work and findings, and send it
      to research a stock, sector, portfolio or economic event — real jobs on the server.
    • Workstation mode: draggable, resizable glass panels — chart with indicators, comparison, portfolio performance,
      economic data, event timeline, sourced research summary, Quant & AI traders.
@@ -32,7 +32,7 @@
   function mount() {
     const T = X(), box = $("twb"); if (!T || !box) return; if (E.mounted && box.querySelector("#twbModes")) return;
     E.mounted = true;
-    box.insertAdjacentHTML("beforeend", `<div class="twb-modes" id="twbModes">${["net:◉ Network", "ws:▦ Workstation"].map((x) => { const [k, t] = x.split(":"); return `<button data-m="${k}" class="${E.mode === k ? "on" : ""}">${t}</button>`; }).join("")}<button data-m="spc" title="Spider console">🕷 Console</button></div>
+    box.insertAdjacentHTML("beforeend", `<div class="twb-modes" id="twbModes">${["net:◉ Network", "ws:▦ Workstation"].map((x) => { const [k, t] = x.split(":"); return `<button data-m="${k}" class="${E.mode === k ? "on" : ""}">${t}</button>`; }).join("")}<button data-m="spc" title="Analyst console">🔎 Console</button></div>
       <div class="twg twb-intel" id="twbIntel" hidden></div>
       <div class="twg twb-spc" id="twbSpc" hidden></div>
       <div class="twg twb-cfg" id="twbCfg" hidden></div>
@@ -43,7 +43,7 @@
     setTimeout(() => dispatchEvent(new Event("resize")), 0); // dock the radar under the summary panel
     $("twbCineX").onclick = () => setMode("net");
     addEventListener("keydown", (e) => { if (e.key === "Escape" && S.tab === "web") { if (E.mode === "cine") setMode("net"); else if (!$("twbIntel").hidden) closeIntel(); } });
-    // the spider itself opens its console
+    // the analyst itself opens its console
     document.addEventListener("click", (e) => { if (e.target.closest(".tw-crawler") && S.tab === "web") toggleSpc(true); });
     applyCfg();
   }
@@ -51,7 +51,7 @@
     E.mode = m; const box = $("twb"); $("twbModes").querySelectorAll("[data-m]").forEach((b) => b.classList.toggle("on", b.dataset.m === m));
     box.classList.toggle("cine", m === "cine"); $("twbCineX").hidden = m !== "cine"; $("twbWs").hidden = m !== "ws"; box.classList.toggle("wsmode", m === "ws");
     const T = X(); if (T) T.ROT.speed = m === "cine" ? 4 : cfg.perf === "low" ? 0 : 1;
-    const sp = T && T.SPD; if (sp && sp.el) for (const e2 of [sp.el, sp.cap, sp.fx]) e2.style.visibility = m === "ws" ? "hidden" : ""; // the spider steps aside while panels are up
+    const sp = T && T.SPD; if (sp && sp.el) for (const e2 of [sp.el, sp.cap, sp.fx]) e2.style.visibility = m === "ws" ? "hidden" : ""; // the analyst steps aside while panels are up
     if (m === "ws") wsOpen();
   }
 
@@ -145,12 +145,12 @@
       <h5>News</h5><div id="inNews"><span class="twg-note">Loading…</span></div>
       <h5>THE WEB research</h5><div id="inDisc"><span class="twg-note">Loading…</span></div>
       ${peers.length ? `<h5>Related · ${esc(sec)}</h5><div class="in-peers">${peers.map((x) => { const qq = W.snap && W.snap.quotes[x]; return `<button data-sym="${esc(x)}"><b>${esc(x)}</b><em class="${cls(qq && qq[2])}">${qq ? pct(qq[2], 1) : ""}</em></button>`; }).join("")}</div>` : ""}
-      <div class="in-act"><button data-go="quote">Full quote</button><button data-go="research">Research</button><button data-go="dcf">DCF</button><button data-go="spider">🕷 Send spider</button></div></div>`;
+      <div class="in-act"><button data-go="quote">Full quote</button><button data-go="research">Research</button><button data-go="dcf">DCF</button><button data-go="spider">🔎 Send spider</button></div></div>`;
     $("inX").onclick = closeIntel;
     p.querySelectorAll(".in-peers [data-sym]").forEach((b) => (b.onclick = () => { T.focusSym(b.dataset.sym); intel(b.dataset.sym); }));
     p.querySelectorAll("[data-go]").forEach((b) => (b.onclick = async () => { const g = b.dataset.go;
       if (g === "quote") openQuote(sym); else if (g === "research") { setTab("research"); setTimeout(() => { try { openQuote(sym); } catch {} }, 80); } else if (g === "dcf") { setTab("dcf"); setTimeout(() => { try { $("dcfSym").value = sym; dcfLoad(); } catch {} }, 80); }
-      else if (g === "spider") { try { await api("/api/web/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "company_snapshot", symbol: sym }) }); b.textContent = "✓ Spider sent"; toggleSpc(true); } catch (e) { b.textContent = "Couldn't send"; } } }));
+      else if (g === "spider") { try { await api("/api/web/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "company_snapshot", symbol: sym }) }); b.textContent = "✓ Analyst sent"; toggleSpc(true); } catch (e) { b.textContent = "Couldn't send"; } } }));
     if (!X().placeXY(sym)) {} else T.focusSym(sym);
     histOf(sym, 190).then((h) => { if (E.intelSym !== sym) return; const c = h.close || [], n = c.length; if (n < 5) { $("inChart").innerHTML = ""; return; }
       const lo = Math.min(...c), hi = Math.max(...c), w = 300, ht = 74, path = c.map((v, i) => `${i ? "L" : "M"}${((i / (n - 1)) * w).toFixed(1)},${(ht - 4 - ((v - lo) / (hi - lo || 1)) * (ht - 8)).toFixed(1)}`).join(""), up = c[n - 1] >= c[0];
@@ -160,22 +160,22 @@
     const local = ((S.news && S.news.items) || []).filter((i) => (i.tickers || []).includes(sym)).slice(0, 6);
     (local.length ? Promise.resolve({ items: local }) : api("/api/news?tickers=" + encodeURIComponent(sym))).then((j) => { if (E.intelSym !== sym) return; const it = (j.items || []).filter((i) => !i.tickers || i.tickers.includes(sym)).slice(0, 6);
       $("inNews").innerHTML = it.length ? it.map((i) => `<a class="in-news" href="${esc(i.link || i.url || "#")}" target="_blank" rel="noopener"><i class="${i.mood > 0 ? "u" : i.mood < 0 ? "d" : ""}">●</i>${esc(i.title)}<em>${esc(i.source || "")} · ${i.time ? ago(i.time) : ""}</em></a>`).join("") : `<span class="twg-note">No recent headlines.</span>`; }).catch(() => ($("inNews").innerHTML = `<span class="twg-note">News unavailable.</span>`));
-    api(`/api/web/discoveries?symbols=${encodeURIComponent(sym)}&limit=4`).then((j) => { if (E.intelSym !== sym) return; const it = j.items || []; $("inDisc").innerHTML = it.length ? it.map((d) => `<div class="in-disc"><b>${esc(d.headline)}</b><em>${esc(d.cat || "")} · ${ago(d.u || d.t)}${d.sources && d.sources.length ? ` · ${d.sources.length} source${d.sources.length > 1 ? "s" : ""}` : ""}</em></div>`).join("") : `<span class="twg-note">No findings yet — send the spider.</span>`; }).catch(() => ($("inDisc").innerHTML = `<span class="twg-note">Sign in to see research.</span>`));
+    api(`/api/web/discoveries?symbols=${encodeURIComponent(sym)}&limit=4`).then((j) => { if (E.intelSym !== sym) return; const it = j.items || []; $("inDisc").innerHTML = it.length ? it.map((d) => `<div class="in-disc"><b>${esc(d.headline)}</b><em>${esc(d.cat || "")} · ${ago(d.u || d.t)}${d.sources && d.sources.length ? ` · ${d.sources.length} source${d.sources.length > 1 ? "s" : ""}` : ""}</em></div>`).join("") : `<span class="twg-note">No findings yet — send the analyst.</span>`; }).catch(() => ($("inDisc").innerHTML = `<span class="twg-note">Sign in to see research.</span>`));
   }
   function closeIntel() { $("twbIntel").hidden = true; E.intelSym = null; const T = X(); if (T) T.searchWeb(""); }
 
   // ================================================================ spider console
   const JOBTYPES = [["company_snapshot", "Company snapshot"], ["fundamentals", "Fundamentals"], ["insiders", "Insider trades"], ["earnings_release", "Earnings release"], ["investigate_mover", "Investigate a move"], ["portfolio_scan", "Portfolio scan"], ["macro_check", "Economic data"], ["policy_watch", "Policy & Fed"], ["news_sweep", "News sweep"], ["filings_watch", "SEC filings"], ["explore", "Explore a sector"]];
   function toggleSpc(force) { const p = $("twbSpc"); if (!p) return; p.hidden = force === true ? false : !p.hidden; clearInterval(E.spcPoll); if (p.hidden) return;
-    p.innerHTML = `<div class="twg-h"><b>🕷 Spider console</b><span id="spSt"></span><button class="twg-x" id="spX">✕</button></div><div class="twg-b">
+    p.innerHTML = `<div class="twg-h"><b>🔎 Analyst console</b><span id="spSt"></span><button class="twg-x" id="spX">✕</button></div><div class="twg-b">
       <form class="sp-dir" id="spDir"><input id="spQ" placeholder="Ticker, sector, ‘portfolio’ or ‘Fed’…" autocomplete="off"><select id="spT">${JOBTYPES.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select><button>Send</button></form><div class="twg-note" id="spMsg"></div>
       <h5>Working on</h5><div id="spRun"></div><h5>Queue</h5><div id="spQueue"></div><h5>Recently finished</h5><div id="spRecent"></div><h5>Latest findings</h5><div id="spFind"></div></div>`;
     $("spX").onclick = () => toggleSpc(); $("spQ").oninput = () => { const v = $("spQ").value.trim().toLowerCase(); if (/^portfolio|holdings/.test(v)) $("spT").value = "portfolio_scan"; else if (/fed|rate|inflation|cpi|jobs|economy|gdp/.test(v)) $("spT").value = /fed|rate/.test(v) ? "policy_watch" : "macro_check"; else if (/^[a-z]{1,5}$/.test(v)) $("spT").value = "company_snapshot"; else if (v.length > 5) $("spT").value = "explore"; };
     $("spDir").onsubmit = async (e) => { e.preventDefault(); const v = $("spQ").value.trim(), type = $("spT").value, symOk = /^[A-Za-z][A-Za-z.\-]{0,6}$/.test(v) && !["explore", "portfolio_scan", "macro_check", "policy_watch", "news_sweep", "filings_watch"].includes(type);
-      try { const j = await api("/api/web/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, symbol: symOk ? v.toUpperCase() : undefined }) }); $("spMsg").textContent = j.queued ? `Queued: ${JOBTYPES.find((x) => x[0] === type)[1]}${symOk ? " · " + v.toUpperCase() : ""}. The spider will crawl to it.` : "Queued."; spcLoad(); }
+      try { const j = await api("/api/web/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, symbol: symOk ? v.toUpperCase() : undefined }) }); $("spMsg").textContent = j.queued ? `Queued: ${JOBTYPES.find((x) => x[0] === type)[1]}${symOk ? " · " + v.toUpperCase() : ""}. The analyst will crawl to it.` : "Queued."; spcLoad(); }
       catch (err) { $("spMsg").textContent = String(err.message || err).replace(/^Error: /, ""); } };
     spcLoad(); E.spcPoll = setInterval(() => { if (!document.hidden && !$("twbSpc").hidden) spcLoad(); }, 5000); }
-  async function spcLoad() { let st; try { st = await api("/api/web/status"); } catch { $("spRun").innerHTML = `<span class="twg-note">Sign in to see the spider's work.</span>`; return; }
+  async function spcLoad() { let st; try { st = await api("/api/web/status"); } catch { $("spRun").innerHTML = `<span class="twg-note">Sign in to see the analyst's work.</span>`; return; }
     $("spSt").innerHTML = `<i class="sp-dot ${st.state}"></i>${esc(st.state)}${st.stats && st.stats.budget ? ` · ${st.stats.budget.used}/${st.stats.budget.max} jobs this hour` : ""}`;
     $("spRun").innerHTML = st.running ? `<div class="sp-job on"><b>${esc(st.running.label)}</b><em>${esc(st.running.area || "")} · ${esc(st.running.phase || "")}${st.running.note ? " · " + esc(st.running.note) : ""}</em><div class="sp-bar"><i></i></div></div>` : `<span class="twg-note">Idle — next job starts on its schedule.</span>`;
     $("spQueue").innerHTML = (st.queue || []).slice(0, 6).map((j) => `<div class="sp-job"><b>${esc(j.label)}</b><em>priority ${Math.round(j.score)} · ${esc(j.why || j.area || "")}</em></div>`).join("") || `<span class="twg-note">Queue empty.</span>`;
@@ -183,7 +183,7 @@
     try { const d = await cached("spfind", 30e3, () => api("/api/web/discoveries?limit=6")); $("spFind").innerHTML = (d.items || []).map((x) => `<div class="sp-job"><b>${esc(x.headline)}</b><em>${esc(x.cat || "")} · ${ago(x.u || x.t)}</em></div>`).join("") || `<span class="twg-note">No findings yet.</span>`; } catch {} }
 
   // ================================================================ workstation: draggable, resizable panels
-  // THE WEB owns research: each panel shows what the spider found, and links to the page that owns the full tool
+  // THE WEB owns research: each panel shows what the analyst found, and links to the page that owns the full tool
   // (portfolio analytics → Portfolio, economic series → Macro, comparisons → Research, models → Quant).
   const PANELS = [["sum", "Research summary"], ["hold", "Holdings intel"], ["time", "Event timeline"], ["chart", "Chart & indicators"], ["mac", "Macro intel"], ["labs", "Quant & AI traders"]];
   function wsDefault() { const box = $("twb").getBoundingClientRect(), W = box.width - 24, H = box.height - 104, cw = W / 3, rh = H / 2, L = {};
@@ -238,7 +238,7 @@
   // findings + headlines about the active portfolio's holdings (the analytics themselves live on the Portfolio page)
   async function wsHold(el) {
     const mine = [...X().myStocks()];
-    if (!mine.length) { el.innerHTML = `<span class="twg-note">No holdings yet. Add them on the Portfolio page and the spider will research them.</span>`; return; }
+    if (!mine.length) { el.innerHTML = `<span class="twg-note">No holdings yet. Add them on the Portfolio page and the analyst will research them.</span>`; return; }
     el.innerHTML = `<span class="spin"></span>`; let d = null; try { d = await window.MD.discoveries(40); } catch {}
     const mset = new Set(mine), find = ((d && d.items) || []).filter((x) => (x.tickers || []).some((t) => mset.has(t)) || x.cat === "portfolio").slice(0, 6);
     const news = ((S.news && S.news.items) || []).filter((i) => (i.tickers || []).some((t) => mset.has(t)) && Date.now() - i.time < 2 * 864e5).slice(0, 6);
@@ -248,7 +248,7 @@
       <button class="ov-go ws-out" data-go="portfolio">Performance & risk → Portfolio</button>`;
     el.querySelectorAll("[data-int]").forEach((a) => (a.onclick = () => intel(a.dataset.int))); el.querySelector("[data-go]").onclick = () => setTab("portfolio");
   }
-  // the spider's macro / policy findings (the economic series themselves live on the Macro page)
+  // the analyst's macro / policy findings (the economic series themselves live on the Macro page)
   async function wsMac(el) {
     el.innerHTML = `<span class="spin"></span>`; let d = null; try { d = await window.MD.discoveries(40); } catch {}
     const it = ((d && d.items) || []).filter((x) => /macro|policy|fed|econom|rate|inflat/i.test((x.cat || "") + " " + (x.headline || ""))).slice(0, 7);

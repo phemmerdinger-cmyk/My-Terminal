@@ -84,10 +84,10 @@
     if (!S.news && !M.earn) return `<div class="mc-skel"></div><div class="mc-skel"></div><div class="mc-skel"></div>`;
     const L = C.briefing({ news: S.news, discoveries: M.disc, earnings: M.earn, quotes: S.quotes, summary: s, watchlist: S.wl, since: M.since });
     const fresh = L.filter((x) => x.isNew).length;
-    const head = `<p class="mc-sub">${fresh} new since your last visit (${M.since ? when(M.since) : "first visit"}) · ranked by relevance to your holdings and watchlist, not by time${VIEWER ? "" : M.discErr ? ` · Spider research unavailable (${h(M.discErr)})` : ""}.</p>`;
+    const head = `<p class="mc-sub">${fresh} new since your last visit (${M.since ? when(M.since) : "first visit"}) · ranked by relevance to your holdings and watchlist, not by time${VIEWER ? "" : M.discErr ? ` · Analyst research unavailable (${h(M.discErr)})` : ""}.</p>`;
     if (!L.length) return head + `<p class="mc-empty">No sourced items match your holdings or watchlist yet. Add holdings in <button type="button" class="mc-link" data-mc-go="portfolio">My portfolio</button> or tickers to the watchlist.</p>`;
     return head + `<ul class="mc-brief">${L.map((x) => `<li class="k-${x.kind}">
-      <div class="mc-bt">${x.isNew ? '<span class="mc-tag new">NEW</span>' : ""}<span class="mc-tag">${h(x.kind === "spider" ? "SPIDER" : x.kind === "filing" ? "FILING" : x.kind === "earnings" ? "EARNINGS" : x.kind === "move" ? "PRICE" : "NEWS")}</span>
+      <div class="mc-bt">${x.isNew ? '<span class="mc-tag new">NEW</span>' : ""}<span class="mc-tag">${h(x.kind === "spider" ? "ANALYST" : x.kind === "filing" ? "FILING" : x.kind === "earnings" ? "EARNINGS" : x.kind === "move" ? "PRICE" : "NEWS")}</span>
       ${x.url ? `<a href="${h(x.url)}" target="_blank" rel="noopener">${h(x.title)}</a>` : `<button type="button" class="mc-link" data-mc-go="${h(x.go || "news")}"${x.sym ? ` data-mc-sym="${h(x.sym)}"` : ""}>${h(x.title)}</button>`}</div>
       <div class="mc-meta">${h(x.source)} · ${h(when(x.time))} (${ago(x.time)})${x.tickers.length ? " · " + x.tickers.slice(0, 4).map(h).join(" ") : ""} · <i>${h(x.nature)}</i></div>
       <details><summary>Why this matters</summary><ul>${x.reasons.map((r) => `<li>${h(r)}</li>`).join("")}</ul>${x.summary ? `<p>${h(x.summary)}</p>` : ""}<p class="mc-note">Relevance ${x.score} is a personal-priority score (holding weight, watchlist, primary source, recency), not a price forecast.</p></details></li>`).join("")}</ul>`;

@@ -1,5 +1,5 @@
-/* THE WEB — one huge web with the live market summary in its center, written by the Spider.
-   Everything shown comes from the server's real research (/api/web/*): the spider's trips into the Terminal's tabs follow
+/* THE WEB — one huge web with the live market summary in its center, written by the Analyst.
+   Everything shown comes from the server's real research (/api/web/*): the analyst's trips into the Terminal's tabs follow
    the backend job log, and the summary text is the server's live summary built from collected data. */
 (function () {
   if (typeof VIEW !== "undefined" && VIEW) { const b = document.getElementById("spBtn"); if (b) b.hidden = true; return; } // the public demo doesn't get THE WEB (it holds the owner's research)
@@ -32,7 +32,7 @@
   const _set = store.set; store.set = function (k, v) { _set.call(store, k, v); if (k === "portfolios" || k === "wl" || k === "pfActive") pushCtx(); };
 
   // ================================================================ THE WEB page: one huge web, the market summary in its center
-  // The spider climbs to the Terminal section where the server is really researching (taken from the backend job log),
+  // The analyst climbs to the Terminal section where the server is really researching (taken from the backend job log),
   // reads what that job found, climbs back down the web, picks up the data points the summary sentence is built from,
   // then crawls into the center and writes that sentence. The text is the server's live summary: it is rebuilt from new
   // research while the market is open and frozen as the day's final summary after the close.
@@ -53,7 +53,7 @@
 
   function shell() {
     const root = $("tab-web"); if (root.dataset.ready) return; root.dataset.ready = "1";
-    root.innerHTML = `<div class="twb" id="twb"><svg class="twb-web" id="twbSvg"></svg><div class="twb-tools" id="twbTools"></div><div class="twb-legend" id="twbLegend"></div><div class="twb-tip" id="twbTip" hidden></div><div class="twb-hub" id="twbHub"><div class="twb-k" id="twbK">THE WEB · MARKET SUMMARY</div><div class="twb-lines" id="twbLines"><p class="twb-wait">The spider is gathering the first summary…</p></div><div class="twb-foot" id="twbFoot"></div></div><div class="twb-pop" id="twbPop" hidden></div></div>
+    root.innerHTML = `<div class="twb" id="twb"><svg class="twb-web" id="twbSvg"></svg><div class="twb-tools" id="twbTools"></div><div class="twb-legend" id="twbLegend"></div><div class="twb-tip" id="twbTip" hidden></div><div class="twb-hub" id="twbHub"><div class="twb-k" id="twbK">THE WEB · MARKET SUMMARY</div><div class="twb-lines" id="twbLines"><p class="twb-wait">The analyst is gathering the first summary…</p></div><div class="twb-foot" id="twbFoot"></div></div><div class="twb-pop" id="twbPop" hidden></div></div>
       <div class="tw-modal" id="twModal" hidden><div class="tw-mbox" id="twMbox"></div></div>`;
     $("twModal").onclick = (e) => { if (e.target.id === "twModal" || e.target.closest(".x")) closeModal(); };
     $("twb").addEventListener("click", (e) => { const st = e.target.closest(".twb-s"); if (st) { if (window.TWX && TWX.intel) return TWX.intel(st.dataset.sym); if (typeof openQuote === "function") return openQuote(st.dataset.sym); } const n = e.target.closest(".twb-n"); if (n) return showPop(n.dataset.id); if (!e.target.closest(".twb-pop")) $("twbPop").hidden = true; });
@@ -204,7 +204,7 @@
     CAM.k = k; CAM.x = x; CAM.y = y; cam.setAttribute("transform", camT()); svg.classList.toggle("z2", k >= 1.8); svg.classList.toggle("z3", k >= 3); camUi(); }
   function camUi() { const r = $("twbReset"); if (r) r.hidden = CAM.k <= 1.01; const zoomed = CAM.k > 1.01;
     const svg = $("twbSvg"); if (svg) svg.style.setProperty("--zs", Math.pow(CAM.k, -0.82).toFixed(3)); // labels stay readable instead of ballooning
-    const hub = $("twbHub"); if (hub) { hub.style.opacity = zoomed ? "0.08" : ""; hub.style.pointerEvents = zoomed ? "none" : ""; } if (SPD.el) for (const e of [SPD.el, SPD.cap, SPD.fx]) e.style.opacity = zoomed ? "0" : ""; } // the spider waits while you explore
+    const hub = $("twbHub"); if (hub) { hub.style.opacity = zoomed ? "0.08" : ""; hub.style.pointerEvents = zoomed ? "none" : ""; } if (SPD.el) for (const e of [SPD.el, SPD.cap, SPD.fx]) e.style.opacity = zoomed ? "0" : ""; } // the analyst waits while you explore
   const placeXY = (sym) => (W.place[sym] != null && W.slotList[W.place[sym]] ? slotXY(W.slotList[W.place[sym]]) : null);
   function focusSym(sym) { const p = placeXY(sym) || (G.nodes.find((n) => String(n.label).toUpperCase() === sym) && J(G.nodes.find((n) => String(n.label).toUpperCase() === sym).s, G.nodes.find((n) => String(n.label).toUpperCase() === sym).k)); if (!p) return false;
     const k = 3.2; setCam(k, G.w / 2 - p.x * k, G.h / 2 - p.y * k, true); setTimeout(() => { const el = $("twbSvg").querySelector(`[data-sym="${CSS.escape(sym)}"]`); if (el) { el.classList.remove("ping"); void el.getBBox(); el.classList.add("ping"); } }, 400); return true; }
@@ -257,7 +257,7 @@
     pop.style.left = Math.min(G.w - 250, p.x + 12) + "px"; pop.style.top = Math.min(G.h - 120, p.y + 12) + "px"; pop.hidden = false;
   }
 
-  // ---------------------------------------------------------------- the spider: an articulated, biomechanical crawler (screen space)
+  // ---------------------------------------------------------------- the analyst: an articulated, biomechanical crawler (screen space)
   // Legs are recomputed every frame from a walking gait (two alternating groups of four, phase driven by the
   // distance travelled); a full-screen canvas layer draws fading light trails, data particles and a scanning sweep.
   let SIZE = innerWidth < 760 ? 64 : 96, HALF = SIZE / 2;
@@ -344,7 +344,7 @@
     cmd({ write: v.lines || null, cap: "Writing the summary" });
     cmd({ pts: () => [jf(SPD.at.s, 0)], speed: 160, cap: "" });
   }
-  // Strictly real activity: the spider only travels for (1) research jobs the server actually recorded and
+  // Strictly real activity: the analyst only travels for (1) research jobs the server actually recorded and
   // (2) summary sentences the server actually changed. With neither, it rests where it is.
   function nextCycle() {
     const v = SPD.visits.shift();
@@ -372,7 +372,7 @@
       const pts = c.pts().map((f) => f()); c.i = c.i || 0;
       if (reduce) { const p = pts[pts.length - 1]; SPD.x = p.x; SPD.y = p.y; c.i = pts.length; }
       // organic steering: the heading turns toward the next waypoint at a limited rate, speed breathes a little,
-      // and the spider slows while turning — so it curves into nodes instead of snapping between them
+      // and the analyst slows while turning — so it curves into nodes instead of snapping between them
       if (!reduce && c.i < pts.length) {
         if (SPD.pauseUntil > t) { SPD.head += Math.sin(t / 90) * 0.01; }
         else {
@@ -409,7 +409,7 @@
 
 
   // ---------------------------------------------------------------- following you around the Terminal
-  // When you open another section the spider walks over to it, starts the matching research job on the server
+  // When you open another section the analyst walks over to it, starts the matching research job on the server
   // (one real request, rate-limited), crawls over the charts and tables on that page while the job runs, and
   // reports the job's actual result when the server finishes it.
   const PAGE_JOB = { backtest: ["strategy_scout"], quant: ["portfolio_scan"], news: ["news_sweep"], data: ["market_pulse"], nyse: ["market_pulse"], analysis: ["market_pulse"], macro: ["macro_check"], portfolio: ["portfolio_scan"], risk: ["portfolio_scan"], aitrade: ["ai_trader_sync"], filings: ["filings_watch"] };
@@ -442,7 +442,7 @@
   function hideSpider() { SPD.wanted = false; SPD.on = false; cancelAnimationFrame(SPD.raf); SPD.q = []; SPD.cur = null; if (SPD.el) for (const e of [SPD.el, SPD.cap, SPD.fx]) e.style.display = "none"; }
   function onTab(t) {
     if (SCAN.on) { SCAN.on = false; SCAN.aborted = true; } // switching pages cancels a running scan
-    return hideSpider(); // no resident spider any more: the big spider appears only when the Spider button is pressed
+    return hideSpider(); // no resident spider any more: the big spider appears only when the Analyst button is pressed
     if (!SPD.el) return; for (const e of [SPD.el, SPD.cap, SPD.fx]) e.style.display = ""; startSpider();
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     SPD.q = []; SPD.cur = null; FOL.page = t;
@@ -461,7 +461,7 @@
     lines.forEach((l, i) => { if (!SUM.target[i] || SUM.target[i].t !== l.t || SUM.shown[i] !== l.t) { if (SUM.shown[i] !== l.t) SUM.pending.add(i); } });
     for (const i of [...SUM.pending]) if (i >= lines.length) SUM.pending.delete(i);
     SUM.target = lines; if (SUM.shown.length > lines.length) SUM.shown.length = lines.length;
-    if (!lines.length) $("twbLines").innerHTML = `<p class="twb-wait">${s.empty ? "No summary yet — the spider writes the first one once it has collected market data (usually within a few minutes of the market opening, or press Rewrite)." : ""}</p>`;
+    if (!lines.length) $("twbLines").innerHTML = `<p class="twb-wait">${s.empty ? "No summary yet — the analyst writes the first one once it has collected market data (usually within a few minutes of the market opening, or press Rewrite)." : ""}</p>`;
     else if (matchMedia("(prefers-reduced-motion: reduce)").matches) { SUM.shown = lines.map((l) => l.t); SUM.pending.clear(); renderLines(); }
     else { renderLines(); if (SUM.pending.size && !SUM.writing) { SUM.writing = true; writeLines().finally(() => (SUM.writing = false)); } }
     foot();
@@ -469,9 +469,9 @@
   function foot() {
     const s = SUM.meta; if (!s) return;
     $("twbK").textContent = s.live ? "THE WEB · LIVE MARKET SUMMARY" : "THE WEB · " + (s.title || "MARKET SUMMARY").toUpperCase();
-    const st = W.st, job = st && st.running ? `Spider is ${STATE[st.state] ? STATE[st.state].toLowerCase() : "working"}: ${st.running.label}` : "";
+    const st = W.st, job = st && st.running ? `Analyst is ${STATE[st.state] ? STATE[st.state].toLowerCase() : "working"}: ${st.running.label}` : "";
     $("twbFoot").innerHTML = `<span>${s.live ? `<b class="up">● Live</b> · updated ${et(s.generatedAt)} ET · keeps rewriting until the 4:00 PM close` : `Market ${esc(s.phase || "closed")} — this is the final summary${s.generatedAt ? ` (written ${etD(s.generatedAt)} ET)` : ""}. Live rewriting resumes at 9:30 AM ET.`}</span>${s.freshness ? `<span class="tw-muted">${esc(s.freshness.quotes.label)}</span>` : ""}${job ? `<span class="tw-muted">${esc(job)}</span>` : ""}<button class="tw-btn ghost" type="button" id="twbRe">Rewrite now</button>`;
-    $("twbRe").onclick = async () => { try { await api("/api/web/briefing/generate", { method: "POST" }); toast("🕸 The spider is refreshing its data — the summary updates in about a minute."); } catch (e) { toast(e.message); } };
+    $("twbRe").onclick = async () => { try { await api("/api/web/briefing/generate", { method: "POST" }); toast("🕸 The analyst is refreshing its data — the summary updates in about a minute."); } catch (e) { toast(e.message); } };
   }
   function renderLines(active) {
     const el = $("twbLines"); if (!el) return;
@@ -487,7 +487,7 @@
     const L = $("twbLines"); if (L && !SUM.pending.size) L.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  // ---------------------------------------------------------------- real backend activity → places for the spider to visit
+  // ---------------------------------------------------------------- real backend activity → places for the analyst to visit
   async function loadStatus() {
     try { W.st = await api("/api/web/status"); W.offline = false; } catch { W.offline = true; }
     const s = W.st; if (!s) return;
@@ -502,7 +502,7 @@
   }
   async function notifyNew() { // a quiet toast elsewhere on the site when a high-importance finding touches your portfolio
     if (Date.now() - W.toastAt < 5 * 60e3 || document.hidden) return;
-    try { const r = await api(`/api/web/discoveries?mine=1&min=70&since=${Date.now() - 15 * 60e3}&limit=1`); const d = r.items[0]; if (d) { W.toastAt = Date.now(); toast(`🕸 Spider: ${d.headline}`); } } catch {}
+    try { const r = await api(`/api/web/discoveries?mine=1&min=70&since=${Date.now() - 15 * 60e3}&limit=1`); const d = r.items[0]; if (d) { W.toastAt = Date.now(); toast(`🕸 Analyst: ${d.headline}`); } } catch {}
   }
   async function loadGraph() { try { W.graph = await api("/api/web/graph"); } catch { return; } placeNodes(); drawWeb(); }
 
@@ -529,19 +529,19 @@
   async function runResearch(sym) { try { await api("/api/web/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "company_snapshot", symbol: sym }) }); toast(`🕸 Queued fresh research on ${sym}.`); closeModal(); } catch (e) { toast(e.message); } }
 
   // ---------------------------------------------------------------- network
-  // ---------------------------------------------------------------- Spider cards on Portfolio and AI vs S&P 500
+  // ---------------------------------------------------------------- Analyst cards on Portfolio and AI vs S&P 500
   async function pfCard() {
     const side = document.querySelector("#tab-portfolio .pf-side"); if (!side) return;
     let el = $("webPfCard"); if (!el) { el = document.createElement("div"); el.id = "webPfCard"; el.className = "tw-mini"; side.appendChild(el); }
     const syms = (S.port || []).map((h) => h.symbol), sig = syms.join(",") + "|" + S.pfActive;
     if (sig === W.pfSig && Date.now() - W.pfAt < 60e3) return; W.pfSig = sig; W.pfAt = Date.now();
-    if (!syms.length) { el.innerHTML = `<div class="tw-ph">🕸 Spider research<span class="sp"></span></div><div class="tw-muted tw-small">Add holdings and the Spider will start researching them.</div>`; return; }
+    if (!syms.length) { el.innerHTML = `<div class="tw-ph">🕸 Analyst research<span class="sp"></span></div><div class="tw-muted tw-small">Add holdings and the Analyst will start researching them.</div>`; return; }
     try {
       const [r, ex] = await Promise.all([api(`/api/web/discoveries?symbols=${encodeURIComponent(syms.join(","))}&limit=6&since=${Date.now() - 7 * 864e5}&sort=importance`), api(`/api/web/discoveries?group=portfolio&limit=20`)]);
       const mine = new Set(syms), own = ex.items.filter((d) => d.key && (d.key.endsWith(":" + S.pfActive) || d.key.includes(":" + S.pfActive + ":"))).slice(0, 2);
       const list = [...own, ...r.items.filter((d) => d.cat !== "portfolio")].slice(0, 6);
-      el.innerHTML = `<div class="tw-ph">🕸 Spider research · this portfolio<span class="sp"></span><button class="tw-btn ghost" type="button" data-twgo="#studio">Open Intelligence Studio</button></div>
-        ${list.length ? `<div style="display:flex;flex-direction:column;gap:6px">${list.map((d) => `<article class="tw-d" data-twpd="${esc(d.id)}"><div class="top"><span class="imp ${impC(d.importance)}">${d.importance}</span><span class="cat">${esc(CATN[d.cat] || d.cat)}</span><span>${etD(d.u)}</span></div><h4>${toneI(d.tone)}${esc(d.headline)}</h4><div class="bot">${d.tickers.slice(0, 4).map((t) => tick(t, mine)).join(" ")}</div></article>`).join("")}</div>` : '<div class="tw-muted tw-small">No findings on these holdings in the last 7 days yet — the Spider re-checks them every 15 minutes during market hours.</div>'}`;
+      el.innerHTML = `<div class="tw-ph">🕸 Analyst research · this portfolio<span class="sp"></span><button class="tw-btn ghost" type="button" data-twgo="#studio">Open Intelligence Studio</button></div>
+        ${list.length ? `<div style="display:flex;flex-direction:column;gap:6px">${list.map((d) => `<article class="tw-d" data-twpd="${esc(d.id)}"><div class="top"><span class="imp ${impC(d.importance)}">${d.importance}</span><span class="cat">${esc(CATN[d.cat] || d.cat)}</span><span>${etD(d.u)}</span></div><h4>${toneI(d.tone)}${esc(d.headline)}</h4><div class="bot">${d.tickers.slice(0, 4).map((t) => tick(t, mine)).join(" ")}</div></article>`).join("")}</div>` : '<div class="tw-muted tw-small">No findings on these holdings in the last 7 days yet — the Analyst re-checks them every 15 minutes during market hours.</div>'}`;
       el.onclick = (e) => { const g = e.target.closest("[data-twgo]"); if (g) { e.stopPropagation(); return go(g.dataset.twgo); } const d = e.target.closest("[data-twpd]"); if (d) { setTab("web"); setTimeout(() => openDisc(d.dataset.twpd), 300); } };
     } catch { el.innerHTML = ""; }
   }
@@ -551,9 +551,9 @@
     try {
       const t = await api("/api/web/trader");
       const P = Object.values(t.packets || {}).sort((a, b) => (t.held.includes(b.sym) - t.held.includes(a.sym)) || Math.abs(b.score) - Math.abs(a.score)).slice(0, 12);
-      el.innerHTML = `<div class="tw-ph">🕸 Spider → AI Trader<span class="sp"></span><em>${t.at ? "synced " + since(t.at) : "not synced yet"}</em><button class="tw-btn ghost" type="button" data-twgo="#studio">Open Intelligence Studio</button></div>
+      el.innerHTML = `<div class="tw-ph">🕸 Analyst → AI Trader<span class="sp"></span><em>${t.at ? "synced " + since(t.at) : "not synced yet"}</em><button class="tw-btn ghost" type="button" data-twgo="#studio">Open Intelligence Studio</button></div>
         <p class="tw-muted tw-small" style="margin:0 0 10px">${esc(t.explain)}</p>
-        ${P.length ? `<div class="row">${P.map((p) => `<div class="tw-d" data-twsym="${esc(p.sym)}"><div class="top"><span class="imp ${p.score >= 0.3 ? "" : p.score <= -0.3 ? "l" : "m"}" style="${p.score <= -0.3 ? "background:var(--down);color:#fff" : ""}">${p.score >= 0 ? "+" : ""}${p.score.toFixed(2)}</span><span class="cat">${esc(p.sym)}${t.held.includes(p.sym) ? " · held" : " · candidate"}</span><span>${p.n} finding${p.n === 1 ? "" : "s"}</span></div><p style="margin-top:4px">${esc((p.reasons[0] || "No directional research yet").replace(/^[▲▼] /, ""))}</p></div>`).join("")}</div>` : '<div class="tw-muted tw-small">The Spider hasn\'t synced research with AI Trader yet — it does every 10 minutes during market hours.</div>'}`;
+        ${P.length ? `<div class="row">${P.map((p) => `<div class="tw-d" data-twsym="${esc(p.sym)}"><div class="top"><span class="imp ${p.score >= 0.3 ? "" : p.score <= -0.3 ? "l" : "m"}" style="${p.score <= -0.3 ? "background:var(--down);color:#fff" : ""}">${p.score >= 0 ? "+" : ""}${p.score.toFixed(2)}</span><span class="cat">${esc(p.sym)}${t.held.includes(p.sym) ? " · held" : " · candidate"}</span><span>${p.n} finding${p.n === 1 ? "" : "s"}</span></div><p style="margin-top:4px">${esc((p.reasons[0] || "No directional research yet").replace(/^[▲▼] /, ""))}</p></div>`).join("")}</div>` : '<div class="tw-muted tw-small">The Analyst hasn\'t synced research with AI Trader yet — it does every 10 minutes during market hours.</div>'}`;
       el.onclick = (e) => { const g = e.target.closest("[data-twgo]"); if (g) return go(g.dataset.twgo); const s = e.target.closest("[data-twsym]"); if (s) { setTab("web"); setTimeout(() => ask(`What has changed about ${s.dataset.twsym} over the last month?`), 300); } };
     } catch { el.innerHTML = ""; }
   }
@@ -562,8 +562,8 @@
 
 
 
-  // ---------------------------------------------------------------- the Spider button: an on-demand 2x scan of the current page
-  // The spider enters from the middle of the left edge, scrolls through every section of the page you're on,
+  // ---------------------------------------------------------------- the Analyst button: an on-demand 2x scan of the current page
+  // The analyst enters from the middle of the left edge, scrolls through every section of the page you're on,
   // inspects each one at double speed, records the figures it reads, starts the matching server research job,
   // and finishes with a written report built from what it collected (rule-based, no paid AI).
   const SCAN = { on: false, found: [], t0: 0, page: null };
@@ -653,7 +653,7 @@
     const out = []; for (const el of e.querySelectorAll("b, td, em, span, strong, h3, text, small")) { if (out.length >= max) break; if (el.children.length > 1) continue; const t = (el.textContent || "").trim(); if (!t || t.length > 32 || !NUMLINE.test(" " + t + " ")) continue;
       const r = el.getBoundingClientRect(); if (r.width < 4 || r.bottom < 60 || r.top > innerHeight - 20 || r.right < 0 || r.left > innerWidth) continue; if (out.some((o) => o.contains(el) || el.contains(o))) continue; out.push(el); }
     return out; }
-  // Complete readers for pages whose content is a long list: the spider reads the data behind the page, not just what
+  // Complete readers for pages whose content is a long list: the analyst reads the data behind the page, not just what
   // is scrolled into view. News: every headline published today (since midnight ET), whatever the filters hide.
   function deepRead(t) {
     if ((t === "news" || t === "analysis") && S.news && S.news.items) {
@@ -733,7 +733,7 @@
     else add("News", "No headlines in the last 3 days", "", []);
     // THE WEB's stored research
     const wi = (web && web.items) || [];
-    add("THE WEB research", wi.length ? `${wi.length} finding${wi.length > 1 ? "s" : ""} on file` : "Nothing on file yet", wi.slice(0, 3).map((d) => esc(d.headline)).join("<br>") || "The spider will pick it up on its next pass over your holdings and watchlist.", [["THE WEB", "web"]]);
+    add("THE WEB research", wi.length ? `${wi.length} finding${wi.length > 1 ? "s" : ""} on file` : "Nothing on file yet", wi.slice(0, 3).map((d) => esc(d.headline)).join("<br>") || "The analyst will pick it up on its next pass over your holdings and watchlist.", [["THE WEB", "web"]]);
     // Claude's calls
     const pr = (S.db || []).filter((p) => p.symbol === sym);
     if (pr.length) { const l = pr[0]; add("Claude Predictor", `Last call: ${esc(l.stance)}${l.confidence != null ? `, ${Math.round(l.confidence * (l.confidence <= 1 ? 100 : 1))}% confidence` : ""}`, `${new Date(l.generated).toLocaleDateString()}${l.targetShort ? ` · short-term target ${esc(String(l.targetShort))}` : ""} · ${pr.length} saved call${pr.length > 1 ? "s" : ""} on it`, [["Prediction log", "predict"], ["How accurate", "leader"]]); }
@@ -796,7 +796,7 @@
     if (typeof startResearch === "function") startResearch(t).then((id) => { SCAN.job = id ? FOL.jobLabel : null; });
     const ALL = scanTargets(t, 80), T = ALL.length <= 9 ? ALL : Array.from({ length: 9 }, (_, i) => ALL[Math.round((i * (ALL.length - 1)) / 8)]); SCAN.deep = deepRead(t); SCAN.all = ALL; const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, say2 = (x) => { if (BS.cap) BS.cap.textContent = x; };
     if (reduce) { ALL.forEach((e) => scanCollect(e)); return scanFinish(); }
-    bsInit(); SCAN.figs = 0; const shuffle = null; void shuffle; bsPill(`<b>${esc(pageLabel(t).toUpperCase())}</b> · <span>0 figures</span> · 0 of ${T.length} sections`); say2(`Spider deployed · examining ${pageLabel(t)} at 2× speed`);
+    bsInit(); SCAN.figs = 0; const shuffle = null; void shuffle; bsPill(`<b>${esc(pageLabel(t).toUpperCase())}</b> · <span>0 figures</span> · 0 of ${T.length} sections`); say2(`Analyst deployed · examining ${pageLabel(t)} at 2× speed`);
     await bsGo(Math.min(innerWidth * 0.2, 260), innerHeight / 2, 1200);
     // crawl to every piece of information it reads: hop from figure to figure (headline to headline on News),
     // scrolling the page along, lasering each one on arrival. Every section gets visited; ~70 hops keep it brisk.
@@ -816,7 +816,7 @@
       if (!items.length) { await bsGo(Math.max(90 * sc, Math.min(innerWidth - 90 * sc, r0.left + r0.width / 2)), Math.max(170 * sc, Math.min(innerHeight - 150 * sc, r0.top + Math.min(r0.height / 2, 200))), bsMs(900, 220)); if (SCAN.on) zap(e, color, true); await bsWait(bsMs(500, 120)); }
       for (const [j, el] of items.entries()) { if (!SCAN.on) break;
         let q = el.getBoundingClientRect(); if (q.top < 120 || q.bottom > innerHeight - 90) { try { el.scrollIntoView({ block: "center", behavior: "instant" }); } catch {} await bsWait(30); q = el.getBoundingClientRect(); }
-        // the spider stands just beside what it's reading, legs over it
+        // the analyst stands just beside what it's reading, legs over it
         const x = Math.max(90 * sc, Math.min(innerWidth - 90 * sc, q.left + Math.min(q.width, 240) + 60 * sc)), y = Math.max(150 * sc, Math.min(innerHeight - 140 * sc, q.top + q.height / 2 - 34 * sc));
         const txt = (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 70);
         say2(`${SCAN.deep ? "Reading" : "Reading " + title + ":"} ${txt}`);
@@ -857,15 +857,15 @@
     if (!DP && tick.length) take.push(`Most-mentioned tickers: ${tick.map(([k, n]) => `${k} (${n})`).join(", ")}.`);
     for (const w of warns) take.push(`Flag in ${w.s}: “${w.w}”.`);
     if (SCAN.job) take.push(`Started a server research job for ${SCAN.job}; its findings will appear in THE WEB.`);
-    const el = document.createElement("div"); el.className = "sp-rep"; el.innerHTML = `<div class="sp-rep-in" role="dialog" aria-label="Spider report">
-      <div class="sp-rep-h"><div><div class="sp-k">🕷 SPIDER REPORT · ${esc(pageLabel(page).toUpperCase())}</div><h3>${DP ? "What’s going on in the market" : "What the spider found"}</h3><small>${new Date().toLocaleTimeString()} · ${DP ? `built from ${DP.items.length} headlines (${esc(DP.span)}) and live prices` : `${F.length} sections · ${all.length} figures`} · ${secs} s at 2× speed</small></div><button class="sp-x" type="button" aria-label="Close">✕</button></div>
+    const el = document.createElement("div"); el.className = "sp-rep"; el.innerHTML = `<div class="sp-rep-in" role="dialog" aria-label="Analyst report">
+      <div class="sp-rep-h"><div><div class="sp-k">🔎 ANALYST REPORT · ${esc(pageLabel(page).toUpperCase())}</div><h3>${DP ? "What’s going on in the market" : "What the analyst found"}</h3><small>${new Date().toLocaleTimeString()} · ${DP ? `built from ${DP.items.length} headlines (${esc(DP.span)}) and live prices` : `${F.length} sections · ${all.length} figures`} · ${secs} s at 2× speed</small></div><button class="sp-x" type="button" aria-label="Close">✕</button></div>
       ${story || `<h4>Takeaways</h4><ul class="sp-take">${take.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`}
       ${linked}
       ${sum && sum.lines && sum.lines.length ? `<h4>Market context (THE WEB ${sum.live ? "live summary" : "latest summary"})</h4><ul class="sp-take">${sum.lines.slice(0, 3).map((l) => `<li>${esc(l.t)}</li>`).join("")}</ul>` : ""}
       ${disc.length ? `<h4>Research on those tickers</h4><ul class="sp-take">${disc.map((d) => `<li><b>${esc(d.headline)}</b></li>`).join("")}</ul>` : ""}
       ${DP || (linked && !F.some((f) => f.facts.length)) ? "" : `<h4>Section by section</h4>`}${DP ? "" : (() => { const m = new Map(); for (const f of F) { if (!f.facts.length) continue; const g = m.get(f.title) || []; for (const x of f.facts) if (!g.includes(x) && g.length < 12) g.push(x); m.set(f.title, g); }
         return m.size ? [...m].map(([t2, fs]) => `<div class="sp-sec"><b>${esc(t2)}</b><ul>${fs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("") : linked ? "" : `<p class="sp-foot">Nothing readable on this page yet — prices may still be loading.</p>`; })()}
-      <p class="sp-foot">A rule-based summary of what the spider read on this page plus THE WEB's stored research. No paid AI; nothing is traded.</p></div>`;
+      <p class="sp-foot">A rule-based summary of what the analyst read on this page plus THE WEB's stored research. No paid AI; nothing is traded.</p></div>`;
     document.querySelectorAll(".sp-rep").forEach((x) => x.remove()); document.body.appendChild(el);
     const close = () => el.remove(); el.querySelector(".sp-x").onclick = close;
     el.querySelectorAll("[data-sp-go]").forEach((b) => (b.onclick = () => { const go = b.dataset.spGo, sy = b.dataset.spSym; close(); // jump to the section, already pointed at this stock

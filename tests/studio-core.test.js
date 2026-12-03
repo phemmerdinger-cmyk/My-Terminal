@@ -69,7 +69,7 @@ test("important holding findings alert once; general-market findings do not",()=
   const disc=[{id:"one",headline:"New filing",tickers:["NVDA"],u:NOW-1000,importance:82},{id:"other",headline:"Other",tickers:["TSLA"],u:NOW-1000,importance:99}];
   const one=D.alerts({holdings:pf.holdings, discoveries:disc,quotes,preferences:prefs,lastSeen:{},now:NOW,quoteAt:NOW});
   assert.equal(one.events.length,1);
-  assert.equal(one.events[0].kind,"Spider research");
+  assert.equal(one.events[0].kind,"Analyst research");
   assert.equal(D.alerts({holdings:pf.holdings,discoveries:disc,quotes,preferences:prefs,lastSeen:one.lastSeen,now:NOW,quoteAt:NOW}).events.length,0);
 });
 

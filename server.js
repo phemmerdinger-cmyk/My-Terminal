@@ -85,7 +85,7 @@ const SOURCES = {
 };
 
 // ---------------------------------------------------------------- cache
-// Agent work hours: every background agent (swing, day, quant, Coach reviews, Spider research, strategy lab, risk desk,
+// Agent work hours: every background agent (swing, day, quant, Coach reviews, Analyst research, strategy lab, risk desk,
 // predictions, Pre-Market Desk, System Doctor) works Mon–Fri 6:00 AM–5:00 PM New York time, on the server, whether or
 // not the owner's computer is on. Owner-pressed actions still run any time. ALWAYS_ON=1 lifts it (tests/dev).
 const onDuty = () => !!process.env.AP_TEST || process.env.ALWAYS_ON === "1" || DM.awakeWindow();
@@ -2287,10 +2287,10 @@ async function apScoreLegacy(live) {
   let spx = null; try { const h = await history("^GSPC", "1y"); const cl = apClosedCloses(h.candles, t.day); const current = PAPER.usableQuote(q["^GSPC"], Date.now()) ? q["^GSPC"] : null; spx = { px: current?.price || cl[cl.length - 1], m200: sma(cl, 200), day: current?.changePct }; } catch {}
   const vix = PAPER.usableQuote(q["^VIX"], Date.now(), 0, 20 * 60_000) ? q["^VIX"] : null; // index feed is intentionally delayed and used only as a signal
   const riskOff = !!(spx && spx.m200 && spx.px < spx.m200);
-  // THE WEB: spider research for the names the bot might buy or already holds — pre-buy red-flag check and the
-  // research signal used by the earnings warning. Stocks the spider hasn't looked at are queued for research.
+  // THE WEB: analyst research for the names the bot might buy or already holds — pre-buy red-flag check and the
+  // research signal used by the earnings warning. Stocks the analyst hasn't looked at are queued for research.
   apSpiderChecks(out);
-  // defense mode: a broad selloff, or two INDEPENDENT warnings (VIX, S&P drop, black-swan headline, the spider's own
+  // defense mode: a broad selloff, or two INDEPENDENT warnings (VIX, S&P drop, black-swan headline, the analyst's own
   // macro research). One warning only pauses new high-risk buys.
   let spiderStress = null; try { const ms = SPIDER ? SPIDER.marketStress() : null; spiderStress = ms && ms.on ? ms.note : null; } catch {}
   const lv = live ? out.filter((x) => !x.stale) : [], breadth = lv.length >= 20 ? lv.filter((x) => x.day <= -2).length / lv.length : null;
@@ -2337,7 +2337,7 @@ function apDecideLegacy(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
       if (ce.once) (st.coachDone = st.coachDone || {})[ce.actionId] = true;
     }
     else if (p.thesis && !cool(sym) && RISK.rankExitAllowed(now - (p.at || now), opening, STRATS.swing.params.rankHoldDays)) {
-      // the spider-off twin can't see spider research, so that pillar is left out of its check
+      // the analyst-off twin can't see analyst research, so that pillar is left out of its check
       const th = THESIS.check(sc.spiderOff ? { ...p.thesis, pillars: p.thesis.pillars.filter((k) => k !== "spider") } : p.thesis, x);
       if (th.broken) apTrade(st, "SELL", sym, p.shares, x.px, th.reason);
     }
@@ -2347,7 +2347,7 @@ function apDecideLegacy(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
   const pcT = PCC.exposureTilt(sc.stress ? 0.5 : sc.riskOff ? 0.8 : 0.99, sc.putcall, { stress: !!sc.stress, riskOff: sc.riskOff });
   const exposure = pcT.exposure;
   const target = (val() * exposure) / AP_SLOTS;
-  // 1b) earnings early warning: holdings that report within 5 trading days were researched by the spider; hold or trim
+  // 1b) earnings early warning: holdings that report within 5 trading days were researched by the analyst; hold or trim
   const recentTrades = [...(st.trades || []), ...(st.isTwin ? [] : AP.trades.slice(0, 200))];
   for (const [sym, p] of Object.entries(st.positions)) {
     const x = by[sym]; if (!x || x.stale || !x.earnNext) continue;
@@ -2376,8 +2376,8 @@ function apDecideLegacy(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
     if (x.adj != null) bits.push(`analysts ${x.adj >= 1 ? "strongly positive" : x.adj >= 0.5 ? "positive" : "mixed"}`);
     if (x.health) bits.push(`10-K health grade ${x.health.grade}`);
     if (x.ratios && Math.abs(x.ratios.score) >= 0.15) bits.push(`ratios ${x.ratios.score > 0 ? "beat" : "trail"} peers (${(x.ratios.score > 0 ? x.ratios.best : x.ratios.worst)[0] || ""})`);
-    if (x.spider && x.spider.note) bits.push(x.spider.note.replace(/^Spider: /, "Spider research: "));
-    if (x.check && !sc.spiderOff) bits.push(x.check.verdict === "ok" ? "spider pre-buy check: no red flags" : x.check.verdict === "caution" ? x.check.note.replace(/^Spider caution/, "spider pre-buy caution") : "not yet researched by the spider");
+    if (x.spider && x.spider.note) bits.push(x.spider.note.replace(/^Analyst: /, "Analyst research: "));
+    if (x.check && !sc.spiderOff) bits.push(x.check.verdict === "ok" ? "analyst pre-buy check: no red flags" : x.check.verdict === "caution" ? x.check.note.replace(/^Analyst caution/, "analyst pre-buy caution") : "not yet researched by the analyst");
     bits.push(`${x.mom >= 0 ? "+" : ""}${(x.mom * 100).toFixed(0)}% over 3 months`);
     if (Math.abs(x.day) >= 1) bits.push(`${x.day >= 0 ? "+" : ""}${x.day.toFixed(1)}% today`);
     if (sc.putcall && sc.putcall.signal === "BUY") bits.push("Zweig put/call buy signal (crowd heavy in puts — contrarian bullish)");
@@ -2483,9 +2483,9 @@ function apSignals(sc) {
     news: sc.list.filter((x) => Math.abs(x.news) >= 1).sort((a, b) => Math.abs(b.news) - Math.abs(a.news)).slice(0, 8).map(pick),
     earnings: sc.list.filter((x) => x.earn).sort((a, b) => (a.earn.kind === "soon") - (b.earn.kind === "soon")).slice(0, 12).map(pick) };
 }
-// ---- spider-off twin (#5): the same swing bot run WITHOUT the spider (no score nudges, no pre-buy checks, no spider
+// ---- spider-off twin (#5): the same swing bot run WITHOUT the analyst (no score nudges, no pre-buy checks, no spider
 // input to defense or earnings decisions). Hypothetical paper book that fills at scan prices, to measure whether
-// the spider's research actually helps. Starts from the real account's holdings so both diverge from one point.
+// the analyst's research actually helps. Starts from the real account's holdings so both diverge from one point.
 function apTwinInit(now = Date.now()) {
   if (AP.twin && AP.twin.run === AP.run) return AP.twin;
   const value = AP.cash + Object.entries(AP.positions).reduce((a, [k, p]) => a + p.shares * (apPx[k] || p.cost), 0);
@@ -2528,7 +2528,7 @@ function apTwinView() {
   return { since: T.since, start: T.start, value, realValue: real, positions: Object.keys(T.positions).length, trades: T.trades.slice(0, 25), equity: T.equity.slice(-120),
     compare: TEAM.twinCompare({ start: T.realStart, value: real }, { start: T.start, value }) };
 }
-// ---- "Why" card (#7): every bot's view of one stock plus the spider's evidence. Owner/desk only.
+// ---- "Why" card (#7): every bot's view of one stock plus the analyst's evidence. Owner/desk only.
 async function whyView(symIn) {
   const sym = String(symIn || "").toUpperCase().replace(/[^A-Z0-9.\-^=]/g, "").slice(0, 12); if (!sym) return { error: "symbol required" };
   const ys = ySym(sym), x = apLastList.by.get(ys), r2 = (v) => (v == null ? null : Math.round(v * 1000) / 1000);
@@ -3129,14 +3129,14 @@ function dtExit(sym, px, why, t) {
   const k = (T.kinds[p.kind || "other"] = T.kinds[p.kind || "other"] || { n: 0, wins: 0, pnl: 0 }); k.n++; if (pnl > 0) k.wins++; k.pnl += pnl;
   dtLog({ t: t ? t * 1000 : Date.now(), side: p.dir === "long" ? "SELL" : "COVER", sym, shares: p.shares, price: +px.toFixed(2), amount: +(p.shares * px).toFixed(2), setup: p.setup, why, pnl: +pnl.toFixed(2), pnlPct: +(pnl / (p.entry * p.shares)).toFixed(5), R: +R.toFixed(2), held, cost: +(cost + (p.cost0 || 0)).toFixed(2), entry: p.entry, dir: p.dir });
 }
-const DT_KIND = { orb: "Opening range breakout", "vwap-reclaim": "ETF VWAP reversal", "momentum-confirmed": "Confirmed momentum", momentum: "Momentum", reversion: "VWAP snap-back", flow: "Candle pressure (OHLC proxy)", levels: "Liquidity levels", relative: "Relative strength", tape: "Market tape", research: "News & research", spider: "Spider research", consensus: "Bot consensus",
+const DT_KIND = { orb: "Opening range breakout", "vwap-reclaim": "ETF VWAP reversal", "momentum-confirmed": "Confirmed momentum", momentum: "Momentum", reversion: "VWAP snap-back", flow: "Candle pressure (OHLC proxy)", levels: "Liquidity levels", relative: "Relative strength", tape: "Market tape", research: "News & research", spider: "Analyst research", consensus: "Bot consensus",
   pullback: "Trend pullback", burst: "Momentum burst", stretch: "VWAP snap-back", momentum: "1-minute momentum", "research-long": "News & research (bullish)", "research-short": "News & research (bearish)" };
 // ---- research for the day trader: the same inputs the swing bot uses, refreshed every 10 minutes ----
 // For each stock: news headlines (the five outlets, trending, Smart Money, its own Yahoo feed), earnings (beat or miss
 // in the last few days, or reporting today/tomorrow), analyst ratings, its 50- and 200-day trend and how it's doing
 // today against the S&P 500; plus the whole market's mood (S&P today, VIX fear index, S&P vs its 200-day average).
 // Becomes a lean from −1 (bearish) to +1 (bullish) with the reasons attached.
-// Every other section of the site is read here too: Financials (health grade from SEC filings), THE WEB Spider's
+// Every other section of the site is read here too: Financials (health grade from SEC filings), THE WEB Analyst's
 // findings, the swing bot's ranking, the Quant trader's ranking and regime, the Heatmap's sector moves, and the Macro
 // page (yield curve, Sahm rule). The brain (daytrade-brain.js) learns how much each one is worth minute by minute.
 let DTR = { t: 0, by: {}, market: null }, dtrBusy = false;
@@ -3159,7 +3159,7 @@ async function dtResearch() {
     let below200 = false; try { const h = await history("^GSPC", "1y"); const cl = h.candles.map((c) => c.close); below200 = cl[cl.length - 1] < sma(cl, 200); } catch {}
     const pcb = pcBrief(), pcLean = PCC.marketLean(pcb); // Zweig put/call: crowd heavy in puts → lean long, heavy in calls → lean short
     const mk = clamp(spyDay / 1.5, -1, 1) * 0.6 + (vix != null ? (vix >= 30 ? -0.4 : vix >= 22 ? -0.2 : vix <= 14 ? 0.1 : 0) : 0) + (below200 ? -0.15 : 0.05) + pcLean;
-    // the rest of the site's view of the market: Quant regime, swing-bot defense mode, Spider stress, Macro page
+    // the rest of the site's view of the market: Quant regime, swing-bot defense mode, Analyst stress, Macro page
     const qd = QT && QT.decisions && QT.decisions[0], qReg = qd ? qd.regime : null;
     let spStress = null; try { const tv = SPIDER ? SPIDER.traderView() : null; spStress = tv && tv.stress ? tv.stress : null; } catch {}
     const mac = cache.get("macro:all"); if (!mac || !mac.data) macroData().catch(() => {});
@@ -3203,7 +3203,7 @@ async function dtResearch() {
       const sector = secDay != null ? clamp((secDay - spyDay) / 1.5, -1, 1) : 0;
       const research = clamp(parts.reduce((a, x) => a + x.w * x.v, 0), -1, 1), lean = clamp(research + 0.2 * market.lean, -1, 1);
       if (quantWhy) parts.push({ w: 1, v: quant * 0.15, label: quantWhy });
-      if (Math.abs(spider) >= 0.15 && spiderWhy) parts.push({ w: 1, v: spider * 0.2, label: `Spider: ${spiderWhy.slice(0, 80)}` });
+      if (Math.abs(spider) >= 0.15 && spiderWhy) parts.push({ w: 1, v: spider * 0.2, label: `Analyst: ${spiderWhy.slice(0, 80)}` });
       const reasons = parts.filter((x) => x.label && Math.abs(x.w * x.v) >= 0.03).sort((a, b) => Math.abs(b.w * b.v) - Math.abs(a.w * a.v)).map((x) => x.label);
       const catalyst = earn && earn.kind === "beat" ? 1 : earn && earn.kind === "miss" ? -1 : Math.abs(n.score) >= 1.5 ? Math.sign(n.score) : 0;
       if (!DTP[sym] || DTP[sym].d !== t.day) { try { DTP[sym] = { d: t.day, v: await dtPrev(sym, t.day) }; } catch { DTP[sym] = { d: t.day, v: null }; } }
@@ -3917,7 +3917,7 @@ async function qtPlan(t, close) {
   const A = QMS.align(series);
   if (A.dates.at(-1) !== Date.parse(t.day) / 1000) throw new Error("Aligned series lack the latest final close");
   const fund = await qtFundamentals(series);
-  // regime changes are confirmed first: 3 trading days in a row, or sooner toward safety when the spider's own market research agrees
+  // regime changes are confirmed first: 3 trading days in a row, or sooner toward safety when the analyst's own market research agrees
   let spiderStress = null; try { const ms = SPIDER ? SPIDER.marketStress() : null; spiderStress = ms && ms.on ? ms.note : null; } catch {}
   let conf = null;
   const D = QTC.decide(A.px, { putcall: pcBrief(), fund: fund.score, fundWeight: STRATS.quant.params.fundWeight,
@@ -4110,7 +4110,7 @@ const strategyLab = LAB.createStrategyLab({
     try {
       for (const d of SPIDER ? SPIDER.discoveries({ cat: "insider", since: Date.now() - 10 * 864e5, limit: 200 }).items : []) {
         if (!(d.tone > 0)) continue;
-        // the spider writes "SYM: N insiders bought $X on the open market (90 days)" from Form 4 code-P trades
+        // the analyst writes "SYM: N insiders bought $X on the open market (90 days)" from Form 4 code-P trades
         const m = /: (\d+) insiders? bought/.exec(d.headline || ""), buyers = m ? +m[1] : d.tone >= 2 ? 2 : 1;
         for (const tk of (d.tickers || []).slice(0, 1)) {
           const k = ySym(tk), e = by.get(k);
@@ -4751,7 +4751,7 @@ async function macroData() {
   });
 }
 
-// ---------------------------------------------------------------- THE WEB: the autonomous research Spider (web/)
+// ---------------------------------------------------------------- THE WEB: the autonomous research Analyst (web/)
 // Runs inside this server on a timer (no browser needed). It reads the same internal services the site uses — never
 // crawls this site's own pages — and stores its research in Upstash (if configured) or the server's temp folder.
 // It only READS the trading bots' state; it has no access to apTrade/dtOpen and never places trades.
@@ -4830,14 +4830,14 @@ async function webRoute(req, res, u) {
     return send(res, 202, { started: true, slot });
   }
   if (p === "summary") return send(res, 200, await SPIDER.liveSummary());
-  if (p === "signals") return send(res, 200, { ...SPIDER.researchSignals({ symbols: parseList(qp("symbols"), 40) }), traderWeight: SPIDER_W, traderUse: SPIDER_W > 0 ? `The swing bot adds at most ±${SPIDER_W.toFixed(2)} to a stock's ranking score from the spider's insider, earnings and sector-news findings (paper money only).` : "The bots don't use spider research right now (SPIDER_TRADER_WEIGHT is 0)." });
+  if (p === "signals") return send(res, 200, { ...SPIDER.researchSignals({ symbols: parseList(qp("symbols"), 40) }), traderWeight: SPIDER_W, traderUse: SPIDER_W > 0 ? `The swing bot adds at most ±${SPIDER_W.toFixed(2)} to a stock's ranking score from the analyst's insider, earnings and sector-news findings (paper money only).` : "The bots don't use analyst research right now (SPIDER_TRADER_WEIGHT is 0)." });
   if (p === "control") { // pause/resume, frequency, monitored companies and sectors, job types, notifications
     if (req.method === "POST") { let b = {}; try { b = await readBody(req); } catch { return send(res, 400, { error: "bad data" }); } return send(res, 200, SPIDER.setCtrl(b || {})); }
     return send(res, 200, SPIDER.status().ctrl);
   }
   if (p === "export") { res.setHeader("Content-Disposition", `attachment; filename="spider-backup-${new Date().toISOString().slice(0, 10)}.json"`); return send(res, 200, SPIDER.exportData()); }
   if (p === "import" && req.method === "POST") { let b = null; try { b = await readBody(req, 8_000_000); } catch (e) { return send(res, 400, { error: "That file is too big or isn't JSON." }); } try { return send(res, 200, await SPIDER.importData(b)); } catch (e) { return send(res, 400, { error: String(e.message || e) }); } }
-  if (p === "timeline") { // a company's intelligence timeline: spider findings + SEC filings + headlines, each with a source
+  if (p === "timeline") { // a company's intelligence timeline: analyst findings + SEC filings + headlines, each with a source
     const [sym] = parseList(qp("symbol"), 1); if (!sym) return send(res, 400, { error: "symbol required" });
     const out = SPIDER.timeline(sym).map((x) => ({ ...x, src: "spider" }));
     try { const id = await secCik(sym), sub = await secSubs(id.cik), r = sub.filings.recent, since = Date.now() - 365 * 864e5;
@@ -4851,7 +4851,7 @@ async function webRoute(req, res, u) {
     return send(res, 200, { symbol: sym, items: out.slice(0, 200) });
   }
   if (p === "graph") return send(res, 200, SPIDER.graph({ focus: qp("focus") ? String(qp("focus")).slice(0, 80) : null }));
-  if (p === "trader") return send(res, 200, { ...SPIDER.traderView(), weight: SPIDER_W, explain: SPIDER_W > 0 ? `Spider research nudges the swing bot's ranking score by at most ±${SPIDER_W.toFixed(2)} (scores run about 0–1), using only inputs the bot doesn't already score: insider buying, earnings-release tone and sector news patterns. Stops, news and trend rules still decide every trade, and the Spider itself never trades.` : "The Spider shares research with AI Trader for display only (SPIDER_TRADER_WEIGHT is 0, so it doesn't change the bot's scores)." });
+  if (p === "trader") return send(res, 200, { ...SPIDER.traderView(), weight: SPIDER_W, explain: SPIDER_W > 0 ? `Analyst research nudges the swing bot's ranking score by at most ±${SPIDER_W.toFixed(2)} (scores run about 0–1), using only inputs the bot doesn't already score: insider buying, earnings-release tone and sector news patterns. Stops, news and trend rules still decide every trade, and the Analyst itself never trades.` : "The Analyst shares research with AI Trader for display only (SPIDER_TRADER_WEIGHT is 0, so it doesn't change the bot's scores)." });
   if (p === "research") { const [s] = parseList(qp("symbol"), 1); if (!s) return send(res, 400, { error: "symbol required" }); return send(res, 200, SPIDER.packet(s)); }
   if (p === "run" && req.method === "POST") {
     let b = {}; try { b = await readBody(req); } catch {}

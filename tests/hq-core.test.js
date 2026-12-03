@@ -30,7 +30,7 @@ test("lab experiments and the activity feed", () => {
   const lab = C.fromLab({ experiments: [{ id: "extra-insider", label: "Swing · insider buying", value: 30300, positions: 2, pending: 1, closed: 0, notice: "x", toughness: { status: "fail" } }] });
   assert.equal(lab[0].group, "lab"); assert.equal(+lab[0].ret.toFixed(3), 0.01); assert.equal(lab[0].toughness.status, "fail");
   const f = C.feed({ spider: { recent: [{ started: 5, label: "Researching NVDA", status: "done" }] }, bots: [C.fromMain("swing", swing)], checks: [{ t: 9, sym: "TGT", verdict: "veto", note: "Spider veto" }] });
-  assert.equal(f[0].who, "Swing bot"); assert.ok(f.some((x) => x.kind === "veto")); assert.ok(f.some((x) => x.who === "Spider"));
+  assert.equal(f[0].who, "Swing bot"); assert.ok(f.some((x) => x.kind === "veto")); assert.ok(f.some((x) => x.who === "Analyst"));
   const p = C.pipeline({ spider: { stats: { total: 40, memory: 300 } }, signals: { items: [1, 2] }, swing: { trades: swing.trades, lastScan: { top: [1, 2, 3] }, teamwork: { checks: [1] } } }, Date.parse("2026-11-20T00:00:00Z"));
   assert.deepEqual(p.map((x) => x.value), [40, 300, 2, 3, 1, 3]);
 });

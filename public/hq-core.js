@@ -59,7 +59,7 @@
     return { closed: c.length, winRate: c.length ? w.length / c.length : null, profitFactor: gl > 0 ? gw / gl : null, net: gw - gl };
   }
 
-  // ---- the research → trade pipeline, counted from what the spider and bots actually recorded
+  // ---- the research → trade pipeline, counted from what the analyst and bots actually recorded
   function pipeline({ spider, signals, swing } = {}, now = Date.now()) {
     const st = spider && spider.stats || {};
     const scanned = swing && swing.lastScan ? (swing.lastScan.top || []).length : null;
@@ -78,7 +78,7 @@
   // ---- one live feed: spider jobs, bot trades, pre-buy checks (newest first)
   function feed({ spider, bots = [], checks = [] } = {}, limit = 40) {
     const out = [];
-    for (const j of (spider && spider.recent) || []) out.push({ t: j.ended || j.started, who: "Spider", kind: j.status === "error" ? "error" : "research", text: j.label + (j.summary ? ` — ${j.summary}` : "") });
+    for (const j of (spider && spider.recent) || []) out.push({ t: j.ended || j.started, who: "Analyst", kind: j.status === "error" ? "error" : "research", text: j.label + (j.summary ? ` — ${j.summary}` : "") });
     for (const b of bots) for (const t of (b.trades || []).slice(0, 15)) out.push({ t: t.t, who: b.name, kind: t.side === "BUY" || t.side === "SHORT" ? "buy" : "sell", text: `${t.side} ${t.sym}${t.pnl != null ? ` (${t.pnl >= 0 ? "+" : "−"}$${Math.abs(t.pnl).toFixed(0)})` : ""} — ${String(t.why || "").slice(0, 120)}` });
     for (const c of checks) out.push({ t: c.t, who: "Swing bot", kind: c.verdict === "veto" ? "veto" : "check", text: `${c.sym}: ${c.note}` });
     return out.filter((x) => x.t).sort((a, b) => b.t - a.t).slice(0, limit);

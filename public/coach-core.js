@@ -79,7 +79,7 @@
     const w = String(why || "");
     if (/^Thesis broken/.test(w)) return "thesis broken";
     if (/earnings/i.test(w)) return "earnings";
-    if (/^Bad news|Spider veto|bad news/i.test(w)) return "bad news";
+    if (/^Bad news|Analyst veto|bad news/i.test(w)) return "bad news";
     if (/Defense mode|black-swan|VIX|S&P 500 down|risk-off/i.test(w)) return "market selloff";
     if (/stop/i.test(w)) return "hit its stop";
     if (/average|trend/i.test(w)) return "trend broke";
@@ -109,7 +109,7 @@
     const byCause = {}; l.forEach((t) => { (byCause[t.cause] = byCause[t.cause] || { n: 0, pnl: 0 }); byCause[t.cause].n++; byCause[t.cause].pnl += t.pnl; });
     const topCause = Object.entries(byCause).filter(([k]) => k !== "other").sort((a, b) => b[1].n - a[1].n)[0];
     if (topCause && topCause[1].n >= 3 && topCause[1].n / l.length >= 0.4) {
-      const R = { "hit its stop": "Enter closer to support so the stop is tighter, or skip setups that need a wide stop.", "earnings": "Don't hold through earnings unless the trade is already well in profit.", "bad news": "Check the spider's news before buying; skip names with fresh negative headlines.", "market selloff": "When the market is falling, open fewer new trades and keep them smaller.", "trend broke": "Only buy stocks above their 50-day and 200-day averages.", "faded / rebalanced": "Wait for a stronger ranking before buying; marginal picks fade.", "ran out of time": "Take trades only when there is enough time left for the setup to play out." };
+      const R = { "hit its stop": "Enter closer to support so the stop is tighter, or skip setups that need a wide stop.", "earnings": "Don't hold through earnings unless the trade is already well in profit.", "bad news": "Check the analyst's news before buying; skip names with fresh negative headlines.", "market selloff": "When the market is falling, open fewer new trades and keep them smaller.", "trend broke": "Only buy stocks above their 50-day and 200-day averages.", "faded / rebalanced": "Wait for a stronger ranking before buying; marginal picks fade.", "ran out of time": "Take trades only when there is enough time left for the setup to play out." };
       findings.push({ kind: "cause", cause: topCause[0], weight: topCause[1].n, text: `${topCause[1].n} of ${l.length} losses ended the same way: ${topCause[0]} ($${(-topCause[1].pnl).toFixed(0)} lost).`, rule: R[topCause[0]] });
     }
     // 4. a setup that keeps losing

@@ -1,5 +1,5 @@
 // THE WEB — Daily Market Intelligence Briefing.
-// Built only from data the Spider has actually collected and stored (no AI text, no invented numbers).
+// Built only from data the Analyst has actually collected and stored (no AI text, no invented numbers).
 // Every line is tagged fact / interpretation / estimate / speculation and carries its source and time.
 // If an input is missing or stale, the section says so instead of filling the gap.
 "use strict";
@@ -26,7 +26,7 @@ function buildBriefing({ slot, slots, session, dataDay, ST, DISC, trader, now, s
   const age = (t) => (t ? (now - t < HOUR ? `${Math.round((now - t) / 60000)} min ago` : `${(Math.round(((now - t) / HOUR) * 10) / 10)} h ago`) : "never");
   const freshness = { quotes: { status: qStatus, label: qLabel, at: fr.latest }, news: { at: nd && nd.at, label: nd ? `${nd.count} headlines from ${nd.outlets.length} outlets, collected ${age(nd.at)}` : "News not collected yet" },
     macro: { at: mc && mc.at, label: mc ? `Economic data checked ${age(mc.at)}` : "Economic data not checked yet" }, earnings: { at: er && er.at, label: er ? `Earnings calendar (${er.source || "n/a"}) checked ${age(er.at)}` : "Earnings calendar not checked yet" },
-    portfolio: { at: ex && ex.at, label: ex ? `Portfolio exposure computed ${age(ex.at)}` : held.length ? "Portfolio not analyzed yet" : "No holdings shared with the Spider" }, notes: [] };
+    portfolio: { at: ex && ex.at, label: ex ? `Portfolio exposure computed ${age(ex.at)}` : held.length ? "Portfolio not analyzed yet" : "No holdings shared with the Analyst" }, notes: [] };
   if (!session.trading) freshness.notes.push(`Markets are ${session.phase}. Figures are from the last session (${dataDay}).`);
   if (qStatus === "delayed") freshness.notes.push("The price feed has not updated for 20+ minutes during market hours; treat moves as delayed.");
   if (qStatus === "stale") freshness.notes.push("Market data is more than 2 hours old.");
@@ -106,13 +106,13 @@ function buildBriefing({ slot, slots, session, dataDay, ST, DISC, trader, now, s
   for (const p of (ex && ex.pfs) || []) s10.push(p.dayPct == null ? { text: `${p.name}: ${money(p.value)} at cost — live prices unavailable, so today's change is unknown`, kind: "fact", src: "Your holdings", at: ex.at }
     : { text: `${p.name}: ${money(p.value)}, ${p.day >= 0 ? "+" : "−"}${money(Math.abs(p.day))} (${pctS(p.dayPct, 2)}) ${session.open ? "today" : `on ${dataDay}`}${spx ? ` vs. S&P 500 ${pctS(spx.chg, 2)}` : ""}${p.priced < p.holdings ? ` · ${p.holdings - p.priced} holding(s) unpriced` : ""}`, kind: "fact", src: "Your holdings + Yahoo Finance", at: ex.at });
   DISC.filter((d) => d.pf && d.pf.rel >= 0.45 && d.u >= since && d.cat !== "portfolio").sort((a, b) => b.importance - a.importance).slice(0, 7).forEach((d) => s10.push(fromDisc(d, { tag: d.pf.why[0] || null })));
-  add("portfolio", "Developments relevant to your portfolio", s10, "Spider findings ranked by how much of your money they touch.", held.length ? "No new developments touching your holdings since the last briefing." : "Open the Portfolio tab once so the Spider can see your holdings.");
+  add("portfolio", "Developments relevant to your portfolio", s10, "Analyst findings ranked by how much of your money they touch.", held.length ? "No new developments touching your holdings since the last briefing." : "Open the Portfolio tab once so the Analyst can see your holdings.");
 
   // 11) worth researching
   const s11 = [];
   DISC.filter((d) => d.cat === "company" && d.explore && d.mag >= 0.5 && d.u >= now - 3 * DAY).sort((a, b) => b.importance - a.importance).slice(0, 4).forEach((d) => s11.push(fromDisc(d, { tag: "new to you" })));
   recent(["mover", "earnings", "insider"], 30).filter((d) => d.tickers.length && !d.tickers.some((t) => T.has(t)) && d.tone > 0).slice(0, 4).forEach((d) => s11.push(fromDisc(d, { tag: "outside your portfolio" })));
-  add("research", "Stocks worth researching further", s11.slice(0, 7), "Companies outside your watchlist that stood out. Leads for research, not recommendations.", "No standout companies outside your watchlist yet — the Spider explores a few per hour.");
+  add("research", "Stocks worth researching further", s11.slice(0, 7), "Companies outside your watchlist that stood out. Leads for research, not recommendations.", "No standout companies outside your watchlist yet — the Analyst explores a few per hour.");
 
   // 12) AI Trader
   const s12 = [];
@@ -126,7 +126,7 @@ function buildBriefing({ slot, slots, session, dataDay, ST, DISC, trader, now, s
     if (trader.plan && (trader.plan.orders || []).length) s12.push({ text: `Planned for the next open: ${trader.plan.orders.slice(0, 5).map((o) => `${o.side} ${o.sym}`).join(", ")}`, kind: "estimate", src: "AI Trader overnight plan", at: trader.plan.t });
     recent(["ai_trader"], 30).slice(0, 4).forEach((d) => s12.push(fromDisc(d, { kind: "interpretation" })));
   }
-  add("ai", "AI Trader's interpretation", s12, "How the rules-based swing bot reads the same market, and where Spider research agrees or disagrees with its holdings. Paper money; the Spider never trades.", "AI Trader state not available yet.");
+  add("ai", "AI Trader's interpretation", s12, "How the rules-based swing bot reads the same market, and where Analyst research agrees or disagrees with its holdings. Paper money; the Analyst never trades.", "AI Trader state not available yet.");
 
   // next-session catalysts
   const nextDay = upc.filter((e) => e.date > dataDay).map((e) => e.date).sort()[0];
@@ -153,7 +153,7 @@ function buildBriefing({ slot, slots, session, dataDay, ST, DISC, trader, now, s
     id, day: session.day, dataDay, slot, label: manual ? `${S.label} (on demand)` : S.label, title: session.trading ? S.title : `${S.title} · ${session.phase}`, date: etDate(now), generatedAt: now, trading: session.trading, manual,
     headline, exec, freshness, sections, tickers,
     keywords: [headline, ...exec, ...(nd ? nd.themes.map((t) => t.name) : []), ...tickers].join(" ").slice(0, 1500),
-    method: "Rules-based summary of data the Spider collected from free public sources. No AI-written text, no invented figures.",
+    method: "Rules-based summary of data the Analyst collected from free public sources. No AI-written text, no invented figures.",
   };
 }
 module.exports = { buildBriefing };

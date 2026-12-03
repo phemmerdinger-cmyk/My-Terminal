@@ -1527,8 +1527,8 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del,html.viewonly
     <div class="hide-sm" id="mkt">—</div>
     <div class="live stale" id="live" title="Connecting…"><span class="dot"></span><span id="liveTxt">Connecting…</span></div>
     <button class="iconbtn" id="installBtn" hidden title="Install Market Desk as an app">⤓ Install app</button>
-    <button class="iconbtn sp-btn no-vo" id="spBtn" type="button" title="Send the spider to examine this page and write a report" onclick="window.spiderScan&&spiderScan()"><span class="sp-ico">🕷</span> Spider</button>
-    <a class="iconbtn" id="hqBtn" href="#" target="_blank" rel="noopener" title="Bot HQ: what every bot and the spider are working on" hidden>HQ</a>
+    <button class="iconbtn sp-btn no-vo" id="spBtn" type="button" title="Send the analyst to examine this page and write a report" onclick="window.spiderScan&&spiderScan()"><span class="sp-ico">🔎</span> Analyst</button>
+    <a class="iconbtn" id="hqBtn" href="#" target="_blank" rel="noopener" title="Bot HQ: what every bot and the analyst are working on" hidden>HQ</a>
     <button class="iconbtn" id="briefBtn" title="Morning brief: overnight research, bot plans, earnings and risk flags" aria-label="Morning brief" hidden>☀</button>
     <button class="iconbtn" id="syncBtn" title="Sync across your devices">☁ <span id="syncLbl">Sync</span></button>
     <a class="iconbtn no-vo" id="logoutBtn" href="/logout" title="Sign out of your private site">⎋ <span class="tlong">Sign out</span></a>
@@ -1896,7 +1896,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del,html.viewonly
       <div class="disc">Signals are computed from daily price history for learning and research — not financial advice. Score: −100 (strongly bearish) to +100 (strongly bullish), built from trend vs. 50/200-day averages, MACD momentum, RSI, 1-month return, volume and 52-week range.</div>
     </section>
 
-    <!-- THE WEB: autonomous research Spider (rendered by /web.js) -->
+    <!-- THE WEB: autonomous research Analyst (rendered by /web.js) -->
     <section id="tab-web" class="pad tw" hidden></section>
     <section id="tab-studio" class="pad fx" hidden></section>
     <section id="tab-health" class="pad fx" hidden></section>
@@ -2167,7 +2167,7 @@ setInterval(tick,1000); tick();
 
 /* ---------- tabs ---------- */
 function setTab(t){
-  if(t==="web") t="studio-graph"; // retain old Spider/bookmark URLs
+  if(t==="web") t="studio-graph"; // retain old Analyst/bookmark URLs
   if(t==="studio") t="studio-strategies"; // retain old Studio/bookmark URLs
   if(t==="home") t="data"; // legacy Home bookmarks open Markets Overview
   if(VIEW&&(t==="predict"||t==="health"||t==="leader"||STUDIO_ROUTES[t])) t="data";
@@ -4348,7 +4348,7 @@ async function ovWebRender(){ const el=$("ovWeb"); if(!el||VIEW) { if(el) el.clo
   let d=null; try{ d=await window.MD.discoveries(8); }catch{}
   const mine=new Set([...S.port.map(h=>h.symbol),...S.wl]), it=((d&&d.items)||[]).slice().sort((a,b)=>((b.tickers||[]).some(t=>mine.has(t))?1:0)-((a.tickers||[]).some(t=>mine.has(t))?1:0)).slice(0,4);
   el.dataset.done="1";
-  el.innerHTML=it.length?it.map(x=>`<div class="ov-f"><span class="ov-fc">${esc(x.cat||"finding")}</span><b>${esc(x.headline)}</b>${(x.tickers||[]).length?`<em>${(x.tickers||[]).slice(0,3).map(t=>`<a data-quote="${esc(t)}" class="${mine.has(t)?"mine":""}">${esc(t)}</a>`).join(" ")}</em>`:""}</div>`).join(""):'<p class="an-note">The spider hasn\'t logged any findings yet today.</p>';
+  el.innerHTML=it.length?it.map(x=>`<div class="ov-f"><span class="ov-fc">${esc(x.cat||"finding")}</span><b>${esc(x.headline)}</b>${(x.tickers||[]).length?`<em>${(x.tickers||[]).slice(0,3).map(t=>`<a data-quote="${esc(t)}" class="${mine.has(t)?"mine":""}">${esc(t)}</a>`).join(" ")}</em>`:""}</div>`).join(""):'<p class="an-note">The analyst hasn\'t logged any findings yet today.</p>';
 }
 
 /* ---------- MARKET MOOD, MOVERS, EARNINGS ---------- */
@@ -5427,7 +5427,7 @@ setInterval(()=>{ if(S.tab==="data"&&!document.hidden) loadBestBuys(true); },15*
 
 /* ---------- Clicking a headline opens the in-site reader (public/reader.js) ---------- */
 
-/* ---------- AI vs S&P: the spider's research signals (rules over stored findings, with inputs and sources) ---------- */
+/* ---------- AI vs S&P: the analyst's research signals (rules over stored findings, with inputs and sources) ---------- */
 async function apSignals(){
   const el=$("apSig"); if(!el||VIEW) return; if(S._sigAt&&Date.now()-S._sigAt<120e3) return; S._sigAt=Date.now();
   let j; try{ j=await api("/api/web/signals"); }catch{ el.hidden=true; return; }
@@ -5437,7 +5437,7 @@ async function apSignals(){
     ${it.length?`<div class="aps-grid">${it.slice(0,12).map(g=>`<details class="aps-card"><summary>${arrow(g.dir)} <b>${esc(g.name)}</b>${g.sym?` <button type="button" class="tg" data-ap-open="${esc(g.sym)}">${esc(g.sym)}</button>`:" <em>market-wide</em>"}<span class="aps-n">${g.inputs.length} input${g.inputs.length>1?"s":""}</span></summary>
       <p class="aps-c"><b>Rule:</b> ${esc(g.calc)}</p><ul>${g.inputs.map(x=>`<li>${esc(x.headline)} <em>${esc(x.cat)}${x.kind&&x.kind!=="fact"?" · "+esc(x.kind):""} · ${esc(ago(x.at))}${(x.sources||[]).map(s=>s.url?` · <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>`:" · "+esc(s.name)).join("")}</em></li>`).join("")}</ul>
       ${g.history==="quant:ev"?`<button type="button" class="ov-go" data-gotab="quant" data-scroll="qm-ev">How this stock has reacted to past earnings →</button>`:""}</details>`).join("")}</div>`
-      :'<p class="dim" style="margin:6px 0 0">No signals right now: none of the rules fire on the spider\'s findings for your holdings, watchlist or the bots\' positions.</p>'}
+      :'<p class="dim" style="margin:6px 0 0">No signals right now: none of the rules fire on the analyst\'s findings for your holdings, watchlist or the bots\' positions.</p>'}
     <p class="aps-foot">${esc(j.rule||"")} No confidence percentages: each signal shows the findings it rests on.</p>`;
 }
 setInterval(()=>{ if(S.tab==="aitrade"&&!document.hidden) apSignals(); },20e3);

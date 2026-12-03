@@ -1,7 +1,7 @@
 /* Bots × spider teamwork UI (owner / private desk only; the server 404s these routes for visitors).
- *  - Morning brief pop-up (once a day, and from the ☀ Brief button): overnight spider findings, each bot's plan for the open, today's earnings, risk flags,
- *    plus the spider-vs-no-spider twin, lessons from losing trades and recent pre-buy checks.
- *  - Research → "Why" subtab: every bot's view of one stock and the spider's evidence.
+ *  - Morning brief pop-up (once a day, and from the ☀ Brief button): overnight analyst findings, each bot's plan for the open, today's earnings, risk flags,
+ *    plus the analyst-vs-no-spider twin, lessons from losing trades and recent pre-buy checks.
+ *  - Research → "Why" subtab: every bot's view of one stock and the analyst's evidence.
  * Thin UI: all rules live in bot-teamwork-core.js on the server. Nothing here is estimated. */
 (function () {
   "use strict";
@@ -54,13 +54,13 @@
       const r = el.querySelector("[data-tw-refresh]"); if (r) r.onclick = () => openBrief(true);
       el.querySelectorAll("[data-tw-sym]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); m.hidden = true; if (typeof openQuote === "function") { openQuote(a.dataset.twSym); S.rq.sub = "why"; if (typeof setTab === "function") setTab("research"); } }));
     } catch (e) {
-      el.innerHTML = `<div class="tw-head"><div></div><button class="ac-x" data-tw-close aria-label="Close">✕</button></div><div class="fx-empty">The morning brief is unavailable: ${h(e.message)}. It needs the private desk (the bots and the spider run on the server).</div>`;
+      el.innerHTML = `<div class="tw-head"><div></div><button class="ac-x" data-tw-close aria-label="Close">✕</button></div><div class="fx-empty">The morning brief is unavailable: ${h(e.message)}. It needs the private desk (the bots and the analyst run on the server).</div>`;
     } finally { briefBusy = false; }
   }
   const symLink = (s) => `<a href="#research/${h(s)}" data-tw-sym="${h(s)}">${h(s)}</a>`;
   function briefHtml(b, tw) {
     const flags = b.flags.length ? b.flags.map((f) => `<div class="tw-row"><span class="tw-flag ${f.level}">${LV[f.level]}</span>${h(f.text)}</div>`).join("") : '<div class="tw-row tw-dim">No risk flags this morning.</div>';
-    const found = b.overnight.length ? b.overnight.map((d) => `<div class="tw-row"><span class="${toneCls(d.tone)}">${d.tone > 0 ? "▲" : d.tone < 0 ? "▼" : "•"}</span> ${h(d.headline)} ${(d.tickers || []).slice(0, 3).map(symLink).join(" ")}<br><span class="tw-dim">${h(d.cat)} · ${when(d.at)}</span>${src(d.sources)}</div>`).join("") : '<div class="tw-row tw-dim">The spider has no new findings since the last close.</div>';
+    const found = b.overnight.length ? b.overnight.map((d) => `<div class="tw-row"><span class="${toneCls(d.tone)}">${d.tone > 0 ? "▲" : d.tone < 0 ? "▼" : "•"}</span> ${h(d.headline)} ${(d.tickers || []).slice(0, 3).map(symLink).join(" ")}<br><span class="tw-dim">${h(d.cat)} · ${when(d.at)}</span>${src(d.sources)}</div>`).join("") : '<div class="tw-row tw-dim">The analyst has no new findings since the last close.</div>';
     const plans = b.plans.map((p) => `<div class="tw-row"><b>${h(p.bot)}</b>${p.at ? ` <span class="tw-dim">· planned ${when(p.at)}</span>` : ""}${p.orders.length ? p.orders.slice(0, 10).map((o) => `<div><span class="${o.side === "BUY" ? "up" : "down"}">${h(o.side)}</span> ${symLink(o.sym)} ${o.amount ? money(o.amount) : ""} <span class="tw-dim">${h(String(o.why || "").slice(0, 150))}</span></div>`).join("") : `<div class="tw-dim">${h(p.empty)}</div>`}</div>`).join("");
     const earn = b.earningsToday.length ? b.earningsToday.slice(0, 14).map((e) => `<div class="tw-kv"><span>${symLink(e.sym)}${e.relevant ? ' <span class="tw-tag">held / on the bots\' list</span>' : ""}</span><span class="tw-dim">${e.hour === "bmo" ? "before the open" : e.hour === "amc" ? "after the close" : "time not given"}${e.epsEstimate != null ? ` · EPS est. ${e.epsEstimate}` : ""}</span></div>`).join("") : '<div class="tw-row tw-dim">No earnings reports on the calendar today (Finnhub).</div>';
     return `<div class="tw-head"><div><div class="fx-kick">☀ MORNING BRIEF · ${h(b.day)}</div><h2>Before the opening bell</h2>
@@ -68,15 +68,15 @@
       <div class="tw-grid">
         <section class="tw-card"><h3>Risk flags</h3>${flags}</section>
         <section class="tw-card"><h3>Bot plans for the open</h3>${plans}</section>
-        <section class="tw-card"><h3>Spider: overnight findings</h3>${found}</section>
+        <section class="tw-card"><h3>Analyst: overnight findings</h3>${found}</section>
         <section class="tw-card"><h3>Earnings today</h3>${earn}</section>
         ${tw ? teamHtml(tw) : ""}
       </div>`;
   }
   function teamHtml(tw) {
     const t = tw.twin, c = t && t.compare;
-    const twin = c ? `<div class="tw-kv"><span>With the spider (real swing bot)</span><b class="${cls(c.realRet)}">${pts(c.realRet)}</b></div>
-      <div class="tw-kv"><span>Without the spider (twin)</span><b class="${cls(c.twinRet)}">${pts(c.twinRet)}</b></div>
+    const twin = c ? `<div class="tw-kv"><span>With the analyst (real swing bot)</span><b class="${cls(c.realRet)}">${pts(c.realRet)}</b></div>
+      <div class="tw-kv"><span>Without the analyst (twin)</span><b class="${cls(c.twinRet)}">${pts(c.twinRet)}</b></div>
       <div class="tw-kv"><span>Difference</span><b class="${cls(c.diffPts)}">${pts(c.diffPts)}</b></div>
       <div class="tw-row"><b>${h(c.verdict)}</b> <span class="tw-dim">since ${when(t.since)} · ${t.trades.length} twin trades</span><br><span class="tw-dim">${h(c.note)}</span></div>`
       : '<div class="tw-row tw-dim">The no-spider twin starts at the next market-hours scan.</div>';
@@ -84,15 +84,15 @@
     const lessons = (pm.lessons || []).length ? pm.lessons.map((l) => `<div class="tw-kv"><span><span class="tw-tag">${h(l.tag)}</span> ${l.n} trades, ${Math.round(l.winRate * 100)}% won, ${money(l.pnl)}</span><b class="down">${l.penalty.toFixed(2)}</b></div>`).join("") : '<div class="tw-row tw-dim">No losing pattern has enough trades to count yet.</div>';
     const losses = (pm.losses || []).slice(0, 6).map((x) => `<div class="tw-row">${symLink(x.sym)} <span class="down">${money(x.pnl)}</span> after ${x.days}d — <b>${h(x.label)}</b><br><span class="tw-dim">${(x.tags || []).map((g) => h(g)).join(" · ")}</span></div>`).join("");
     const checks = (tw.checks || []).length ? tw.checks.slice(0, 8).map((k) => `<div class="tw-row">${symLink(k.sym)} <span class="tw-v-${k.verdict}">${k.verdict === "veto" ? "Vetoed" : "Caution"}</span> <span class="tw-dim">#${k.rank} · ${when(k.t)}</span><br>${h(k.note)}${(k.evidence || []).map((e) => `<div class="tw-dim">• ${h(e.headline)}${e.source ? ` (${h(e.source)})` : ""}</div>`).join("")}</div>`).join("") : '<div class="tw-row tw-dim">No buy has been vetoed or flagged yet.</div>';
-    return `<section class="tw-card"><h3>Does the spider help? (hypothetical)</h3>${twin}</section>
+    return `<section class="tw-card"><h3>Does the analyst help? (hypothetical)</h3>${twin}</section>
       <section class="tw-card"><h3>Lessons from losing trades</h3><div class="tw-dim" style="margin-bottom:6px">${pm.closed || 0} closed swing trades reviewed${causes.length ? " · losses by cause: " + causes.map(([k, n]) => `${h(k)} ${n}`).join(", ") : ""}</div>${lessons}${losses}<div class="tw-dim" style="margin-top:6px">${h(pm.rule || "")}</div></section>
-      <section class="tw-card"><h3>Spider pre-buy checks</h3>${checks}</section>`;
+      <section class="tw-card"><h3>Analyst pre-buy checks</h3>${checks}</section>`;
   }
 
   // ---------------------------------------------------------------- Research → Why
   const whyCache = new Map();
   async function why(el, sym) {
-    el.innerHTML = '<div class="fx-empty"><span class="spin"></span> Asking every bot and the spider about ' + h(sym) + "…</div>";
+    el.innerHTML = '<div class="fx-empty"><span class="spin"></span> Asking every bot and the analyst about ' + h(sym) + "…</div>";
     try {
       const c = whyCache.get(sym), w = c && Date.now() - c.at < 60e3 ? c.w : await get("/api/why?symbol=" + encodeURIComponent(sym));
       whyCache.set(sym, { at: Date.now(), w });
@@ -127,7 +127,7 @@
       <div class="tw-kv"><span>Analysts / 3-mo momentum / trend</span><b>${x.analysts ?? "—"} / ${Number.isFinite(x.momentum3m) ? pts(x.momentum3m * 100) : "—"} / ${x.trend}</b></div>
       <div class="tw-kv"><span>News score</span><b class="${cls(x.news)}">${x.news}</b></div>${x.headline ? `<div class="tw-dim">“${h(x.headline)}”</div>` : ""}
       <div class="tw-kv"><span>10-K grade · ratios</span><b>${x.grade || "—"} · ${x.ratios ?? "—"}</b></div>
-      <div class="tw-kv"><span>Spider nudge</span><b class="${cls(x.spiderNudge)}">${x.spiderNudge ?? "none"}</b></div>
+      <div class="tw-kv"><span>Analyst nudge</span><b class="${cls(x.spiderNudge)}">${x.spiderNudge ?? "none"}</b></div>
       ${x.lesson ? `<div class="tw-kv"><span>Lesson penalty (${h(x.lesson.tags.join(", "))})</span><b class="down">${x.lesson.penalty}</b></div>` : ""}
       ${x.check ? `<div class="tw-row">Pre-buy check: <span class="tw-v-${h(x.check.verdict)}">${h(x.check.verdict)}</span> — ${h(x.check.note)}</div>` : ""}
       ${x.earnNext ? `<div class="tw-row">Next earnings ${h(x.earnNext.date)} (${x.earnNext.days} trading days)</div>` : ""}
@@ -142,13 +142,13 @@
     const d = w.day;
     const day = `<section class="tw-card"><h3>Day trader</h3><div class="tw-row"><b>Holding:</b> ${d.holding ? `${h(d.holding.dir)} ${d.holding.shares} sh · ${h(d.holding.setup || "")} — ${h(d.holding.why || "")}` : "no"}${d.queued ? " · entry queued" : ""}</div><div class="tw-row">${trades(d.trades)}</div></section>`;
     const sp = w.spider;
-    const spider = sp ? `<section class="tw-card"><h3>Spider evidence</h3>
+    const spider = sp ? `<section class="tw-card"><h3>Analyst evidence</h3>
       <div class="tw-kv"><span>Research signal (all findings)</span>${sp.signal.n ? `<b class="${sp.signal.score ? cls(sp.signal.score) : ""}">${sp.signal.score} · ${sp.signal.n} finding${sp.signal.n === 1 ? "" : "s"}</b>` : '<b class="tw-dim">no findings yet</b>'}</div>
       <div class="tw-kv"><span>Last researched</span><b>${when(sp.lastResearched)}</b></div>
       ${sp.signals.map((s) => `<div class="tw-row"><b class="${s.dir < 0 ? "down" : s.dir > 0 ? "up" : ""}">${h(s.name)}</b><br><span class="tw-dim">${h(s.calc)}</span>${s.inputs.slice(0, 2).map((i) => `<div class="tw-dim">• ${h(i.headline)}${src(i.sources)}</div>`).join("")}</div>`).join("")}
       ${sp.developments.map((dv) => `<div class="tw-row"><span class="${toneCls(dv.tone)}">${dv.tone > 0 ? "▲" : dv.tone < 0 ? "▼" : "•"}</span> ${h(dv.headline)} <span class="tw-dim">${when(dv.t)}</span>${src(dv.sources)}</div>`).join("") || '<div class="tw-row tw-dim">No findings in the last 14 days.</div>'}
       ${sp.catalysts.length ? `<div class="tw-row"><b>Catalysts:</b> ${sp.catalysts.slice(0, 3).map(h).join(" · ")}</div>` : ""}
-      <div class="tw-dim">${h(sp.note)}</div></section>` : '<section class="tw-card"><h3>Spider evidence</h3><div class="tw-dim">The spider isn\'t running on this server.</div></section>';
+      <div class="tw-dim">${h(sp.note)}</div></section>` : '<section class="tw-card"><h3>Analyst evidence</h3><div class="tw-dim">The analyst isn\'t running on this server.</div></section>';
     return `<div class="tw-dim">Why each bot thinks what it does about <b>${h(w.sym)}</b> · ${h(w.note)}</div><div class="tw-grid">${swing}${spider}${quant}${day}</div>`;
   }
 
