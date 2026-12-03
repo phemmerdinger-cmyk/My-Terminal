@@ -42,7 +42,7 @@ test("public mode: no sign-in, no Claude, owner routes only with the desk token"
   for (const p of ["/api/predict", "/api/ask", "/api/unlock"]) {
     assert.equal(a(p), "notfound"); assert.equal(a(p, { token: true }), "notfound"); // Claude never runs here
   }
-  for (const p of ["/api/sync", "/api/desk", "/api/web/status", "/api/quanttrader/run", "/api/trade/bot/run", "/api/system/health"]) {
+  for (const p of ["/api/sync", "/api/desk", "/api/web/status", "/api/quanttrader/run", "/api/trade/bot/run", "/api/trade/bot/live", "/api/system/health"]) {
     assert.equal(a(p), "notfound");
     assert.equal(a(p, { owner: true }), "notfound"); // a cookie means nothing on the public server
     assert.equal(a(p, { token: true }), "serve");
@@ -52,7 +52,7 @@ test("public mode: no sign-in, no Claude, owner routes only with the desk token"
 test("local mode serves everything itself except routes whose state lives with the bots", () => {
   const a = (path) => DM.access({ mode: "local", path });
   for (const p of ["/api/news", "/api/predict", "/api/ask", "/api/quotes", "/api/financials"]) assert.equal(a(p), "serve");
-  for (const p of ["/api/autopilot", "/api/daytrader/restore", "/api/trade/bot/run", "/api/sync", "/api/desk", "/api/web/briefings", "/api/pub/archive"]) assert.equal(a(p), "proxy");
+  for (const p of ["/api/autopilot", "/api/daytrader/restore", "/api/trade/bot/run", "/api/trade/bot/live", "/api/sync", "/api/desk", "/api/web/briefings", "/api/pub/archive"]) assert.equal(a(p), "proxy");
   assert.equal(a("/api/pub/hist"), "serve"); // plain market data is fetched locally
 });
 

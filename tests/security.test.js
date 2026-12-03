@@ -91,6 +91,22 @@ test("the in-site reader only fetches allowlisted public-domain hosts over https
   }
 });
 
+test("only the dashboard allows outgoing frames from known news publishers", async () => {
+  const cookie = (await login("test-site-password-123")).headers.get("set-cookie").split(";")[0];
+  const dashboard = await get("/", { cookie });
+  const policy = dashboard.headers.get("content-security-policy");
+  const frames = policy.split(";").find((directive) => directive.trimStart().startsWith("frame-src ")).trim().split(/\s+/).slice(1);
+  assert.ok(frames.includes("https://www.cnbc.com") || frames.includes("https://*.cnbc.com"));
+  assert.ok(frames.every((source) => /^https:\/\/(?:\*\.)?[\w.]+$/.test(source)));
+  assert.match(policy, /frame-ancestors 'self'/);
+  assert.equal(dashboard.headers.get("x-frame-options"), "SAMEORIGIN");
+  for (const route of ["/login", "/trade"]) {
+    const response = await get(route, route === "/trade" ? { cookie } : {});
+    assert.equal(response.status, 200);
+    assert.doesNotMatch(response.headers.get("content-security-policy"), /frame-src/);
+  }
+});
+
 test("the bot pages' data routes answer (no server errors)", async () => {
   for (const p of ["/api/autopilot", "/api/daytrader", "/api/quanttrader"]) {
     const r = await get(p); assert.notEqual(r.status, 500, p + " " + (await r.text()).slice(0, 120));
@@ -107,6 +123,27 @@ test("Trade Desk paper-bot runs require an owner, POST and a known bot", async (
   assert.equal(wrongMethod.headers.get("allow"), "POST");
   assert.equal((await post("swing", { cookie, "sec-fetch-site": "cross-site" })).status, 403);
   assert.equal((await post("constructor", { cookie })).status, 400);
+});
+
+test("Trade Desk live snapshots require an owner and report each paper bot", async () => {
+  const live = "/api/trade/bot/live?id=";
+  assert.equal((await get(live + "day")).status, 401);
+  const cookie = (await login("test-site-password-123")).headers.get("set-cookie").split(";")[0];
+  assert.equal((await get(live + "constructor", { cookie })).status, 400);
+  const post = await fetch(BASE + live + "swing", { method: "POST", headers: { cookie } });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get("allow"), "GET");
+  for (const bot of ["swing", "day", "quant"]) {
+    const response = await get(live + bot, { cookie });
+    assert.equal(response.status, 200, bot);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const snapshot = await response.json();
+    assert.equal(snapshot.bot, bot);
+    assert.ok(Number.isFinite(snapshot.asOf));
+    assert.ok(snapshot.activity.phase && snapshot.activity.title && snapshot.activity.why);
+    assert.ok(snapshot.strategy.hypothesis);
+    for (const list of ["events", "positions", "pending", "trades"]) assert.ok(Array.isArray(snapshot[list]), list);
+  }
 });
 
 test("My Trader: visitors can't trade; the owner's order is checked, queued without a fresh price, and cancellable", async () => {

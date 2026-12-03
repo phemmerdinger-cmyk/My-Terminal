@@ -119,7 +119,7 @@ setInterval(() => {
   if (cache.size > 6000) [...cache.entries()].filter(([, v]) => !v.promise).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).slice(0, cache.size - 5000).forEach(([k]) => cache.delete(k));
 }, 10 * 60e3).unref();
 
-async function get(url, accept = "*/*") {
+async function get(url, accept = "*/*", read = (res) => res.text()) {
   const go = async () => {
     const res = await fetch(url, {
       headers: { "User-Agent": UA, Accept: accept, "Accept-Language": "en-US,en;q=0.9" },
@@ -127,7 +127,7 @@ async function get(url, accept = "*/*") {
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) { const e = new Error(`HTTP ${res.status} for ${url}`); e.status = res.status; throw e; }
-    return res.text();
+    return read(res);
   };
   return YAHOO_HOST.test(url) ? YGATE.run(go) : go();
 }
@@ -346,18 +346,18 @@ async function getTrending() {
 
 // ---------------------------------------------------------------- article preview (publisher's own share metadata)
 // Only the preview info publishers provide for link sharing (og:title / description / image / author / time).
-// Full article text is NOT copied: sites block embedding, WSJ/Morningstar are paywalled, and it isn't ours to republish.
-const PREVIEW_HOSTS = /(^|\.)(yahoo\.com|cnbc\.com|morningstar\.com|seekingalpha\.com|wsj\.com|reuters\.com|bloomberg\.com|marketwatch\.com|barrons\.com|ft\.com|nytimes\.com|apnews\.com|forbes\.com|fool\.com|investopedia\.com|businessinsider\.com|axios\.com|cnn\.com|bbc\.co\.uk|bbc\.com|theverge\.com|techcrunch\.com|federalreserve\.gov|sec\.gov)$/i;
+// The publisher's response headers also tell the reader when to show its summary instead of an embedded page.
+const NEWS_FRAME = require("./news-frame-core.js");
 async function articlePreview(url) {
-  let u; try { u = new URL(url); } catch { throw new Error("bad url"); }
-  if (u.protocol !== "https:" || !PREVIEW_HOSTS.test(u.hostname)) return { url, limited: true };
+  const u = NEWS_FRAME.publisherURL(url);
+  if (!u) return { url, limited: true };
   return cached("pv:" + url, 60 * 60_000, async () => {
-    const html = (await get(url, "text/html")).slice(0, 400_000);
+    const { html, frame } = await get(u.href, "text/html", async (res) => ({ html: (await res.text()).slice(0, 400_000), frame: NEWS_FRAME.publisherFrame(res.url, res.headers) }));
     const meta = (names) => { for (const n of names) {
       const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${n}["'][^>]*content=["']([^"']+)["']`, "i")) || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${n}["']`, "i"));
       if (m) return decode(m[1]).trim(); } return null; };
     const img = meta(["og:image", "twitter:image", "twitter:image:src"]);
-    return { url, title: meta(["og:title", "twitter:title"]), description: meta(["og:description", "twitter:description", "description"]),
+    return { url, ...frame, title: meta(["og:title", "twitter:title"]), description: meta(["og:description", "twitter:description", "description"]),
       image: img && /^https:\/\//.test(img) ? img : null, author: ((a) => a && /^https?:\/\//.test(a) ? a.replace(/\/+$/, "").split("/").pop().replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : a)(meta(["author", "article:author", "parsely-author", "sailthru.author"])),
       published: meta(["article:published_time", "parsely-pub-date", "pubdate", "date"]), site: meta(["og:site_name"]) };
   });
@@ -468,7 +468,7 @@ async function articleFull(url) {
     });
   }
   const pv = await articlePreview(u.href).catch(() => ({ url: u.href, limited: true }));
-  return { url: u.href, host: u.hostname, full: false, publisher: pv.site || u.hostname.replace(/^www\./, ""), rights: "Publisher's article: only the publisher's own summary is shown here. Read the full story on their site.", title: pv.title || null, description: pv.description || null, author: pv.author || null, published: pv.published || null, image: pv.image || null, paragraphs: [] };
+  return { url: u.href, host: u.hostname, full: false, publisher: pv.site || u.hostname.replace(/^www\./, ""), rights: "Publisher's article: the publisher's own summary is shown below.", title: pv.title || null, description: pv.description || null, author: pv.author || null, published: pv.published || null, image: pv.image || null, frameUrl: pv.frameUrl, frameBlocked: pv.frameBlocked, paragraphs: [] };
 }
 
 // ---------------------------------------------------------------- Smart Money (free feeds: regulators, newsletters, earnings calls, Reddit)
@@ -2062,6 +2062,8 @@ const pcBrief = () => { const z = pcState(); return z.ok ? { ok: true, score: z.
 if (DEPLOY.runJobs) setTimeout(() => { if (onDuty()) pcRefresh(); setInterval(() => { if (onDuty()) pcRefresh(); }, 30 * 60e3); }, process.env.AP_TEST ? 5000 : 45_000);
 // What each bot last did and why — shown on the page so "why no trades?" has an answer
 const BOTDIAG = { market: {}, my: { errors: [] }, swing: { errors: [] }, quant: {}, day: { errors: [], scans: 0, signals: 0, barsOk: 0, barsFail: 0 } };
+const tradeBotLive = require("./trade-bot-live-core.js");
+const tradeBotActivity = tradeBotLive.createActivityLog();
 const diagErr = (k, e) => { const l = BOTDIAG[k].errors; l.unshift({ t: Date.now(), e: String((e && e.message) || e).slice(0, 160) }); l.length = Math.min(l.length, 5); };
 // latest price and model score per symbol (for "value after trade" and the signal score shown in the trade log)
 const apPx = {}, apScoreOf = {};
@@ -2833,28 +2835,33 @@ async function apOwnerOrders(draft) {
 }
 async function apTick() {
   if (apBusy) return; apBusy = true;
+  tradeBotActivity.update("swing", "working", "Checking the market session", "Paper orders require an open session and a fresh price.");
   try {
     if (!apLoaded) await apLoad();
     const m = await apMarketOpen(), now = Date.now();
     if (AP.pending && (!m.open || AP.pending.day !== m.t.day || now - AP.pending.at > PAPER.MAX_QUOTE_AGE)) {
       diagErr("swing", new Error("Unfilled paper orders expired before a fresh post-decision quote"));
+      tradeBotActivity.update("swing", "blocked", "Paper orders expired", "The execution window ended before the bot received usable quotes after its decision.", { event: true });
       AP.pending = null;
     }
     if (!m.open) {
       // overnight / weekend: keep reading news + earnings and plan the opening trades (every 10 minutes)
       if (now - apLastPlan >= 10 * 60e3) {
         apLastPlan = now;
+        tradeBotActivity.update("swing", "working", "Reviewing the next opening", "The bot is comparing finalized closes with the RSI(2), moving-average, and holding-period rules.");
         const sc = await apScore(false); sc.pauseRisk = !!sc.caution; apSig = apSignals(sc);
         const copy = JSON.parse(JSON.stringify({ cash: AP.cash, positions: AP.positions, trades: [], recent: AP.recent }));
         apDecide(copy, sc, true, apPace(AP.trades, m.t));
         AP.plan = { t: now, orders: copy.trades.reverse().map((x) => ({ side: x.side, sym: x.sym, amount: x.amount, why: x.why.replace(/ \([+−]\$\d+\)$/, "") })) };
         AP.lastScan = apSig; await apSave();
+        tradeBotActivity.update("swing", "idle", "Opening review complete", `The RSI(2) preview found ${AP.plan.orders.length} possible opening orders across ${sc.list.length} stocks. The next open checks fresh prices and risk.`, { event: true });
       }
       return;
     }
     BOTDIAG.swing.lastOpenTick = now;
     if (AP.pending) {
       const pending = AP.pending;
+      tradeBotActivity.update("swing", "working", "Checking prices for queued orders", "Each order needs a fresh quote observed after its decision.");
       const { quotes } = await getQuotes([...new Set(pending.orders.map((order) => order.sym))]);
       const observedAt = Date.now();
       if (!sessionInfo().open || observedAt - pending.at > PAPER.MAX_QUOTE_AGE) return;
@@ -2862,7 +2869,10 @@ async function apTick() {
       if (buys.length) await deskRisk.prepare(buys.map((o) => o.sym));
       if (!sessionInfo().open) return;
       const executable = pending.orders.filter((o) => PAPER.usableQuote(quotes[o.sym], Date.now(), pending.at));
-      if (!executable.length) return;
+      if (!executable.length) {
+        tradeBotActivity.update("swing", "queued", "Waiting for fresh quotes", "The latest quotes did not qualify for the pending paper orders.", { event: true });
+        return;
+      }
       const next = structuredClone(AP), tickets = [];
       try {
         for (const order of executable) {
@@ -2872,7 +2882,11 @@ async function apTick() {
             const stop = apStops({ sleeve: order.sleeve })[0];
             const ticket = deskRisk.reserve({ bot: "swing", sym: order.sym, sign: 1, shares, price: quote.price,
               riskPerShare: quote.price * (stop + 2 * AP_COST) });
-            if (!ticket.shares) { BOTDIAG.swing.desk = ticket.reason; continue; }
+            if (!ticket.shares) {
+              BOTDIAG.swing.desk = ticket.reason;
+              tradeBotActivity.update("swing", "blocked", "Swing order blocked by risk limits", ticket.reason, { sym: order.sym, event: true });
+              continue;
+            }
             tickets.push(ticket);
             shares = ticket.shares;
           }
@@ -2886,6 +2900,7 @@ async function apTick() {
       } finally { for (const ticket of tickets) ticket.release(); }
       if (AP.pending) return;
     }
+    tradeBotActivity.update("swing", "working", "Checking stops and positions", "Open paper positions are checked against their latest usable prices and stop levels.");
     if (!AP.spx0) { try { AP.spx0 = (await quote("^GSPC")).price; AP.firstTrade = AP.firstTrade || now; } catch (e) { diagErr("swing", e); } }
     let syms = Object.keys(AP.positions), q = syms.length ? (await getQuotes(syms)).quotes : {};
     const draft = { cash: AP.cash, positions: structuredClone(AP.positions), recent: { ...AP.recent }, trades: [], intents: [] };
@@ -2902,9 +2917,12 @@ async function apTick() {
     try { await ownerReady; await apOwnerOrders(draft); } catch (e) { diagErr("swing", e); }
     // full re-score every 10 minutes (and right at the opening bell)
     const opening = AP.lastRebalance !== m.t.day;
+    let openingReview;
     if (opening || now - apLastScore >= 10 * 60e3) {
       apLastScore = now;
+      tradeBotActivity.update("swing", "working", "Scanning RSI(2) pullbacks", "The bot is comparing finalized daily closes with its moving-average and RSI(2) rules.");
       const sc = await apScore(true);
+      if (opening) openingReview = { checked: sc.list.length, setups: sc.list.filter((row) => row.setup && !row.stale).length };
       if (sc.stress) AP.defenseDay = m.t.day; // after a defense day, no new high-risk buys until tomorrow
       sc.pauseRisk = !!(sc.caution || AP.defenseDay === m.t.day);
       apSig = apSignals(sc);
@@ -2937,9 +2955,17 @@ async function apTick() {
     }
     if (draft.intents.length && sessionInfo().open) {
       AP.pending = { day: m.t.day, at: Date.now(), orders: draft.intents };
+      for (const order of draft.intents) tradeBotActivity.update("swing", "queued", `Paper ${order.side.toLowerCase()} queued`, order.why, { sym: order.sym, event: true });
+    } else if (draft.intents.length) {
+      tradeBotActivity.update("swing", "blocked", "Session closed before orders queued", "The bot finished reviewing the orders after regular trading ended.", { event: true });
+    } else if (openingReview) {
+      tradeBotActivity.update("swing", "idle", "No orders from the opening review", `Checked ${openingReview.checked} stocks and found ${openingReview.setups} RSI(2) setups with usable prices. No orders passed the full entry or exit rules.`, { event: true });
     }
     await apSave();
-  } catch (e) { console.error("autopilot", e.message); diagErr("swing", e); } finally { apBusy = false; BOTDIAG.swing.lastTick = Date.now(); }
+  } catch (e) {
+    console.error("autopilot", e.message); diagErr("swing", e);
+    tradeBotActivity.update("swing", "error", "Swing check interrupted", "The bot could not complete this strategy check. It will check again on its regular schedule.", { event: true });
+  } finally { apBusy = false; BOTDIAG.swing.lastTick = Date.now(); }
 }
 async function apView(priv = false) {
   if (!apLoaded) await apLoad();
@@ -3261,7 +3287,11 @@ function dtPilotRoom() {
 }
 function dtOpen(sym, forecast, bar, observedAt) {
   const { idea } = forecast, fill = DP.openPullback(forecast, bar, { now: observedAt, maxLagSec: DT_PARAMS.maxBarLagSec });
-  if (!fill || DT.positions[sym] || dtHalted()) return;
+  if (!fill) {
+    tradeBotActivity.update("day", "blocked", "Day entry no longer qualified", "The observed entry bar did not meet the price, stop, and target checks for this order.", { sym, event: true });
+    return;
+  }
+  if (DT.positions[sym] || dtHalted()) return;
   const eq = dtEquity(), px = fill.entry;
   if (eq <= 0) return;
   const want = DTC.size(eq, px, fill.stop, DT_PARAMS.riskPct * (idea.sizeX ?? 1), DT_POS_X * eq);
@@ -3270,12 +3300,16 @@ function dtOpen(sym, forecast, bar, observedAt) {
   const plannedRisk = forecast.approval.shares * forecast.approval.riskPerShare;
   const limited = DTB.guard(want, px, idea.dir, dtBook(), eq, { grossCap: DT_LEV, netCap: idea.stressed ? DT_NET / 2 : DT_NET });
   const request = Math.floor(Math.min(limited, forecast.approval.shares, plannedRisk / riskPerShare));
-  if (request < 1) return;
+  if (request < 1) {
+    tradeBotActivity.update("day", "blocked", "Day entry exceeded risk budget", "At the observed price the approval and exposure limits allowed fewer than one share.", { sym, event: true });
+    return;
+  }
   const ticket = deskRisk.reserve({ bot: "day", sym, sign: forecast.side, shares: request, price: px, riskPerShare,
     integer: true, pilotRoom: dtPilotRoom() });
   const shares = ticket.shares;
   if (shares < 1) {
     BOTDIAG.day.desk = ticket.reason;
+    tradeBotActivity.update("day", "blocked", "Day entry blocked by risk limits", ticket.reason, { sym, event: true });
     return;
   }
   DT.day.reversalRiskUsed = (DT.day.reversalRiskUsed || 0) + shares * riskPerShare;
@@ -3331,6 +3365,7 @@ function dtSettle(minute, day) {
 }
 async function dtTick() {
   if (dtBusy) return; dtBusy = true;
+  tradeBotActivity.update("day", "working", "Checking the market session", "The opening-range strategy trades during the U.S. regular session.");
   try {
     if (!dtLoaded) await dtLoad();
     if (dtUnsaved) await dtSave(); // retry the complete state before processing another bar
@@ -3343,6 +3378,7 @@ async function dtTick() {
       (unsettled || Object.keys(DT.positions).length || volumeSymbols.length);
     if (!m.open && !settling) {
       if (unsettled && (afterClose || DT.day?.d !== t.day)) {
+        if (Object.keys(DT.entries).length) tradeBotActivity.update("day", "blocked", "Remaining day orders expired", "Their eligible regular session ended without a fill.", { event: true });
         DT.pend = {};
         DT.entries = {};
         await dtSave();
@@ -3366,6 +3402,9 @@ async function dtTick() {
     if (!DT.tally) DT.tally = dtTally();
     const uni = m.open ? [...ORBC.ORB.universe] : []; // v6: opening range breakout on index ETFs only
     const syms = [...new Set([...Object.keys(DT.positions), ...Object.keys(DT.entries), ...uni, ...Object.keys(DT.pend), ...volumeSymbols])];
+    tradeBotActivity.update("day", "working", settling ? "Checking final bars" : "Reading completed minute bars", settling
+      ? "The bot is checking for an eligible exit price on positions still open after the close."
+      : "The bot needs fresh, completed minute bars to validate opening-range signals and check stops or targets.");
     BOTDIAG.day.scans++; BOTDIAG.day.lastOpenTick = Date.now(); BOTDIAG.day.universe = uni.length;
     let fails = 0;
     const one = async (sym) => {
@@ -3402,6 +3441,7 @@ async function dtTick() {
       if (observed.missedEntry) {
         delete DT.entries[sym];
         DT.day.expired = (DT.day.expired || 0) + 1;
+        tradeBotActivity.update("day", "blocked", "Paper entry expired", "The scheduled entry bar was missing or too old for a paper fill.", { sym, event: true });
       }
       for (const bar of observed.bars) {
         if (!byMinute.has(bar.t)) byMinute.set(bar.t, []);
@@ -3422,6 +3462,7 @@ async function dtTick() {
       DT.day.orb[sym] = idea.dir;
       setups.push({ sym, last, idea, kind: "orb" });
       DT.day.orbSignals = (DT.day.orbSignals || 0) + 1;
+      tradeBotActivity.update("day", "working", "Opening-range signal found", idea.why, { sym, event: true });
     }
     if (!process.env.AP_TEST) dayVolume.observe({ series: all, candidates: drafted, day: t.day, close, now: Date.now(),
       maxLagSec: DT_PARAMS.maxBarLagSec });
@@ -3445,13 +3486,25 @@ async function dtTick() {
     }
     if (setups.length && !dtHalted()) {
       const ranked = setups.sort((a, b) => b.idea.netTargetBps - a.idea.netTargetBps).slice(0, 6);
+      tradeBotActivity.update("day", "working", "Checking risk for opening-range entries", "Eligible signals need sufficient risk budget before an order can be queued.");
       await deskRisk.prepare(ranked.map(({ sym }) => sym));
       for (const { sym, last, idea, kind } of ranked) {
-        if (CO.paused(OWNER, "day") || CO.blocked(OWNER, "day", sym) || (idea.side < 0 && CO.noShorts(OWNER, "day"))) { DT.day.ownerSkipped = (DT.day.ownerSkipped || 0) + 1; continue; }
-        if (CA.setupPaused(COACH_PLAN, "day", DT_KIND[idea.kind] || DT_KIND[kind] || kind) || CA.blocked(COACH_PLAN, "day", sym)) { DT.day.coachSkipped = (DT.day.coachSkipped || 0) + 1; continue; }
+        if (CO.paused(OWNER, "day") || CO.blocked(OWNER, "day", sym) || (idea.side < 0 && CO.noShorts(OWNER, "day"))) {
+          DT.day.ownerSkipped = (DT.day.ownerSkipped || 0) + 1;
+          tradeBotActivity.update("day", "blocked", "Day entry blocked by owner rules", "The signal conflicts with the current trading instructions.", { sym, event: true });
+          continue;
+        }
+        if (CA.setupPaused(COACH_PLAN, "day", DT_KIND[idea.kind] || DT_KIND[kind] || kind) || CA.blocked(COACH_PLAN, "day", sym)) {
+          DT.day.coachSkipped = (DT.day.coachSkipped || 0) + 1;
+          tradeBotActivity.update("day", "blocked", "Day entry blocked by Coach rules", "The current Coach plan excludes this setup or symbol.", { sym, event: true });
+          continue;
+        }
         const decisionAt = Date.now(), side = idea.side;
         const fillAt = DTC.paperEntryMinute(last, decisionAt, close, DT_PARAMS.maxBarLagSec, DT_HOLD);
-        if (fillAt == null) continue;
+        if (fillAt == null) {
+          tradeBotActivity.update("day", "blocked", "Day entry window missed", "The signal bar was too old or there was insufficient time for the trade before the close.", { sym, event: true });
+          continue;
+        }
         const riskPerShare = idea.stopDistance + last.c * (2 * DT_COST + (side < 0 ? DT_FEE_SHORT : 0));
         const shares = Math.floor(Math.min(DTC.size(dtEquity(), last.c, idea.stop, DT_PARAMS.riskPct, DT_PILOT.entryGross) * CA.sizeFactor(COACH_PLAN, "day") * CO.sizeFactor(OWNER, "day"), CO.maxTrade(OWNER, "day") / last.c));
         const ticket = deskRisk.reserve({ bot: "day", sym, sign: side, shares, price: last.c, riskPerShare,
@@ -3460,6 +3513,7 @@ async function dtTick() {
           const counter = kind + "Blocked";
           DT.day[counter] = (DT.day[counter] || 0) + 1;
           BOTDIAG.day.desk = ticket.reason;
+          tradeBotActivity.update("day", "blocked", "Day entry blocked by risk limits", ticket.reason, { sym, event: true });
           continue;
         }
         DT.entries[sym] = { day: t.day, side, idea, decisionAt, decisionPrice: last.c, fillAt,
@@ -3468,7 +3522,10 @@ async function dtTick() {
         const counter = kind + "Queued";
         DT.day[counter] = (DT.day[counter] || 0) + 1;
         DT.day.queued = (DT.day.queued || 0) + 1;
+        tradeBotActivity.update("day", "queued", `Paper ${idea.dir === "short" ? "short" : "buy"} queued`, idea.why, { sym, event: true });
       }
+    } else if (!setups.length && m.open && t.min >= DTC.OPEN + ORBC.ORB.rangeMinutes && t.min < DTC.OPEN + ORBC.ORB.rangeMinutes + ORBC.ORB.lateMinutes + 1) {
+      tradeBotActivity.update("day", "idle", "No new opening-range entries this check", `The bot had usable recent bars for ${uni.filter((sym) => latest.has(sym)).length} of ${uni.length} tracked ETFs. No new eligible setup reached the order checks.`, { event: true });
     }
     BOTDIAG.day.model = { n: DT.brain.n, steps: DT.brain.steps };
     BOTDIAG.day.signals = DT.tally.n;
@@ -3491,7 +3548,10 @@ async function dtTick() {
     }
     dtFixExecution();
     await dtSave();
-  } catch (e) { console.error("daytrader", e.message); diagErr("day", e); } finally { dtBusy = false; BOTDIAG.day.lastTick = Date.now(); }
+  } catch (e) {
+    console.error("daytrader", e.message); diagErr("day", e);
+    tradeBotActivity.update("day", "error", "Day check interrupted", "The bot could not complete this strategy check. It will check again on its regular schedule.", { event: true });
+  } finally { dtBusy = false; BOTDIAG.day.lastTick = Date.now(); }
 }
 function botStats(trades, equity, start, value, spx0, spxNow) {
   const closed = trades.filter((t) => t.pnl != null), wins = closed.filter((t) => t.pnl > 0), losses = closed.filter((t) => t.pnl <= 0);
@@ -3850,6 +3910,8 @@ async function qtFundamentals(series) {
 const QT_OPEN_MINUTE = 9 * 60 + 30, QT_OPEN_CUTOFF = 10 * 60;
 async function qtExecute(t, started) {
   const plan = QT.pending;
+  tradeBotActivity.update("quant", "working", plan.fillAt ? "Checking the approved entry bar" : "Checking opening prices",
+    plan.fillAt ? "Queued buys use the next eligible price after risk approval." : "The rebalance needs opening prices for its paper orders.");
   const open = Math.floor(started / 60_000) * 60 - (t.min - QT_OPEN_MINUTE) * 60;
   const at = plan.fillAt || open, targets = plan.orders.map((o) => o.sym);
   const quotes = await Promise.allSettled([...new Set([...targets, "^GSPC"])].map(async (sym) => {
@@ -3864,8 +3926,10 @@ async function qtExecute(t, started) {
     const remaining = plan.orders.filter((o) => !exits.includes(o));
     if (exits.length) await qtSettleOrders(plan, exits, prices, open, remaining.length ? { ...plan, orders: remaining } : null);
     if (!remaining.length) return;
-    if (remaining.some((o) => o.side === "SELL")) return;
-    if (remaining.some((o) => !(prices[o.sym] > 0)) || !(prices["^GSPC"] > 0)) return;
+    if (remaining.some((o) => o.side === "SELL") || remaining.some((o) => !(prices[o.sym] > 0)) || !(prices["^GSPC"] > 0)) {
+      tradeBotActivity.update("quant", "queued", "Waiting for opening prices", "One or more of the required opening prices are unavailable for the pending rebalance.", { event: true });
+      return;
+    }
     const tickets = [], orders = [];
     await deskRisk.prepare(remaining.map((o) => o.sym));
     try {
@@ -3875,19 +3939,28 @@ async function qtExecute(t, started) {
         // Before this, a 2% "stop" on BIL capped each buy near $3k and left most of the account in plain cash.
         if (order.sym === QTC.QT_CASH) { orders.push({ ...order, riskPerShare: price * 0.001, approvalPrice: price }); continue; }
         const ticket = deskRisk.reserve({ bot: "quant", sym: order.sym, sign: 1, shares: order.shares, price, riskPerShare });
-        if (!ticket.shares) { BOTDIAG.quant.desk = ticket.reason; continue; }
+        if (!ticket.shares) {
+          BOTDIAG.quant.desk = ticket.reason;
+          tradeBotActivity.update("quant", "blocked", "Quant order blocked by risk limits", ticket.reason, { sym: order.sym, event: true });
+          continue;
+        }
         tickets.push(ticket);
         orders.push({ ...order, shares: ticket.shares, riskPerShare, approvalPrice: price });
       }
       const approvedAt = Date.now(), fillAt = (Math.floor(approvedAt / 60_000) + 1) * 60;
       await qtCommit({ ...QT, pending: orders.length ? { ...plan, orders, approvedAt, fillAt } : null });
-      if (orders.length) setTimeout(qtTick, Math.max(0, (fillAt + 62) * 1000 - Date.now()));
+      if (orders.length) {
+        tradeBotActivity.update("quant", "queued", "Rebalance buys approved", `${orders.length} paper orders passed risk approval and wait for their next execution bar. ${plan.why}`, { event: true });
+        setTimeout(qtTick, Math.max(0, (fillAt + 62) * 1000 - Date.now()));
+      }
     } finally { for (const ticket of tickets) ticket.release(); }
     return;
   }
   if (plan.approvedAt >= at * 1000 || targets.some((sym) => !(prices[sym] > 0)) || !(prices["^GSPC"] > 0)) {
-    if (Date.now() > (at + 150) * 1000) await qtCommit({ ...QT, pending: null, lastError: "Approved entry bar unavailable" });
-    else setTimeout(qtTick, 12_000);
+    if (Date.now() > (at + 150) * 1000) {
+      await qtCommit({ ...QT, pending: null, lastError: "Approved entry bar unavailable" });
+      tradeBotActivity.update("quant", "blocked", "Quant orders expired", "The approved entry bar was unavailable before the retry window ended.", { event: true });
+    } else setTimeout(qtTick, 12_000);
     return;
   }
   if (!deskRisk.mayExecute()) {
@@ -3898,6 +3971,7 @@ async function qtExecute(t, started) {
       if (Date.now() <= (at + 150) * 1000) { setTimeout(qtTick, 12_000); return; }
       const why = (() => { try { const v = deskRisk.view(); return v.error || v.reason || null; } catch { return null; } })();
       await qtCommit({ ...QT, pending: null, lastError: `Approved entries canceled by current desk risk checks${why ? ` (${why})` : ""}` });
+      tradeBotActivity.update("quant", "blocked", "Approved Quant orders canceled", why || "The latest desk risk check did not allow these orders to execute.", { event: true });
       return;
     }
   }
@@ -3921,6 +3995,7 @@ async function qtSettleOrders(plan, orders, prices, at, pending) {
 }
 
 async function qtPlan(t, close) {
+  tradeBotActivity.update("quant", "working", "Comparing asset momentum", "The bot is reading finalized daily prices and comparing 12-month returns against Treasury bills.");
   const y = +t.day.slice(0, 4);
   const from = `${y - (y % 2) - 2}-01-01`;
   const syms = [...new Set([...QTC.QT_EQUITY, ...QTC.QT_DEFENSIVE, QTC.QT_CASH, ...QTC.QT_SIGNALS, ...Object.keys(QT.positions), "^GSPC"])];
@@ -3960,11 +4035,14 @@ async function qtPlan(t, close) {
   }
   await qtCommit({ ...QT, pending, equity, decisions: [decision, ...QT.decisions].slice(0, 60), lastDay: t.day, lastError: null, regimeState: conf ? conf.state : QT.regimeState || null, robust });
   Object.assign(qtPx, prices);
+  tradeBotActivity.update("quant", orders.length ? "queued" : "idle", orders.length ? "Momentum rebalance queued" : "Momentum review complete",
+    orders.length ? `${orders.length} paper orders planned for the ${executeDay} open. ${why}` : `No paper orders were queued. ${why}`, { event: true });
 }
 
 async function qtTick() {
   if (qtBusy) return;
   qtBusy = true;
+  tradeBotActivity.update("quant", "working", "Checking the rebalance schedule", "Momentum is reviewed after the close and queued rebalances execute in the opening window.");
   try {
     if (!qtLoaded) await qtLoad();
     const started = Date.now(), t = etParts(new Date(started)), tradingDay = t.wd !== "Sat" && t.wd !== "Sun" && !NYSE_HOLIDAYS.has(t.day);
@@ -3974,11 +4052,15 @@ async function qtTick() {
         return;
       }
       await qtCommit({ ...QT, pending: null, lastError: `Missed ${QT.pending.executeDay} opening window; rebalance expired` });
+      tradeBotActivity.update("quant", "blocked", "Opening rebalance expired", "The pending rebalance missed its opening execution window.", { event: true });
     }
     const close = NYSE_EARLY.has(t.day) ? 13 * 60 : 16 * 60;
     if (tradingDay && t.min >= close + 25 && QT.lastDay !== t.day) await qtPlan(t, close);
   } catch (e) {
     QT.lastError = String(e.message || e);
+    const why = /^(Final closes unavailable|Aligned series lack|Decision missed|Opening-price retry window ended)/.test(QT.lastError)
+      ? QT.lastError : "The bot could not complete this strategy check. It will check again on its regular schedule.";
+    tradeBotActivity.update("quant", "error", "Quant check interrupted", why, { event: true });
   } finally {
     qtBusy = false;
   }
@@ -4001,10 +4083,45 @@ if (DEPLOY.runJobs) setTimeout(() => {
 }, process.env.AP_TEST ? 8000 : 90_000);
 
 const TRADE_BOT_RUNNERS = new Map([
-  ["swing", { tick: apTick, busy: () => apBusy }],
-  ["day", { tick: dtTick, busy: () => dtBusy }],
-  ["quant", { tick: qtTick, busy: () => qtBusy }],
+  ["swing", { tick: apTick, busy: () => apBusy, load: () => apLoaded || apLoad(), book: () => AP, marks: apPx }],
+  ["day", { tick: dtTick, busy: () => dtBusy, load: () => dtLoaded || dtLoad(), book: () => DT, marks: dtPx }],
+  ["quant", { tick: qtTick, busy: () => qtBusy, load: () => qtLoaded || qtLoad(), book: () => QT, marks: qtPx }],
 ]);
+
+async function viewTradeBotLive(res, bot) {
+  const runner = TRADE_BOT_RUNNERS.get(bot);
+  if (!runner) return send(res, 400, { error: "Choose Swing Trader, Day Trader, or Quant Trader." });
+  try { await runner.load(); }
+  catch { return send(res, 503, { error: "The saved paper account is temporarily unavailable." }); }
+  const book = runner.book(), log = tradeBotActivity.read(bot), at = Date.now();
+  const session = { ...sessionInfo(), openMinute: DTC.OPEN };
+  session.close = NYSE_EARLY.has(session.day) ? 780 : DTC.CLOSE;
+  session.trading = session.wd !== "Sat" && session.wd !== "Sun" && !NYSE_HOLIDAYS.has(session.day);
+  const market = BOTDIAG.market;
+  const marketBlocked = market.open === false && at - market.at < 3 * 60_000 ? market.why : null;
+  const positions = Object.entries(book.positions || {}).map(([sym, p]) => {
+    const dir = p.dir === "short" ? "short" : "long";
+    const entry = p.entry ?? p.cost;
+    const price = runner.marks[sym] > 0 ? runner.marks[sym] : null;
+    const pnl = price == null ? null : bot === "day" ? DTC.pnlOf(p, price) :
+      (price - entry) * p.shares - (bot === "quant" ? QTC.entryFee(p) : 0);
+    const stop = bot === "swing" ? entry * (1 - apStops(p)[0]) : p.stop ?? null;
+    return { sym, dir, shares: p.shares, entry, price, pnl, stop, target: p.target ?? null, why: p.why || p.setup || null };
+  });
+  const pending = bot === "day" ? Object.entries(book.entries || {}).map(([sym, order]) => ({ sym, side: order.side < 0 ? "SHORT" : "BUY",
+    shares: order.approval?.shares ?? null, t: order.decisionAt, fillAt: order.fillAt * 1000, why: order.idea?.why || null })) :
+    (book.pending?.orders || []).map((order) => ({ sym: order.sym, side: order.side, shares: order.shares, t: book.pending.at,
+      fillAt: book.pending.fillAt ? book.pending.fillAt * 1000 : null, executeDay: book.pending.executeDay || null, why: order.why || book.pending.why || null }));
+  const orbStart = DTC.OPEN + ORBC.ORB.rangeMinutes;
+  const activity = tradeBotLive.currentActivity(bot, { at, busy: runner.busy(), logged: log.current, duty: onDuty(), session,
+    entryStart: orbStart, entryEnd: orbStart + ORBC.ORB.lateMinutes + 1, quantPlanAt: session.close + 25, quantOpenEnd: QT_OPEN_CUTOFF,
+    quantExecuteDay: book.pending?.executeDay, quantPlannedToday: book.lastDay === session.day, pendingCount: pending.length, openCount: positions.length,
+    dayHalted: book.day?.d === session.day && book.day?.halted, marketBlocked });
+  const value = positions.reduce((sum, p) => sum + (p.dir === "short" ? -1 : 1) * p.shares * (p.price ?? p.entry), book.cash);
+  return send(res, 200, { bot, asOf: at, bookAsOf: book.updated || null, strategy: { ...STRATS[bot], active: book.strategy || null },
+    marketOpen: session.open && (bot === "quant" || !marketBlocked), cash: book.cash, value, activity, events: log.events,
+    positions: positions.slice(0, 24), pending: pending.slice(0, 24), trades: tradeBotLive.recentFills(bot, book.trades, QTC.closedPnl) });
+}
 
 function runTradeBot(res, bot) {
   const runner = TRADE_BOT_RUNNERS.get(bot);
@@ -5066,6 +5183,7 @@ function serveFile(req, res, file) {
     const done = () => {
       const html = /html/.test(type);
       const hdr = { ETag: c.etag, "Cache-Control": html || /javascript|css/.test(type) ? "no-cache" : "public, max-age=86400" }; // code always revalidates (cheap 304) so a deploy never mixes old and new files
+      if (file === path.join(PUBLIC, "index.html")) hdr["Content-Security-Policy"] = `${SEC_HEADERS["Content-Security-Policy"]}; frame-src ${NEWS_FRAME.FRAME_SOURCES}`;
       if (req.headers["if-none-match"] === c.etag) return send(res, 304, "", type, hdr);
       const gz = /\bgzip\b/.test(String(req.headers["accept-encoding"] || "")) && c.gz;
       send(res, 200, gz || c.raw, type, gz ? { ...hdr, "Content-Encoding": "gzip", Vary: "Accept-Encoding" } : hdr);
@@ -5122,14 +5240,17 @@ async function handle(req, res) {
         if (act === "notfound") return send(res, 404, { error: "Not found" });
         if (act === "deny") return send(res, 401, { error: "This part of Market Desk is private.", code: "private" });
         const tradeBotRun = u.pathname === "/api/trade/bot/run";
+        const tradeBotLiveView = u.pathname === "/api/trade/bot/live";
         if (tradeBotRun) {
           if (req.method !== "POST") return send(res, 405, { error: "Use POST to run a paper bot." }, "application/json", { Allow: "POST" });
           if (["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) {
             return send(res, 403, { error: "Open Trade Desk to run a paper bot." });
           }
         }
+        if (tradeBotLiveView && req.method !== "GET") return send(res, 405, { error: "Use GET to view paper bot activity." }, "application/json", { Allow: "GET" });
         if (act === "proxy") return proxyToPublic(req, res, u);
         if (tradeBotRun) return runTradeBot(res, u.searchParams.get("id"));
+        if (tradeBotLiveView) return await viewTradeBotLive(res, u.searchParams.get("id"));
         if (u.pathname === "/api/login" && req.method === "POST") {
           let pw = ""; try { pw = (await readBody(req)).password; } catch {}
           const r = siteLogin(req, pw);

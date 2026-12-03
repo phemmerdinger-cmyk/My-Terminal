@@ -46,8 +46,33 @@
     }
     return out;
   }
-  // New York calendar day of a unix time (seconds), for the daily VWAP reset
-  const nyDay = (t) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t * 1000));
+  // New York calendar day of a unix time (seconds), for the daily VWAP reset and fill markers.
+  const nyDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+  const nyDay = (t) => {
+    const parts = nyDate.formatToParts(new Date(t * 1000)).filter((p) => p.type !== "literal");
+    return ["year", "month", "day"].map((type) => parts.find((p) => p.type === type).value).join("-");
+  };
+  const week = (t) => {
+    const d = new Date(`${nyDay(t)}T00:00:00Z`);
+    return d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+  };
+
+  // Put a recorded fill on its own candle. Wait for the data feed when that candle has not arrived.
+  function paperFillMarkers(candles, fills, symbol, timeframe) {
+    const span = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600 }[timeframe];
+    const period = timeframe === "1W" ? week : nyDay;
+    const buckets = span ? null : new Map(candles.map((c) => [period(c.time), c.time]));
+    const markers = [];
+    for (const fill of fills) {
+      if (fill.sym !== symbol || !Number.isFinite(fill.t) || !["BUY", "SELL", "SHORT", "COVER"].includes(fill.side)) continue;
+      const at = Math.floor(fill.t / 1000);
+      const time = span ? candles.findLast((c) => c.time <= at && at < c.time + span)?.time : buckets.get(period(at));
+      if (time == null) continue;
+      const buy = fill.side === "BUY" || fill.side === "COVER";
+      markers.push({ time, position: buy ? "belowBar" : "aboveBar", color: buy ? "#21c37a" : "#ff5c5c", shape: buy ? "arrowUp" : "arrowDown", text: fill.side });
+    }
+    return markers.sort((a, b) => a.time - b.time);
+  }
   // session VWAP from candles {time, high, low, close, volume}; resets each New York day; null while no volume yet
   function vwap(candles) {
     const out = new Array(candles.length).fill(null); let day = null, pv = 0, vol = 0;
@@ -126,5 +151,5 @@
     return { usd, pct: (usd / (entry * shares * mult)) * 100 };
   }
 
-  return { CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate };
+  return { CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers };
 });

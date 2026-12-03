@@ -35,6 +35,30 @@ test("timeframes ask the server for supported ranges; chart lines drop warm-up v
   assert.deepEqual(T.line(c, [null, 5, 6]), [{ time: 2, value: 5 }, { time: 3, value: 6 }]);
 });
 
+test("paper fill markers follow the chart symbol and wait for a matching candle", () => {
+  const open = Date.parse("2026-12-02T14:30:00Z") / 1000;
+  const candles = [{ time: open }, { time: open + 600 }];
+  const fills = [
+    { t: (open + 650) * 1000, sym: "SPY", side: "SELL" },
+    { t: (open + 400) * 1000, sym: "SPY", side: "BUY" },
+    { t: (open + 950) * 1000, sym: "SPY", side: "SELL" },
+    { t: (open + 260) * 1000, sym: "QQQ", side: "BUY" },
+    { t: (open + 60) * 1000, sym: "SPY", side: "BUY" },
+  ];
+  assert.deepEqual(T.paperFillMarkers(candles, fills, "SPY", "5m").map(({ time, text, shape }) => [time, text, shape]), [
+    [open, "BUY", "arrowUp"], [open + 600, "SELL", "arrowDown"],
+  ]);
+});
+
+test("daily and weekly markers use the trading day and week in New York", () => {
+  const ts = (s) => Date.parse(s) / 1000;
+  const wed = ts("2026-12-02T14:30:00Z"), mon = ts("2026-11-30T14:30:00Z");
+  const fills = [{ t: ts("2026-12-02T20:59:00Z") * 1000, sym: "SPY", side: "COVER" },
+    { t: ts("2026-12-07T14:30:00Z") * 1000, sym: "SPY", side: "SELL" }];
+  assert.deepEqual(T.paperFillMarkers([{ time: wed }], fills, "SPY", "1D").map((m) => m.time), [wed]);
+  assert.deepEqual(T.paperFillMarkers([{ time: mon }], fills, "SPY", "1W").map((m) => m.time), [mon]);
+});
+
 test("formats, tickers and the order estimate", () => {
   assert.equal(T.usd(-1234.5), "−$1,234.50"); assert.equal(T.pct(1.234), "+1.23%"); assert.equal(T.pct(-0.5, 1), "−0.5%");
   assert.equal(T.vol(1_250_000), "1.25M"); assert.equal(T.usd(NaN), "—");

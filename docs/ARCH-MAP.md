@@ -23,7 +23,7 @@
 | File | Role |
 |---|---|
 | `my-trader-core.js` / `public/my-trader.js` | My Trader: the owner's hand-traded $30,000 paper account (server `mtView`/`mtOrder`/`mtTick`, `/api/mytrader*`), shown on Bots vs S&P 500 and ranked on the leaderboard |
-| `public/trade.html` / `trade.js` / `trade.css` / `trade-core.js` | Trade Desk (`/trade`, owner-only): chart, markets, order ticket and account panel use the same `/api/mytrader*` account. Layout in MDDesk `prefs.trade`. The Market Desk header opens Trade Desk. The left rail starts strategy checks through `/api/trade/bot/run` and shows the selected paper bot's activity |
+| `public/trade.html` / `trade.js` / `trade.css` / `trade-core.js` | Trade Desk (`/trade`, owner-only): chart, markets, order ticket and account panel use the same `/api/mytrader*` account. Layout in MDDesk `prefs.trade`. The Market Desk header opens Trade Desk. The left rail requests strategy checks through `/api/trade/bot/run` and uses the owner-only `/api/trade/bot/live` snapshot to show paper fills on the chart and bot decisions in a separate panel |
 | `coach-core.js` | Coach agent rules: chart read, trade-journal review, −20% stress + hedge. Server `/api/coach` (coachView in server.js); Bot HQ Coach desk; Research → Why chart-read card (teamwork.js) |
 | `hq.html` / `hq.js` / `hq-core.js` | Bot HQ, a separate site: desk port 3001 or `MODE=hq` service (`handleHq` in server.js); overview, every bot in depth, agent room, spider, risk & costs |
 | `teamwork.js` | Morning brief pop-up (once a day + ☀ top-bar button) + Research "Why (bots)" card; lazy group `team` |

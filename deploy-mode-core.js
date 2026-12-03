@@ -24,7 +24,7 @@ const REMOTE_EXACT = new Set([
   "/api/autopilot", "/api/autopilot/restore", "/api/daytrader", "/api/daytrader/restore",
   "/api/quanttrader", "/api/quanttrader/run", "/api/why", "/api/brief", "/api/coach", "/api/coach/chat", "/api/premarket", "/api/doctor", "/api/doctor/report", "/api/ai/ask", "/api/mytrader", "/api/mytrader/order", "/api/mytrader/cancel", "/api/desk-risk", "/api/desk-risk/review",
   "/api/strategy-lab", "/api/strategy-lab/borrow", "/api/day-volume", "/api/system/health",
-  "/api/trade/bot/run",
+  "/api/trade/bot/run", "/api/trade/bot/live",
   "/api/pub/botslive", "/api/pub/archive", "/api/pub/leaderboard", "/api/pub/putcall", "/api/pub/strategies",
   "/api/sync", "/api/desk",
 ]);

@@ -3,6 +3,10 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Live bot decisions and full-story news pane (2026-12-02)
+- Trade Desk shows the selected bot's paper fills on the chart, follows the latest fill by default, and opens a separate activity panel for strategy decisions, orders, and reasons. The chart follows bot symbols independently of the manual order ticket. The open bot panel polls the owner-only activity snapshot.
+- News opens the full-story link in a half-width publisher pane. It shows public-domain full text or the publisher's own permitted embedded page. The panel keeps the credited summary and original link available for publishers that restrict embedding.
+
 ### My Trader navigation and Trade Desk paper bots (2026-12-02)
 - The Market Desk header opens Trade Desk. The AI Lab's My Trader button opens its account panel inline.
 - Swing, Day, and Quant buttons in the Trade Desk tool rail request a strategy check through the owner-only `/api/trade/bot/run` endpoint. The activity dialog shows each bot's rules, positions, pending strategy orders and recent paper fills. The checks use the normal market windows and risk limits.
