@@ -242,11 +242,12 @@
     const sp = D.spider, run = sp && sp.running;
     $("pSpider").className = "pill hs " + (run ? "busy" : sp ? "on" : ""); $("pSpider").lastChild.textContent = run ? "ANALYST reads" : sp ? "ANALYST idle" : "ANALYST offline";
     const open = D.raw.swing && D.raw.swing.marketOpen; $("pBots").className = "pill hs " + (open ? "on" : D.bots.length ? "busy" : "");
-    // every agent works Mon–Fri 6 AM–5 PM New York time (on the server, laptop on or off)
+    // agent hours come from the server (/api/health duty): 24/7 by default, Mon–Fri 6 AM–5 PM ET only if ALWAYS_ON=0
+    const sd = D.duty, allDay = !sd || sd.hours === "24/7";
     const et = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date()).map((x) => [x.type, x.value]));
-    const mins = (+et.hour % 24) * 60 + +et.minute, duty = !["Sat", "Sun"].includes(et.weekday) && mins >= 360 && mins < 1020;
-    $("pBots").title = "Agent hours: Mon–Fri 6:00 AM–5:00 PM ET. They run on the server, so your computer can be off.";
-    $("pBots").lastChild.textContent = duty ? `${D.bots.length} BOTS ${open ? "trading" : "on duty · waiting for the open"} · 6 AM–5 PM ET` : `${D.bots.length} BOTS off duty · back 6:00 AM ET (Mon–Fri)`;
+    const mins = (+et.hour % 24) * 60 + +et.minute, duty = sd ? !!sd.on : allDay || (!["Sat", "Sun"].includes(et.weekday) && mins >= 360 && mins < 1020);
+    $("pBots").title = allDay ? "Agents run 24/7 on the server, so your computer can be off. 9:30 AM–4:00 PM ET is US-market time; other hours they trade global markets." : "Agent hours: Mon–Fri 6:00 AM–5:00 PM ET. They run on the server, so your computer can be off.";
+    $("pBots").lastChild.textContent = !duty ? `${D.bots.length} BOTS off duty · back 6:00 AM ET (Mon–Fri)` : allDay ? `${D.bots.length} BOTS on · 24/7 · ${open ? "US market open" : "global markets"}` : `${D.bots.length} BOTS ${open ? "trading" : "on duty · waiting for the open"} · 6 AM–5 PM ET`;
     $("sJobs").textContent = fmtN(sp && sp.stats ? sp.stats.total : null);
     const paused = gates().filter((g) => g.status === "fail").length, vetoes = checks().filter((c) => c.verdict === "veto").length;
     $("sDec").textContent = paused + vetoes; $("nDec").textContent = paused + vetoes; $("nRules").textContent = RULES.length;
@@ -960,7 +961,7 @@
   function frame(now) { requestAnimationFrame(frame); if (now - lastFrame < FRAME_MS - 2) return; lastFrame = now; try { drawGlobe(); drawBrain(); drawRoom(); } catch (e) { console.warn(e); } }
   window.addEventListener("resize", () => render());
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(v)) { if (D.view !== "bot" || D.botId !== v.slice(4)) { D.botId = v.slice(4); show("bot"); } } else if (v !== D.view && document.getElementById("v-" + v)) show(v); });
-  get("/api/health").then((x) => { if (x.mainUrl && /^https?:\/\//.test(x.mainUrl)) { $("backLink").href = x.mainUrl; $("backLink").hidden = false; } if (x.mode === "local") $("signOut").hidden = true; }).catch(() => {});
+  get("/api/health").then((x) => { if (x.duty) { D.duty = x.duty; try { top(); } catch {} } if (x.mainUrl && /^https?:\/\//.test(x.mainUrl)) { $("backLink").href = x.mainUrl; $("backLink").hidden = false; } if (x.mode === "local") $("signOut").hidden = true; }).catch(() => {});
   $("homeBtn").onclick = () => { G.open = false; show("globe"); };
   $("toGlobe").onclick = () => show("globe");
   const start = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["globe", "overview", "lab", "research", "strategies", "rules", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("globe");
