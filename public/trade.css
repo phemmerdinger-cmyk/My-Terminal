@@ -133,7 +133,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}
 /* Paper bot controls and activity */
 .bots-rail button{font:700 10px var(--mono);color:var(--amber);border-color:var(--line2)}
 .bots-rail button:hover,.bots-rail button:focus-visible,.bots-rail button[aria-expanded="true"]{border-color:var(--orange);color:var(--amber);background:var(--sel)}
-.bot-chart-hint{position:absolute;left:8px;bottom:6px;z-index:7;max-width:calc(100% - 72px);margin:0;padding:3px 7px;border:1px solid var(--line2);border-radius:4px;background:#101010ed;color:var(--amber);font:600 10px var(--mono);pointer-events:none}
+.bot-chart-hint{flex:none;margin:0;padding:5px 10px;border-bottom:1px solid var(--line);background:#120d05;color:var(--amber);font:600 11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .td.bot-workspace:not(.full){grid-template-columns:48px minmax(0,1fr) 440px;grid-template-rows:minmax(0,0.85fr) minmax(0,1.15fr) 230px;grid-template-areas:"rail chart watch" "rail chart bot" "rail bot-account bot-account"}
 .td.bot-workspace> :is(.markets,.order,.acct){display:none}
 .td.bot-workspace [data-panel]{display:none}
@@ -243,3 +243,15 @@ body:has(>.td.bot-workspace:not(.full)){height:auto;overflow:visible}
 @media (max-width:1100px){
   .td.bot-workspace:not(.full),.td.roomy.bot-workspace:not(.full){grid-template-columns:44px minmax(0,1fr);grid-template-rows:62vh auto auto auto auto;grid-template-areas:"rail chart" "rail bot" "rail perf" "rail bot-account" "rail watch"}
 }
+
+/* trader workspace declutter: the performance strip and live log replace the panel's duplicate tiles and decision list */
+.td.bot-workspace #botSummary,.td.bot-workspace #botEvents{display:none}
+.td.bot-workspace .bot-live{max-height:none}
+.td.bot-workspace .cmd input{width:110px}
+
+/* indicators menu: plain-English name + one-line meaning */
+#indPop{width:330px;max-width:calc(100vw - 40px);white-space:normal}
+#indPop label{display:flex;align-items:flex-start;gap:7px;padding:6px 8px;line-height:1.3}
+#indPop label i{flex:none;margin-top:4px}
+#indPop .ind-txt b{display:block;font-weight:600;color:var(--text)}
+#indPop .ind-txt small{display:block;color:var(--dim);font-size:11px}

@@ -46,7 +46,7 @@
       <span class="sep"></span>
       <div class="ctype" id="typeBar" role="group" aria-label="Chart type"></div>
       <span class="sep"></span>
-      <div class="ind-wrap"><button class="tbtn" id="indBtn">ƒx Indicators</button><div class="pop" id="indPop" hidden></div></div>
+      <div class="ind-wrap"><button class="tbtn" id="indBtn" title="Lines and panels you can add to the chart">Indicators ▾</button><div class="pop" id="indPop" hidden></div></div>
       <span class="sep"></span>
       <span class="mstat" id="mstat">● —</span>
       <span class="sep"></span>
@@ -56,12 +56,12 @@
       <button class="tbtn icon" id="shot" title="Save a picture of the chart">📷</button>
       <button class="tbtn icon" id="full" title="Full screen">⛶</button>
     </div>
+    <p class="bot-chart-hint" id="botChartHint" hidden></p>
     <div class="chart">
       <div class="legend" id="legend"></div>
       <div class="cmain" id="chartMain"></div>
-      <div class="csub" id="chartRsi"><span class="sublab">RSI 14</span></div>
+      <div class="csub" id="chartRsi"><span class="sublab" title="0–100. Above 70 = rose fast, may be stretched. Below 30 = fell fast, may bounce.">Momentum (RSI 14) · 70+ stretched up · 30− stretched down</span></div>
       <div class="cmsg" id="chartMsg" hidden></div>
-      <p class="bot-chart-hint" id="botChartHint" hidden></p>
     </div>
     <div class="bbar">
       <div class="ranges" id="rangeBar"></div>

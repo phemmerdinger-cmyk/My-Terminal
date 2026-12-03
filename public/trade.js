@@ -9,7 +9,18 @@
   const T = window.MDTrade, I = window.MDInstruments, LC = window.LightweightCharts, $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const cls = (n) => (n > 0 ? "up" : n < 0 ? "down" : "dim");
-  const IND = [["vol", "Volume", "#5d5d5d"], ["sma9", "SMA 9", "#4aa3ff"], ["sma20", "SMA 20", "#ffb340"], ["sma50", "SMA 50", "#e46cff"], ["ema9", "EMA 9", "#21c3c3"], ["vwap", "VWAP", "#d9d9d9"], ["rsi", "RSI 14", "#ffb340"], ["ext", "Extended hours", "#7a7a7a"]];
+  // [key, plain name, color, what it means]
+  const IND = [
+    ["vol", "Volume", "#5d5d5d", "How many shares traded in each bar. Tall bars = lots of buying and selling."],
+    ["sma9", "9-bar average", "#4aa3ff", "Average closing price of the last 9 bars (SMA 9). Shows the very short-term trend."],
+    ["sma20", "20-bar average", "#ffb340", "Average of the last 20 bars (SMA 20). Price above it = short-term uptrend."],
+    ["sma50", "50-bar average", "#e46cff", "Average of the last 50 bars (SMA 50). The bigger, slower trend."],
+    ["ema9", "9-bar fast average", "#21c3c3", "Like the 9-bar average but weights the newest bars more (EMA 9), so it turns sooner."],
+    ["vwap", "Average price paid today", "#d9d9d9", "VWAP: today's average price weighted by volume. Above it = buyers in control today. Intraday charts only."],
+    ["rsi", "Momentum (RSI 14)", "#ffb340", "Lower panel, 0–100. Above 70 = rose fast, may be stretched. Below 30 = fell fast, may bounce."],
+    ["ext", "Pre-market & after-hours", "#7a7a7a", "Also show trading before 9:30 AM and after 4 PM ET (extended hours)."],
+  ];
+  const INDN = Object.fromEntries(IND.map(([k, n]) => [k, n]));
   const TYPES = [["candle", "Candles", "🕯"], ["bar", "Bars", "┃"], ["line", "Line", "〰"], ["area", "Area", "◢"]];
   const RANGES = [["1d", "1m"], ["5d", "5m"], ["1M", "15m"], ["3M", "1H"], ["1y", "1D"], ["5y", "1W"]];
   const DEF = { sym: "SPY", tf: "5m", ctype: "candle", scale: "auto", cat: "US ETFs", fav: ["SPY", "EURUSD=X", "BTC-USD", "GC=F"], panels: { markets: true, order: true, account: true }, scroll: false,
@@ -89,9 +100,10 @@
   makePrice();
   const volume = main.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
   main.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+  main.priceScale("right").applyOptions({ scaleMargins: { top: 0.16, bottom: 0.1 } }); // keep candles clear of the legend
   const over = {}; for (const [k, , c] of IND) if (/^(sma|ema|vwap)/.test(k)) over[k] = main.addLineSeries({ color: c, lineWidth: k === "vwap" ? 1 : 1.5, lineStyle: k === "vwap" ? 2 : 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   const rsiS = sub.addLineSeries({ color: "#ffb340", lineWidth: 1.5, priceLineVisible: false });
-  for (const lv of [70, 30]) rsiS.createPriceLine({ price: lv, color: "#444", lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
+  for (const lv of [70, 30]) rsiS.createPriceLine({ price: lv, color: "#444", lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
   let syncing = false;
   main.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (syncing || !r) return; syncing = true; sub.timeScale().setVisibleLogicalRange(r); syncing = false; });
   sub.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (syncing || !r) return; syncing = true; main.timeScale().setVisibleLogicalRange(r); syncing = false; });
@@ -106,8 +118,8 @@
     const q = S.quotes[chartSymbol()], nm = q && q.name ? q.name : "", bars = S.candles, bar = c || bars[bars.length - 1], i = bar ? bars.indexOf(bar) : -1, prev = i > 0 ? bars[i - 1] : null;
     const ch = bar && prev ? bar.close - prev.close : null, chp = ch != null ? (ch / prev.close) * 100 : null, f = (v) => fpx(chartSymbol(), v);
     const cl = bars.map((x) => x.close), at = (arr) => (i >= 0 && arr[i] != null ? f(arr[i]) : "—");
-    const lines = []; if (S.ind.sma9) lines.push(["SMA 9", at(T.sma(cl, 9)), "#4aa3ff"]); if (S.ind.sma20) lines.push(["SMA 20", at(T.sma(cl, 20)), "#ffb340"]); if (S.ind.sma50) lines.push(["SMA 50", at(T.sma(cl, 50)), "#e46cff"]);
-    if (S.ind.ema9) lines.push(["EMA 9", at(T.ema(cl, 9)), "#21c3c3"]); if (S.ind.vwap && intraday()) lines.push(["VWAP", at(T.vwap(bars)), "#d9d9d9"]); if (S.ind.vol && bar) lines.push(["Vol", T.vol(bar.volume), "#8b8b8b"]);
+    const lines = []; if (S.ind.sma9) lines.push([INDN.sma9, at(T.sma(cl, 9)), "#4aa3ff"]); if (S.ind.sma20) lines.push([INDN.sma20, at(T.sma(cl, 20)), "#ffb340"]); if (S.ind.sma50) lines.push([INDN.sma50, at(T.sma(cl, 50)), "#e46cff"]);
+    if (S.ind.ema9) lines.push([INDN.ema9, at(T.ema(cl, 9)), "#21c3c3"]); if (S.ind.vwap && intraday()) lines.push([INDN.vwap, at(T.vwap(bars)), "#d9d9d9"]); if (S.ind.vol && bar) lines.push(["Vol", T.vol(bar.volume), "#8b8b8b"]);
     $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}</span>`
       + (bar ? `<span><i>O</i>${f(bar.open)}</span><span><i>H</i>${f(bar.high)}</span><span><i>L</i>${f(bar.low)}</span><span><i>C</i><b class="${cls(ch)}">${f(bar.close)}</b></span>${ch != null ? `<span class="${cls(ch)}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))} (${T.pct(chp)})</span>` : ""}${bar.ext ? `<span class="amb">${bar.ext === "pre" ? "PRE" : "POST"}</span>` : ""}` : "") + `</div>`
       + (lines.length ? `<div class="l2">${lines.map(([n, v, col]) => `<span>${n} <b style="color:${col}">${v}</b></span>`).join("")}</div>` : "");
@@ -123,7 +135,7 @@
     rsiS.setData(S.ind.rsi ? T.line(c, T.rsi(cl, 14)) : []); $("chartRsi").classList.toggle("off", !S.ind.rsi);
   }
   function renderIndPop() {
-    $("indPop").innerHTML = IND.map(([k, n, c]) => `<label><input type="checkbox" data-ind="${k}" ${S.ind[k] ? "checked" : ""}><i style="background:${c}"></i>${n}</label>`).join("");
+    $("indPop").innerHTML = IND.map(([k, n, c, d]) => `<label title="${d}"><input type="checkbox" data-ind="${k}" ${S.ind[k] ? "checked" : ""}><i style="background:${c}"></i><span class="ind-txt"><b>${n}</b><small>${d}</small></span></label>`).join("");
   }
   $("indBtn").onclick = (e) => { e.stopPropagation(); renderIndPop(); $("indPop").hidden = !$("indPop").hidden; };
   $("indPop").onchange = (e) => { const k = e.target.dataset.ind; if (!k) return; S.ind[k] = e.target.checked; save(); if (k === "ext") loadChart(true); else { drawIndicators(); legend(null); } };
@@ -156,7 +168,7 @@
       if (Number.isFinite(botEntry) && botEntry > 0) {
         const short = botPosition.dir === "short";
         S.lines.pos.push(price.createPriceLine({ price: botEntry, color: short ? "#ff5c5c" : "#21c37a", lineWidth: 1, lineStyle: 2,
-          axisLabelVisible: true, title: short ? "SHORT ENTRY" : "LONG ENTRY" }));
+          axisLabelVisible: true, title: "ENTRY" }));
       }
       return;
     }
@@ -458,9 +470,9 @@
     for (const tr of trips) {
       const long = tr.dir === "long", eT = at(tr.entryT), xT = at(tr.exitT);
       if (eT != null) markers.push({ time: eT, position: long ? "belowBar" : "aboveBar", color: long ? "#21c37a" : "#ff5c5c", shape: long ? "arrowUp" : "arrowDown",
-        text: `${long ? "BUY" : "SHORT"} ${shn(tr.shares)} @ ${fpx(sym, tr.entryChart)}` });
+        text: long ? "BUY" : "SHORT" });
       if (xT != null) markers.push({ time: xT, position: long ? "aboveBar" : "belowBar", color: color(tr.pnl), shape: long ? "arrowDown" : "arrowUp",
-        text: `${long ? "SELL" : "COVER"} @ ${fpx(sym, tr.exitChart)}${tr.pnl != null ? " " + T.usd(tr.pnl) : ""}` });
+        text: `${long ? "SELL" : "COVER"}${tr.pnl != null ? " " + T.usd(tr.pnl) : ""}` });
       const pnl = tr.open ? (Number.isFinite(pos?.pnl) ? pos.pnl : T.tripPnl(tr, pos?.price)) : tr.pnl;
       const endT = tr.open ? last.time : xT, endPx = tr.open ? last.close : tr.exitChart;
       if (eT != null && endT != null && endT > eT && tr.entryChart > 0 && endPx > 0) segs.push({ open: tr.open, color: color(pnl), data: [{ time: eT, value: tr.entryChart }, { time: endT, value: endPx }] });
@@ -599,6 +611,7 @@
     $("botData").hidden = false;
 
     logLive(bot, d, prior);
+    if (!prior && bot.perfData) renderPerf(bot, bot.perfData); // add the global book once its numbers arrive
     const latest = d.trades?.[0];
     const previous = prior?.trades?.[0];
     const newFill = prior && latest && latest.id !== previous?.id && (!previous || latest.t >= previous.t);
@@ -657,7 +670,7 @@
   async function loadBotPerf(bot) {
     if (bot.perfAt && Date.now() - bot.perfAt < 30_000) return;
     bot.perfAt = Date.now();
-    try { const d = await api(PERF_API[bot.id], { signal: AbortSignal.timeout(9000) }); if (watchedBot === bot) renderPerf(bot, d); }
+    try { const d = await api(PERF_API[bot.id], { signal: AbortSignal.timeout(9000) }); if (watchedBot === bot) { bot.perfData = d; renderPerf(bot, d); } }
     catch { if (watchedBot === bot && !bot.perfHtml) $("botPerfBody").innerHTML = '<p class="empty">Performance is unavailable right now.</p>'; }
   }
 
