@@ -396,6 +396,96 @@
     const x = e.target.closest("[data-cancel]"); if (x) { x.disabled = true; try { await post("/api/mytrader/cancel", { id: x.dataset.cancel }); } catch (err) { alert(err.message); } loadAcct(); }
   };
 
+  // ---- paper bots (the server runs the same strategies as its automatic scheduler)
+  const BOTS = {
+    swing: { title: "Swing Trader", path: "/api/autopilot" },
+    day: { title: "Day Trader", path: "/api/daytrader" },
+    quant: { title: "Quant Trader", path: "/api/quanttrader" },
+  };
+  const botDialog = $("botDialog");
+  let watchedBot = null;
+
+  function botTable(title, headings, rows, empty = "") {
+    const header = headings.map((label) => `<th scope="col">${label}</th>`).join("");
+    const body = rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("");
+    return `<h3>${title}</h3>${rows.length ? `<div class="bot-table"><table aria-label="${title}"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>` : `<p class="empty">${empty}</p>`}`;
+  }
+
+  function renderBot(d) {
+    const status = d.status || "Bot status unavailable.";
+    if ($("botStatus").textContent !== status) $("botStatus").textContent = status;
+    $("botStatus").classList.remove("down");
+    const positions = d.positions || [];
+    const metrics = [["Equity", T.usd(d.value)], ["Cash", T.usd(d.cash)], ["Open positions", positions.length]];
+    if (d.diag?.lastTick) metrics.push(["Last check (ET)", when(d.diag.lastTick)]);
+    $("botSummary").innerHTML = metrics.map(([label, value]) => `<div><span>${label}</span><b>${value}</b></div>`).join("");
+    const strategy = d.strategy;
+    $("botStrategy").hidden = !strategy?.hypothesis;
+    $("botRules").textContent = strategy?.hypothesis || "";
+    $("botRuleList").innerHTML = (strategy?.changes || []).filter((rule) => !/^v\d+:|^Removed:/.test(rule)).map((rule) => `<li>${esc(rule)}</li>`).join("");
+
+    const pending = (d.orders || d.pending?.orders || []).map((order) => [esc(disp(order.sym)), esc(order.side || order.dir || "—"),
+      esc(order.status || order.why || d.pending?.why || (order.at ? `Expected ${when(order.at)} ET` : "Queued"))]);
+    const pnl = (n) => `<span class="mono ${cls(n)}">${T.usd(n)}</span>`;
+    const holdings = positions.map((p) => [esc(disp(p.sym)), p.dir === "short" ? "Short" : "Long", shn(p.shares),
+      fpx(p.sym, p.entry ?? p.cost), fpx(p.sym, p.price), pnl(p.pnl), esc(p.why || p.setup || "—")]);
+    const trades = (d.trades || []).slice(0, 30).map((t) => [`<span class="mono">${when(t.t)}</span>`, esc(t.side || "—"),
+      esc(disp(t.sym)), shn(t.shares), fpx(t.sym, t.price), pnl(t.pnl), esc(t.why || t.setup || "—")]);
+    const activity = (pending.length ? botTable("Pending strategy orders", ["Symbol", "Side", "Details"], pending) : "") +
+      botTable("Open positions", ["Symbol", "Side", "Shares", "Entry", "Mark", "P&L", "Signal"], holdings, "No open positions.") +
+      botTable("Recent paper fills", ["Time (ET)", "Action", "Symbol", "Shares", "Price", "P&L", "Reason"], trades, "No paper fills recorded yet.");
+    if (watchedBot.activity !== activity) {
+      $("botActivity").innerHTML = activity;
+      watchedBot.activity = activity;
+    }
+    $("botData").hidden = false;
+  }
+
+  async function loadBotActivity(bot) {
+    if (bot.loading) return;
+    bot.loading = true;
+    try {
+      const data = await api(BOTS[bot.id].path, { signal: AbortSignal.timeout(15_000) });
+      if (watchedBot === bot && botDialog.open) renderBot(data);
+    } catch (err) {
+      if (watchedBot === bot && botDialog.open) {
+        $("botStatus").textContent = `Could not refresh bot activity. ${err.message}`;
+        $("botStatus").classList.add("down");
+      }
+    } finally { bot.loading = false; }
+  }
+
+  $("paperBots").onclick = async (event) => {
+    const button = event.target.closest("[data-bot]");
+    if (!button || botDialog.open) return;
+    const bot = { id: button.dataset.bot };
+    watchedBot = bot;
+    $("botTitle").textContent = BOTS[bot.id].title;
+    $("botRun").classList.remove("down");
+    $("botRun").textContent = "Requesting a paper strategy check…";
+    $("botStatus").classList.remove("down");
+    $("botStatus").textContent = "Loading bot activity…";
+    $("botData").hidden = true;
+    $("botStrategy").open = false;
+    $("botBody").scrollTop = 0;
+    botDialog.showModal();
+    try {
+      const run = await api(`/api/trade/bot/run?id=${bot.id}`, { method: "POST", signal: AbortSignal.timeout(15_000) });
+      if (watchedBot === bot && botDialog.open) $("botRun").textContent = run.message;
+    } catch (err) {
+      if (watchedBot === bot && botDialog.open) {
+        $("botRun").textContent = `Could not start the strategy check. ${err.message}`;
+        $("botRun").classList.add("down");
+      }
+    }
+    if (watchedBot === bot && botDialog.open) loadBotActivity(bot);
+  };
+  function refreshWatchedBot() {
+    if (!document.hidden && botDialog.open && watchedBot) loadBotActivity(watchedBot);
+  }
+  document.addEventListener("visibilitychange", refreshWatchedBot);
+  setInterval(refreshWatchedBot, 15_000);
+
   // ---- start + live refresh
   renderCats(); markBars(); applyScale(); applyPanels(); renderOrder(); renderMarkets(); $("fav").textContent = S.fav.includes(S.sym) ? "★" : "☆";
   loadChart(true); loadAcct().then(() => { loadQuotes(); renderOrder(); });

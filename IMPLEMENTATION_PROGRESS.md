@@ -3,6 +3,10 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### My Trader navigation and Trade Desk paper bots (2026-12-02)
+- The Market Desk header opens Trade Desk. The AI Lab's My Trader button opens its account panel inline.
+- Swing, Day, and Quant buttons in the Trade Desk tool rail request a strategy check through the owner-only `/api/trade/bot/run` endpoint. The activity dialog shows each bot's rules, positions, pending strategy orders and recent paper fills. The checks use the normal market windows and risk limits.
+
 ### Trade Desk redesign: trading-platform layout, worldwide markets, stop loss / take profit, US-dollar conversion (2026-12-02)
 - Layout (owner's reference screenshot): tool rail (drawing tools, zoom, panel toggles), chart card (timeframes, chart type candles/bars/line/area, Indicators popover, market status, undo/redo for drawings, symbol search, screenshot, full screen; range bar 1d–5y with %, log, auto scales), markets panel, order / edit-position panel, account panel (Positions, Pending, Closed Positions, Balance, Trades; cash, open P&L, equity, in positions, buying power; Close all / winners / losers). Compact 12px base.
 - Markets: `MDTrade.CATALOG` (forex vs USD, index futures, world indexes view-only, commodities, crypto, US stocks/ETFs, country ETFs, London, Europe, Japan, Hong Kong, Canada, Australia, India, Korea/Taiwan) plus worldwide search. Sell / Buy columns are the account's own fill prices (last ∓ modeled cost); the free feed has no bid/ask, so none is shown.

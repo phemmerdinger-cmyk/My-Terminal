@@ -4000,6 +4000,21 @@ if (DEPLOY.runJobs) setTimeout(() => {
     process.env.AP_TEST ? 15_000 : 60_000);
 }, process.env.AP_TEST ? 8000 : 90_000);
 
+const TRADE_BOT_RUNNERS = new Map([
+  ["swing", { tick: apTick, busy: () => apBusy }],
+  ["day", { tick: dtTick, busy: () => dtBusy }],
+  ["quant", { tick: qtTick, busy: () => qtBusy }],
+]);
+
+function runTradeBot(res, bot) {
+  const runner = TRADE_BOT_RUNNERS.get(bot);
+  if (!runner) return send(res, 400, { error: "Choose Swing Trader, Day Trader, or Quant Trader." });
+  if (runner.busy()) return send(res, 200, { ok: true, bot, status: "busy", message: "This bot is already checking its strategy." });
+  if (!onDuty()) return send(res, 200, { ok: true, bot, status: "waiting", message: "Outside bot work hours. The bot will resume on its regular schedule." });
+  runner.tick(); // Uses the same market, signal, quote and risk checks as the scheduled run.
+  return send(res, 202, { ok: true, bot, status: "started", message: "Strategy check started. The bot places paper orders only when its rules and trading window allow." });
+}
+
 
 // ---------------------------------------------------------------- live money (both bots, marked to market every few seconds)
 // While someone has the AI vs S&P page open, the server fetches live prices for every stock the bots hold — one batched
@@ -5106,7 +5121,15 @@ async function handle(req, res) {
         const act = DM.access({ mode: DEPLOY.mode, path: u.pathname, owner, token, isPublic: isPublicApi(u, req), ownerSite: DEPLOY.ownerSite });
         if (act === "notfound") return send(res, 404, { error: "Not found" });
         if (act === "deny") return send(res, 401, { error: "This part of Market Desk is private.", code: "private" });
+        const tradeBotRun = u.pathname === "/api/trade/bot/run";
+        if (tradeBotRun) {
+          if (req.method !== "POST") return send(res, 405, { error: "Use POST to run a paper bot." }, "application/json", { Allow: "POST" });
+          if (["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) {
+            return send(res, 403, { error: "Open Trade Desk to run a paper bot." });
+          }
+        }
         if (act === "proxy") return proxyToPublic(req, res, u);
+        if (tradeBotRun) return runTradeBot(res, u.searchParams.get("id"));
         if (u.pathname === "/api/login" && req.method === "POST") {
           let pw = ""; try { pw = (await readBody(req)).password; } catch {}
           const r = siteLogin(req, pw);

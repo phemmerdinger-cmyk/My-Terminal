@@ -79,6 +79,9 @@ header{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(33,195,122,.6)}70%{box-shadow:0 0 0 7px rgba(33,195,122,0)}100%{box-shadow:0 0 0 0 rgba(33,195,122,0)}}
 .iconbtn{background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:5px 9px;cursor:pointer;font-size:12px;color:var(--muted)}
 .iconbtn.on{color:var(--amber);border-color:var(--amber)}
+#tradeBtn{white-space:nowrap}
+@media(max-width:1120px){html:not(.viewonly) body>header .hstat{gap:8px}html:not(.viewonly) body>header .cmd-btn{min-width:0}html:not(.viewonly) body>header .cmd-btn .lbl{display:none}}
+@media(max-width:880px){html:not(.viewonly) body>header .hstat .hide-sm{display:none}}
 
 /* tape */
 .tape{overflow:hidden;border-bottom:1px solid var(--line);background:#0d1014;white-space:nowrap}
@@ -897,6 +900,11 @@ a.iconbtn{text-decoration:none;display:inline-flex;align-items:center;gap:4px}
   .hstat .hide-sm{display:none}
   .hstat{gap:8px;min-width:0;flex-shrink:1} #diLbl{display:none} .di-btn .dl{font-size:10px}
   #spBtn{font-size:0;padding:5px 8px} #spBtn .sp-ico{font-size:15px} /* icon-only on phones so the header fits */
+  @media (max-width:580px){
+    html:not(.viewonly) body>header{height:auto;min-height:46px;flex-wrap:wrap;gap:6px 8px;padding:4px 12px}
+    html:not(.viewonly) body>header .hstat{flex-basis:100%;justify-content:flex-end;margin-left:0}
+    #tradeBtn .tlong{display:none}
+  }
   @media (max-width:430px){ .brand span{display:none} .brand{min-width:0} header{gap:8px} }
   .cmd-btn{min-width:0} .cmd-btn .lbl,.cmd-btn kbd{display:none}
   .search{width:100%;margin-left:0}
@@ -1536,6 +1544,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del,html.viewonly
     <button class="iconbtn" id="installBtn" hidden title="Install Market Desk as an app">⤓ Install app</button>
     <button class="iconbtn sp-btn no-vo" id="spBtn" type="button" title="Send the analyst to examine this page and write a report" onclick="window.spiderScan&&spiderScan()"><span class="sp-ico">🔎</span> Analyst</button>
     <a class="iconbtn" id="hqBtn" href="#" target="_blank" rel="noopener" title="Bot HQ: what every bot and the analyst are working on" hidden>HQ</a>
+    <a class="iconbtn no-vo" id="tradeBtn" href="/trade" aria-label="Trade Desk" title="Open My Trader in Trade Desk"><span>Trade<span class="tlong"> Desk</span></span></a>
     <button class="iconbtn" id="briefBtn" title="Morning brief: overnight research, bot plans, earnings and risk flags" aria-label="Morning brief" hidden>☀</button>
     <button class="iconbtn" id="syncBtn" title="Sync across your devices">☁ <span id="syncLbl">Sync</span></button>
     <a class="iconbtn no-vo" id="logoutBtn" href="/logout" title="Sign out of your private site">⎋ <span class="tlong">Sign out</span></a>
@@ -3859,7 +3868,7 @@ async function apLoadView(){
   if(BOTS.sel==="me"){ const a=document.activeElement; if(window.mtRender&&!(a&&a.closest&&a.closest("#mtForm"))) mtRender(d); else if(!window.mtRender) $("apBox").innerHTML='<div class="ap-empty"><span class="spin"></span> Loading…</div>'; }
   else if(BOTS.sel==="day") dtRender(d); else if(BOTS.sel==="quant") qtRender(d); else apRender(d);
 }
-$("apSwitch").onclick=e=>{const b=e.target.closest("[data-bot]"); if(!b) return; if(b.dataset.bot==="me"&&!VIEW){ location.href="/trade"; return; } /* My Trader opens the full-screen trading page */ BOTS.sel=b.dataset.bot; try{localStorage.setItem("md_bot",BOTS.sel);}catch{} botSwitch(); botNotepad(); const d=BOTS.d[BOTS.sel]; if(d){ if(BOTS.sel==="me"){ if(window.mtRender) mtRender(d); } else if(BOTS.sel==="day") dtRender(d); else if(BOTS.sel==="quant") qtRender(d); else apRender(d); } else apLoadView(); };
+$("apSwitch").onclick=e=>{const b=e.target.closest("[data-bot]"); if(!b) return; BOTS.sel=b.dataset.bot; try{localStorage.setItem("md_bot",BOTS.sel);}catch{} botSwitch(); botNotepad(); const d=BOTS.d[BOTS.sel]; if(d){ if(BOTS.sel==="me"){ if(window.mtRender) mtRender(d); } else if(BOTS.sel==="day") dtRender(d); else if(BOTS.sel==="quant") qtRender(d); else apRender(d); } else apLoadView(); };
 setInterval(()=>{ if(S.tab==="aitrade"&&!document.hidden) apLoadView(); },60_000);
 /* ---------- live money: a tiny snapshot every ~2.5 s, numbers updated in place (no re-render, no layout shift) ---------- */
 var LIVE={d:null,fail:0,timer:null,hist:{swing:[],day:[]},shown:{}};

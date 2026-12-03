@@ -20,7 +20,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 
 /* rail */
-.rail{grid-area:rail;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 0;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.rail{grid-area:rail;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 0;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow-y:auto;scrollbar-width:thin}
 .rail-logo{display:flex;flex-direction:column;align-items:center;gap:3px;text-decoration:none;margin-bottom:6px}
 .rail-logo .paper{font:800 8px var(--mono);letter-spacing:.08em;color:#000;background:var(--amber);border-radius:3px;padding:1px 4px}
 .rail-grp{display:flex;flex-direction:column;gap:3px}
@@ -126,6 +126,34 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer}
 .bal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;background:var(--line)}.bal div{background:var(--card);padding:9px 10px}
 .bal span{display:block;color:var(--dim);font:700 9.5px var(--mono);letter-spacing:.06em}.bal b{font:600 15px var(--mono)}
 .rules{padding:8px 10px;color:var(--dim);line-height:1.5}
+
+/* Paper bot controls and activity */
+.bots-rail button{font:700 10px var(--mono);color:var(--amber);border-color:var(--line2)}
+.bots-rail button:hover,.bots-rail button:focus-visible{border-color:var(--orange);color:var(--amber)}
+.bot-dialog{width:min(820px,calc(100% - 24px));max-height:min(720px,calc(100% - 24px));margin:auto;padding:0;border:1px solid var(--line2);border-radius:8px;background:var(--card);color:var(--text);font-size:13px}
+.bot-dialog[open]{display:flex;flex-direction:column}
+.bot-dialog::backdrop{background:#000b}
+.bot-heading{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.bot-heading h2{margin:0;font-size:18px}.bot-heading form{margin-left:auto}
+.bot-mode{color:var(--amber);font:700 10px var(--mono);text-transform:uppercase;letter-spacing:.05em}
+.bot-run{margin:0;padding:9px 16px;background:var(--sel);color:var(--amber);overflow-wrap:anywhere}
+.bot-run.down{color:var(--down)}
+.bot-body{min-height:0;overflow:auto;padding:12px 16px 16px}
+.bot-status{margin:0 0 10px;overflow-wrap:anywhere}
+.bot-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:1px;border:1px solid var(--line);background:var(--line)}
+.bot-summary div{padding:7px 9px;background:var(--card2)}
+.bot-summary span{display:block;color:var(--dim);font-size:11px}
+.bot-summary b{font:600 13px var(--mono)}
+.bot-strategy{padding:10px 0;color:var(--dim)}
+.bot-strategy summary{color:var(--text);font-weight:600;cursor:pointer}
+.bot-strategy p,.bot-strategy ul{margin:6px 0 0}.bot-strategy ul{padding-left:20px}
+.bot-body h3{margin:12px 0 5px;font-size:13px}
+.bot-table{overflow:auto}
+.bot-table table{width:100%;border-collapse:collapse;text-align:left}
+.bot-table th,.bot-table td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+.bot-table th{color:var(--dim);font-weight:600;white-space:nowrap}
+.bot-table .mono{white-space:nowrap}
+.bot-body .empty{margin:0;padding:3px 0;color:var(--dim)}
 
 @media (max-width:1100px){
   html,body{overflow:auto}

@@ -29,6 +29,12 @@
       <button data-panel="order" class="on" title="Order / position">⇅</button>
       <button data-panel="account" class="on" title="Account">▤</button>
     </div>
+    <div class="rail-lab" aria-hidden="true">BOTS</div>
+    <div class="rail-grp bots-rail" id="paperBots" role="group" aria-label="Paper trading bots">
+      <button type="button" data-bot="swing" aria-label="Run Swing Trader" aria-haspopup="dialog" title="Run Swing Trader">SWG</button>
+      <button type="button" data-bot="day" aria-label="Run Day Trader" aria-haspopup="dialog" title="Run Day Trader">DAY</button>
+      <button type="button" data-bot="quant" aria-label="Run Quant Trader" aria-haspopup="dialog" title="Run Quant Trader">QNT</button>
+    </div>
     <a class="rail-exit" href="/" title="Back to Market Desk">⇦</a>
   </nav>
 
@@ -88,6 +94,26 @@
     <div class="abody" id="abody"></div>
   </section>
 </div>
+<dialog class="bot-dialog" id="botDialog" aria-labelledby="botTitle">
+  <div class="bot-heading">
+    <h2 id="botTitle"></h2>
+    <span class="bot-mode">Paper trading</span>
+    <form method="dialog"><button class="tbtn" autofocus>Close</button></form>
+  </div>
+  <p class="bot-run" id="botRun" role="status"></p>
+  <div class="bot-body" id="botBody">
+    <p class="bot-status" id="botStatus" role="status"></p>
+    <div class="bot-data" id="botData" hidden>
+      <div class="bot-summary" id="botSummary"></div>
+      <details class="bot-strategy" id="botStrategy" hidden>
+        <summary>Strategy rules</summary>
+        <p id="botRules"></p>
+        <ul id="botRuleList"></ul>
+      </details>
+      <div id="botActivity"></div>
+    </div>
+  </div>
+</dialog>
 <script src="/desk-store.js"></script>
 <script src="/instruments-core.js"></script>
 <script src="/trade-core.js"></script>

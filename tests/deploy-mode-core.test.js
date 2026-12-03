@@ -42,7 +42,7 @@ test("public mode: no sign-in, no Claude, owner routes only with the desk token"
   for (const p of ["/api/predict", "/api/ask", "/api/unlock"]) {
     assert.equal(a(p), "notfound"); assert.equal(a(p, { token: true }), "notfound"); // Claude never runs here
   }
-  for (const p of ["/api/sync", "/api/desk", "/api/web/status", "/api/quanttrader/run", "/api/system/health"]) {
+  for (const p of ["/api/sync", "/api/desk", "/api/web/status", "/api/quanttrader/run", "/api/trade/bot/run", "/api/system/health"]) {
     assert.equal(a(p), "notfound");
     assert.equal(a(p, { owner: true }), "notfound"); // a cookie means nothing on the public server
     assert.equal(a(p, { token: true }), "serve");
@@ -52,7 +52,7 @@ test("public mode: no sign-in, no Claude, owner routes only with the desk token"
 test("local mode serves everything itself except routes whose state lives with the bots", () => {
   const a = (path) => DM.access({ mode: "local", path });
   for (const p of ["/api/news", "/api/predict", "/api/ask", "/api/quotes", "/api/financials"]) assert.equal(a(p), "serve");
-  for (const p of ["/api/autopilot", "/api/daytrader/restore", "/api/sync", "/api/desk", "/api/web/briefings", "/api/pub/archive"]) assert.equal(a(p), "proxy");
+  for (const p of ["/api/autopilot", "/api/daytrader/restore", "/api/trade/bot/run", "/api/sync", "/api/desk", "/api/web/briefings", "/api/pub/archive"]) assert.equal(a(p), "proxy");
   assert.equal(a("/api/pub/hist"), "serve"); // plain market data is fetched locally
 });
 
@@ -119,6 +119,9 @@ test("owner site: a public server with SITE_PASSWORD serves the full desk behind
   assert.equal(a({ path: "/api/quotes" }), "deny");
   assert.equal(a({ path: "/api/quotes", owner: true }), "serve");
   assert.equal(a({ path: "/api/autopilot", token: true }), "serve");
+  assert.equal(a({ path: "/api/trade/bot/run" }), "deny");
+  assert.equal(a({ path: "/api/trade/bot/run", owner: true }), "serve");
+  assert.equal(D.hqAccess({ path: "/api/trade/bot/run", method: "POST", owner: true }), "notfound");
   assert.equal(D.access({ mode: "public", path: "/api/login" }), "notfound"); // unchanged without the password
   assert.equal(D.access({ mode: "public", path: "/api/quotes" }), "notfound");
   assert.equal(D.pageRedirect("public", "/", true), null);

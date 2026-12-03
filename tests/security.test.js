@@ -97,6 +97,18 @@ test("the bot pages' data routes answer (no server errors)", async () => {
   }
 });
 
+test("Trade Desk paper-bot runs require an owner, POST and a known bot", async () => {
+  const run = "/api/trade/bot/run";
+  const post = (id, headers) => fetch(BASE + run + "?id=" + id, { method: "POST", headers });
+  assert.equal((await post("swing")).status, 401);
+  const cookie = (await login("test-site-password-123")).headers.get("set-cookie").split(";")[0];
+  const wrongMethod = await get(run + "?id=swing", { cookie });
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.headers.get("allow"), "POST");
+  assert.equal((await post("swing", { cookie, "sec-fetch-site": "cross-site" })).status, 403);
+  assert.equal((await post("constructor", { cookie })).status, 400);
+});
+
 test("My Trader: visitors can't trade; the owner's order is checked, queued without a fresh price, and cancellable", async () => {
   const post = (p, body, h = {}) => fetch(BASE + p, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", ...h }, body: JSON.stringify(body) });
   assert.equal((await post("/api/mytrader/order", { side: "BUY", sym: "AAPL", shares: 1 })).status, 401);
