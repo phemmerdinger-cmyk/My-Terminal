@@ -41,6 +41,7 @@
   // ---------------------------------------------------------------- navigation
   document.querySelectorAll("nav.side [data-v]").forEach((b) => (b.onclick = () => show(b.dataset.v)));
   function show(v) {
+    if (v === "bot" && !Object.hasOwn(SEATS, D.botId)) v = "room";
     if (isFlowView(D.view) && !isFlowView(v)) resetFlowEvents();
     D.view = v;
     document.querySelectorAll("nav.side [data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
@@ -56,12 +57,12 @@
 
   // ---------------------------------------------------------------- data
   async function loadBots() {
-    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor"];
+    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor", "hq/desk-work"];
     const res = await Promise.allSettled(names.map((n) => get("/api/" + n)));
     // a request that fails (e.g. while the public server restarts after an update) keeps the last good answer
     const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor"], prev = D.raw || {};
     const v = (i) => (res[i].status === "fulfilled" ? res[i].value : prev[keys[i]] || null);
-    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9) };
+    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: res[10].status === "fulfilled" ? res[10].value : null };
     const bad = res.filter((r) => r.status === "rejected");
     $("errBox").innerHTML = bad.length === names.length ? `<div class="err">Bot HQ can't reach the bots (${h(bad[0].reason && bad[0].reason.message)}). Keep Market Desk running, or sign in.</div>` : "";
     D.bots = [C.fromMain("swing", D.raw.swing), C.fromMain("day", D.raw.day), C.fromMain("quant", D.raw.quant), ...C.fromLab(D.raw.lab)].filter(Boolean);
@@ -98,7 +99,7 @@
   // Pre-Market Desk: real pre-market / after-hours prints and what the bots do with them
   function pmHtml() {
     const p = D.pm; if (!p) return `<div class="card" style="margin-top:12px"><div class="ch">Pre-Market Desk</div><div class="cb">${D.pmErr ? `<div class="err">${h(D.pmErr)}</div>` : '<div class="empty">Loading…</div>'}</div></div>`;
-    const r = p.report, ph = { pre: "PRE-MARKET · LIVE", after: "AFTER-HOURS · LIVE", off: "OFF · next run 6:00 AM ET" }[p.phase] || p.phase;
+    const r = p.report, ph = { pre: "PRE-MARKET", after: "AFTER-HOURS", off: "OUTSIDE U.S. EXTENDED HOURS" }[p.phase] || p.phase;
     const pct = (x) => `<span class="mono ${x >= 0 ? "up" : "down"}">${x >= 0 ? "+" : ""}${x.toFixed(2)}%</span>`;
     const list = (a) => a.length ? a.slice(0, 10).map((x) => `<div class="row"><span>${h(x.sym)} <span class="dim">${h(x.name || "")}</span></span><span class="mono">$${x.price.toFixed(2)} ${pct(x.gapPct)}</span></div>`).join("") : '<div class="note">None at ±2% or more.</div>';
     return `<div class="card" style="margin-top:12px"><div class="ch">Pre-Market Desk <em>· ${h(ph)}${r ? ` · scanned ${h(when(r.t))} · ${r.live} with live prints` : ""}</em></div><div class="cb">
@@ -239,20 +240,21 @@
 
   // ---------------------------------------------------------------- top bar + tape
   function top() {
-    const sp = D.spider, run = sp && sp.running;
-    $("pSpider").className = "pill hs " + (run ? "busy" : sp ? "on" : ""); $("pSpider").lastChild.textContent = run ? "ANALYST reads" : sp ? "ANALYST idle" : "ANALYST offline";
-    const open = D.raw.swing && D.raw.swing.marketOpen; $("pBots").className = "pill hs " + (open ? "on" : D.bots.length ? "busy" : "");
-    // agent hours come from the server (/api/health duty): 24/7 by default, Mon–Fri 6 AM–5 PM ET only if ALWAYS_ON=0
-    const sd = D.duty, allDay = !sd || sd.hours === "24/7";
-    const et = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date()).map((x) => [x.type, x.value]));
-    const mins = (+et.hour % 24) * 60 + +et.minute, duty = sd ? !!sd.on : allDay || (!["Sat", "Sun"].includes(et.weekday) && mins >= 360 && mins < 1020);
-    $("pBots").title = allDay ? "Agents run 24/7 on the server, so your computer can be off. 9:30 AM–4:00 PM ET is US-market time; other hours they trade global markets." : "Agent hours: Mon–Fri 6:00 AM–5:00 PM ET. They run on the server, so your computer can be off.";
-    $("pBots").lastChild.textContent = !duty ? `${D.bots.length} BOTS off duty · back 6:00 AM ET (Mon–Fri)` : allDay ? `${D.bots.length} BOTS on · 24/7 · ${open ? "US market open" : "global markets"}` : `${D.bots.length} BOTS ${open ? "trading" : "on duty · waiting for the open"} · 6 AM–5 PM ET`;
+    const sp = D.spider, run = sp && sp.running, work = D.raw.work;
+    const analyst = work?.enabled ? work.desks?.spider : null;
+    const reading = run || analyst?.state === "running";
+    $("pSpider").className = "pill hs " + (reading ? "busy" : sp ? "on" : "");
+    $("pSpider").lastChild.textContent = reading ? "ANALYST working" : analyst?.state === "error" ? "ANALYST check failed" : analyst ? "ANALYST scheduled" : sp ? "ANALYST connected" : "ANALYST unavailable";
+    $("pBots").className = "pill hs " + (work?.enabled ? "on" : "");
+    $("pBots").title = "Recurring desk checks run on the server.";
+    $("pBots").lastChild.textContent = work?.enabled
+      ? `${Object.keys(work.desks || {}).length} DESKS · ${work.aroundTheClock === false ? (work.onDuty === false ? "OUTSIDE WORK HOURS" : "WORK HOURS") : "24/7 SCHEDULE"}`
+      : work?.enabled === false ? "DESK SCHEDULER OFF" : "DESK SCHEDULE UNAVAILABLE";
     $("sJobs").textContent = fmtN(sp && sp.stats ? sp.stats.total : null);
     const paused = gates().filter((g) => g.status === "fail").length, vetoes = checks().filter((c) => c.verdict === "veto").length;
     $("sDec").textContent = paused + vetoes; $("nDec").textContent = paused + vetoes; $("nRules").textContent = RULES.length;
     $("resDot").className = "dot" + (run ? " on" : "");
-    $("footState").textContent = run ? "brain running" : sp ? "brain idle" : "brain offline";
+    $("footState").textContent = reading ? "analyst working" : analyst ? "analyst checks scheduled" : sp ? "analyst connected" : "analyst unavailable";
   }
   setInterval(() => { $("clock").innerHTML = new Date().toLocaleTimeString("en-US", { timeZone: "America/New_York", hour12: false }) + "<small>ET</small>"; }, 1000);
   function events() {
@@ -420,7 +422,7 @@
     const a = agents().find((x) => x.id === D.botId && !x.open) || agents()[0]; if (!a) return;
     if (light && a.id !== "spider") return;
     const el = $("botPage"), head = `<div class="card"><div class="bothead"><button class="gback" style="position:static;margin-right:4px" id="bpBack">‹ agent room</button><div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ff991f" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></div>
-      <div><h2>${h(a.name)}</h2><p>${h(a.role)}</p></div><div class="st"><span class="tag ${a.busy ? "warn" : ""}">${a.busy ? "working" : "idle"}</span><div style="margin-top:6px">${h(String(a.now).slice(0, 80))}</div></div></div></div>`;
+      <div><h2>${h(a.name)}</h2><p>${h(a.role)}</p></div><div class="st"><span class="tag ${a.busy ? "warn" : a.status === "check failed" ? "bad" : ""}">${h(a.status)}</span><div style="margin-top:6px">${h(a.headline)}</div></div></div></div>`;
     let body = "";
     if (a.id === "spider") {
       const sp = D.spider || {}, run = sp.running;
@@ -447,7 +449,7 @@
       const dk = D.raw.desk;
       body = `<div class="card" style="margin-top:12px"><div class="ch">Its research <em>· the shared risk budget</em></div><div class="cb">${dk ? `<div class="row"><span>Mode</span><b style="font-weight:500">${h(dk.mode)}</b></div><div class="row"><span>Why</span><span class="muted">${h(dk.reason || "")}</span></div>${dk.state ? `<div class="row"><span>Daily loss</span><span class="mono">${money(dk.state.dailyLoss)} of ${money(dk.policy && dk.policy.hardDaily)}</span></div><div class="row"><span>Drawdown from high</span><span class="mono">${money(dk.state.drawdown)} of ${money(dk.policy && dk.policy.peakStop)}</span></div>` : ""}${dk.exposure ? `<div class="row"><span>Open stop risk</span><span class="mono">${money(dk.exposure.stopRisk)}</span></div>` : ""}` : '<div class="empty">Desk risk unavailable.</div>'}</div></div>`;
     }
-    el.innerHTML = head + body;
+    el.innerHTML = head + deskWorkCard(a.work) + body;
     $("bpBack").onclick = () => show("room");
     if (a.id === "hof") loadDr(); else if (a.id === "premarket") loadPm(); else if (a.id === "fixer") loadGh();
     if (a.b && $("bpDetail")) { botDetail(a.b, $("bpDetail"), () => botPage()); const dup = $("bpDetail").querySelector(".head"); if (dup) dup.closest(".card").remove(); }
@@ -621,29 +623,35 @@
   }
 
   // ---------------------------------------------------------------- AGENT ROOM (2.5D, drawn in code)
-  // Two banks of cubicles (2 desks wide × 3 deep, partitions between them) with an open aisle down the middle and open
+  // Two banks of cubicles with an open aisle down the middle and open
   // floor at the front, where the Analyst's hub desk feeds everyone. Desks are 2.6 × 1.3; rows are 3 apart.
   const SEATS = { premarket: [-4.6, -4.2], swing: [-2.0, -4.2], day: [2.0, -4.2], brief: [4.6, -4.2],
     scout: [-4.6, -1.2], coach: [-2.0, -1.2], hof: [2.0, -1.2], fixer: [4.6, -1.2],
-    predictor: [-4.6, 1.8], quant: [-2.0, 1.8], risk: [2.0, 1.8], research: [4.6, 1.8],
+    quant: [-2.0, 1.8], risk: [2.0, 1.8], research: [4.6, 1.8],
     spider: [0, 4.6] };
   function agents() {
-    return agentList().map((a) => (SEATS[a.id] ? { ...a, x: SEATS[a.id][0], z: SEATS[a.id][1], cube: a.id !== "spider" } : a));
+    return agentList().map((a) => {
+      const [x, z] = SEATS[a.id];
+      const work = D.raw.work?.enabled ? D.raw.work.desks?.[a.id] : null;
+      const busy = a.busy || work?.state === "running";
+      const status = busy ? "working" : work?.state === "error" ? "check failed" : work ? (D.raw.work.onDuty === false ? "outside work hours" : "scheduled") : "status unavailable";
+      return { ...a, x, z, cube: a.id !== "spider", busy, status, work, headline: a.busy ? a.now : work?.task || a.now };
+    });
   }
   function agentList() {
-    const sp = D.spider || {}, bot = (id) => D.bots.find((x) => x.id === id), lab = D.bots.filter((x) => x.group === "lab"), open = !!(D.raw.swing && D.raw.swing.marketOpen);
-    const botAgent = (id, name, role, x, z, next) => { const b = bot(id); return { id, name, role, x, z, b, busy: !!(b && (b.plans.length || open)),
+    const sp = D.spider || {}, bot = (id) => D.bots.find((x) => x.id === id);
+    const botAgent = (id, name, role, next) => { const b = bot(id); return { id, name, role, b,
       now: b ? (b.plans.length ? `Queued ${b.plans.length} order${b.plans.length > 1 ? "s" : ""}: ${b.plans.slice(0, 3).map((o) => `${o.side} ${o.sym}`).join(", ")}` : b.positions.length ? `Watching ${b.positions.length} open position${b.positions.length > 1 ? "s" : ""}` : "Waiting for a setup") : "Offline",
       why: b ? b.detail || b.status : "", found: b && b.trades[0] ? `Last trade: ${b.trades[0].side} ${b.trades[0].sym} — ${String(b.trades[0].why || "").slice(0, 120)}` : "No trades yet", next }; };
     return [
-      { id: "spider", name: "ANALYST", role: "researcher · SEC filings, news, earnings, macro", x: 0, z: 0, busy: !!sp.running,
-        now: sp.running ? sp.running.label : "Idle", why: sp.running ? sp.running.note || sp.running.phase || "" : "Waiting for its next scheduled job",
+      { id: "spider", name: "ANALYST", role: "researcher · SEC filings, news, earnings, macro", busy: !!sp.running,
+        now: sp.running ? sp.running.label : "Between research jobs", why: sp.running ? sp.running.note || sp.running.phase || "" : "Researches SEC filings, news, earnings and macro releases.",
         found: (sp.recent || [])[0] ? `${sp.recent[0].label}${sp.recent[0].summary ? " — " + sp.recent[0].summary : ""}` : "—", next: (sp.queue || [])[0] ? sp.queue[0].label : "Nothing queued", jobs: sp.recent || [] },
-      botAgent("swing", "SWING BOT", "trader · RSI(2) pullbacks in 45 large caps, holds up to 10", -4.2, -2.4, "Decides at the opening bell on completed daily closes; 8% stop checked every minute."),
-      botAgent("day", "DAY TRADER", "trader · 5-minute opening range breakout on SPY, QQQ, IWM, DIA", 4.2, -2.4, "Trades once per ETF right after 9:35; out by the close."),
-      botAgent("quant", "QUANT", "allocator · time-series momentum across 8 asset classes", -4.2, 2.4, "Plans its rebalance after the close; fills at the next open."),
+      botAgent("swing", "SWING BOT", "trader · RSI(2) pullbacks in 45 large caps, holds up to 10", "Decides at the opening bell on completed daily closes; 8% stop checked every minute."),
+      botAgent("day", "DAY TRADER", "trader · 5-minute opening range breakout on SPY, QQQ, IWM, DIA", "Trades once per ETF right after 9:35; out by the close."),
+      botAgent("quant", "QUANT", "allocator · time-series momentum across 8 asset classes", "Plans its rebalance after the close; fills at the next open."),
       ...moreAgents(),
-      { id: "risk", name: "RISK DESK", role: "guard · loss stop, drawdown lock, exposure", x: 0, z: 4.6, busy: !!(D.raw.desk && D.raw.desk.mode !== "armed"),
+      { id: "risk", name: "RISK DESK", role: "guard · loss stop, drawdown lock, exposure",
         now: D.raw.desk ? `${D.raw.desk.mode}: ${D.raw.desk.reason || ""}` : "—", why: "One shared risk budget for every bot.",
         found: D.raw.desk && D.raw.desk.state ? `Daily loss ${money(D.raw.desk.state.dailyLoss)} · drawdown ${money(D.raw.desk.state.drawdown)}` : "—", next: "Approves or shrinks every new entry." },
       coachAgent(),
@@ -652,41 +660,32 @@
   // Every other bot on Market Desk and Bot HQ (My Trader is the owner, not a bot, so it stays out of the room)
   function moreAgents() {
     const dr = D.raw.doctor, hf = dr && dr.headOfFinance, pm = D.pm, b = D.raw.brief, sp = D.spider || {};
-    const preds = predDb(), graded = preds.filter((e) => e.final && e.priceAt), right = graded.filter((e) => predOk(e)).length;
     const scout = (sp.recent || []).filter((j) => j.type === "strategy_scout" || /strateg/i.test(j.label || ""));
     const gh = D.gh || {}, openIss = (gh.issues || []).filter((i) => i.state === "open");
     const gap = pm && pm.report ? [...(pm.report.up || []), ...(pm.report.down || [])].sort((x, y) => Math.abs(y.gapPct) - Math.abs(x.gapPct))[0] : null;
     return [
-      { id: "hof", name: "HEAD OF FINANCE", role: "manager · reviews every bot, fixes what breaks, escalates the rest", x: 4.2, z: 2.4, busy: !!(hf && hf.status && hf.status.level !== "ok"),
-        now: hf && hf.status ? hf.status.text : "Waiting for its first review", why: "Every 10 minutes on weekdays it checks that each bot is doing its job, fixes problems itself (up to 3 tries), hands real code bugs to the code fixer, and leaves safety calls to you.",
-        found: hf && hf.log && hf.log[0] ? hf.log[0].text : "Nothing has needed fixing yet.", next: "Next review within 10 minutes (Mon–Fri 6:00 AM–5:00 PM ET)." },
-      { id: "premarket", name: "PRE-MARKET DESK", role: "scout · gaps before the open and after the close", x: -4.2, z: -4.8, busy: !!(pm && pm.phase && pm.phase !== "off"),
-        now: pm ? (pm.phase === "off" ? "Off until 6:00 AM ET" : pm.phase === "pre" ? "Scanning pre-market trades" : "Scanning after-hours trades") : "—",
+      { id: "hof", name: "HEAD OF FINANCE", role: "manager · reviews every bot, fixes what breaks, escalates the rest",
+        now: hf && hf.status ? hf.status.text : "Waiting for its first review", why: "Checks that each bot is doing its job, retries automatic fixes up to three times, sends code bugs to the Code Fixer, and leaves safety calls to you.",
+        found: hf && hf.log && hf.log[0] ? hf.log[0].text : "Nothing has needed fixing yet.", next: "Runs on the recurring desk schedule." },
+      { id: "premarket", name: "PRE-MARKET DESK", role: "scout · gaps before the open and after the close",
+        now: pm ? (pm.phase === "off" ? "Outside U.S. extended hours" : pm.phase === "pre" ? "U.S. pre-market session" : "U.S. after-hours session") : "—",
         why: "Watches real pre-market and after-hours trades, warns when a bot's holding gaps, and keeps the swing bot out of big gappers right after the open.",
-        found: gap ? `Biggest gap: ${gap.sym} ${gap.gapPct >= 0 ? "+" : ""}${gap.gapPct.toFixed(1)}%` : "No big gaps in its last scan.", next: "Every 5 minutes, 6:00–9:30 AM and 4:00–5:00 PM ET." },
-      { id: "brief", name: "MORNING BRIEF", role: "writer · your overnight report", x: 4.2, z: -4.8, busy: false,
+        found: gap ? `Biggest gap: ${gap.sym} ${gap.gapPct >= 0 ? "+" : ""}${gap.gapPct.toFixed(1)}%` : "No big gaps in its last scan.", next: "Extended-hours gap scans run every five minutes during their market windows." },
+      { id: "brief", name: "MORNING BRIEF", role: "writer · your overnight report",
         now: b ? `${(b.overnight || []).length} overnight items · ${(b.flags || []).length} risk flags` : "—", why: "Writes your morning report: what came in overnight, what each bot plans for the open, and the risk flags.",
-        found: b && b.overnight && b.overnight[0] ? b.overnight[0].headline : "Nothing new since the close.", next: "Ready every weekday morning; it updates as the analyst and the bots run." },
-      { id: "predictor", name: "CLAUDE PREDICTOR", role: "analyst · two-week stock calls you ask for", x: -4.2, z: 4.8, busy: false,
-        now: preds.length ? `${preds.length} predictions saved · ${graded.length} graded` : "No predictions saved on this device yet",
-        why: "When you ask, Claude makes a bullish / neutral / bearish two-week call on a stock from live prices, a year of history and the latest headlines. Each call is locked, then graded against the real close two weeks later.",
-        found: graded.length ? `${Math.round((right / graded.length) * 100)}% right after two weeks (${right} of ${graded.length})` : "No call is two weeks old yet.", next: "Only runs when you ask (behind your Claude password and daily budget)." },
-      { id: "research", name: "RESEARCH ASSISTANT", role: "analyst · answers your market questions", x: 4.2, z: 4.8, busy: false,
-        now: "Ready for questions in AI Lab → Research Assistant", why: "Answers questions about stocks, your portfolio and the market in plain English, using the site's live data. It uses the free Gemini tier on the server (Claude only behind your password).",
-        found: "Your conversations stay in the AI Lab tab.", next: "Only runs when you ask." },
-      { id: "scout", name: "STRATEGY SCOUT", role: "researcher · new quant and hedge-fund strategy research", x: -2.1, z: 0.2, busy: scout.some((j) => j.status === "running"),
-        now: scout[0] ? `Last run ${when(scout[0].started)}` : "Waiting for its next run", why: "A Analyst job that reads new quant-finance and hedge-fund research feeds and saves strategy ideas worth backtesting in the Quant Lab.",
-        found: scout[0] && scout[0].summary ? scout[0].summary : "No scout report yet.", next: "About twice a day, when the Analyst is on duty." },
-      { id: "fixer", name: "CODE FIXER", role: "engineer · fixes the code bugs the Head of Finance files", x: 2.1, z: 0.2, busy: openIss.length > 0,
+        found: b && b.overnight && b.overnight[0] ? b.overnight[0].headline : "Nothing new since the close.", next: "Refreshes as the Analyst and trading bots gather more information." },
+      { id: "research", name: "RESEARCH ASSISTANT", role: "analyst · answers your market questions",
+        now: "AI Lab → Research Assistant", why: "Answers questions about stocks, your portfolio and the market using the site's data.",
+        found: "Your conversations stay in the AI Lab tab.", next: "Open AI Lab → Research Assistant to ask a question." },
+      { id: "scout", name: "STRATEGY SCOUT", role: "researcher · new quant and hedge-fund strategy research", busy: sp.running?.type === "strategy_scout",
+        now: sp.running?.type === "strategy_scout" ? sp.running.label : scout[0] ? `Last run ${when(scout[0].started)}` : "Waiting for its next run", why: "Reads new quant-finance and hedge-fund research feeds and saves strategy ideas worth backtesting in the Quant Lab.",
+        found: scout[0] && scout[0].summary ? scout[0].summary : "No scout report yet.", next: "Scans its research feeds about twice a day." },
+      { id: "fixer", name: "CODE FIXER", role: "engineer · fixes the code bugs the Head of Finance files",
         now: D.gh ? (openIss.length ? `${openIss.length} bug${openIss.length > 1 ? "s" : ""} waiting` : "No open bugs") : "Checking GitHub…",
         why: "A scheduled Claude Code job in the cloud (on your Claude plan, never inside the website). It reads the bug reports the Head of Finance files on GitHub, fixes the code with a test, and pushes only when every test passes.",
         found: gh.fixes && gh.fixes[0] ? `Last fix: ${gh.fixes[0].msg}` : "No fixes needed yet.", next: "Weekdays at 10:30 AM, 1:30 PM and 4:30 PM ET." },
     ];
   }
-  // Claude Predictor's saved calls live in this browser (Market Desk saves them under "predDB")
-  function predDb() { try { const v = JSON.parse(localStorage.getItem("predDB") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
-  const predMove = (e) => (e.final && e.priceAt ? (e.final.close / e.priceAt - 1) * 100 : null);
-  const predOk = (e) => { const m = predMove(e); return m != null && (m > 2 ? "Bullish" : m < -2 ? "Bearish" : "Neutral") === e.stance; };
   // the code fixer works on GitHub: its open/closed bug reports and its fix commits (public repo, read without a token)
   async function loadGh() {
     if (D.ghAt && Date.now() - D.ghAt < 5 * 60e3) return; D.ghAt = Date.now();
@@ -696,11 +695,25 @@
   function aboutCard(a) {
     return `<div class="card" style="margin-top:12px"><div class="ch">About</div><div class="cb">
       <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">WHAT IT IS</span><div>${h(a.why)}</div></div>
-      <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">DOING NOW</span><div>${h(a.now)}</div></div>
+      <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">DESK UPDATE</span><div>${h(a.now)}</div></div>
       <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">LATEST RESULT</span><div>${h(a.found)}</div></div>
       <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">RUNS NEXT</span><div>${h(a.next)}</div></div></div></div>`;
   }
-  // pages for the six new agents
+  function deskWorkCard(work) {
+    if (!work) return "";
+    const report = work.report;
+    const citations = (report?.citations || []).map((entry) => {
+      const links = (entry.sources || []).filter((s) => /^https?:\/\//i.test(s.url || ""))
+        .map((s) => `<a href="${h(s.url)}" target="_blank" rel="noopener noreferrer">${h(s.name || "Source")} ↗</a>`);
+      return `<div class="note">${h(entry.headline)}${links.length ? " · " + links.join(" · ") : ""}</div>`;
+    }).join("");
+    return `<div class="card" style="margin-top:12px"><div class="ch">Scheduled work</div><div class="cb">
+      <div class="row"><span>${h(work.task)}</span><span class="dim mono">${work.state === "running" ? `Started ${h(when(work.lastStartedAt))} ET` : work.lastFinishedAt ? `Last run ${h(when(work.lastFinishedAt))} ET` : "First check pending"}</span></div>
+      ${work.summary ? `<div class="note">${h(work.summary)}</div>` : ""}
+      ${report?.answer ? `<h4>${h(report.question || "Latest research")}</h4><div style="white-space:pre-wrap">${h(report.answer)}</div>${citations}` : ""}
+      ${work.nextAt ? `<div class="note">Next check ${h(when(work.nextAt))} ET</div>` : ""}</div></div>`;
+  }
+  // pages for the supporting desks
   function morePage(a) {
     const card = (title, inner) => `<div class="card" style="margin-top:12px"><div class="ch">${title}</div><div class="cb">${inner}</div></div>`;
     if (a.id === "hof") return aboutCard(a) + `<div id="drBox">${drHtml()}</div>`;
@@ -709,9 +722,6 @@
       return aboutCard(a) + (b ? card("Today's brief", `<div class="dim mono" style="font-size:10px;letter-spacing:.14em">WHAT CAME IN OVERNIGHT</div>${(b.overnight || []).slice(0, 10).map((d) => `<div class="row"><span>${h(d.headline)}</span></div>`).join("") || '<div class="note">Nothing new since the close.</div>'}
         <div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">PLANS FOR THE OPEN</div>${(b.plans || []).map((p) => `<div class="row"><span>${h(p.bot)}</span><span class="muted">${p.orders.length ? p.orders.slice(0, 6).map((o) => `${h(o.side)} ${h(o.sym)}`).join(", ") : h(p.empty)}</span></div>`).join("")}
         <div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">RISK FLAGS</div>${(b.flags || []).map((x) => `<div class="row"><span class="${x.level === "high" ? "down" : x.level === "med" ? "or" : ""}">${h(x.text)}</span></div>`).join("") || '<div class="note">None this morning.</div>'}`) : card("Today's brief", '<div class="empty">Not ready yet.</div>')); }
-    if (a.id === "predictor") { const p = predDb().slice().sort((x, y) => y.generated - x.generated).slice(0, 30);
-      return aboutCard(a) + card("Its calls <em>· newest first · saved in this browser</em>", p.length ? `<table class="tbl" style="width:100%"><tr><th style="text-align:left">Stock</th><th>Call</th><th>Made</th><th>Price then</th><th>Result</th></tr>${p.map((e) => { const m = predMove(e);
-        return `<tr><td><b>${h(e.symbol)}</b></td><td class="${e.stance === "Bullish" ? "up" : e.stance === "Bearish" ? "down" : ""}">${h(e.stance || "—")}</td><td class="mono">${h(when(e.generated))}</td><td class="mono">${e.priceAt ? "$" + (+e.priceAt).toFixed(2) : "—"}</td><td class="mono">${m == null ? '<span class="dim">open</span>' : `<span class="${predOk(e) ? "up" : "down"}">${predOk(e) ? "right" : "wrong"}</span> ${m >= 0 ? "+" : ""}${m.toFixed(1)}%`}</td></tr>`; }).join("")}</table>` : '<div class="empty">No predictions saved in this browser. Ask for one in Market Desk → AI Lab → Claude Predictor.</div>'); }
     if (a.id === "research") return aboutCard(a) + card("How to use it", '<div class="note">Open Market Desk → AI Lab → Research Assistant and ask anything: "why is NVDA down today?", "compare MSFT and GOOGL margins", "what do my bots hold?". Answers use the site\'s live quotes, news and filings.</div><div style="margin-top:8px"><a class="btn" href="/" target="_blank" rel="noopener">Open Market Desk</a></div>');
     if (a.id === "scout") { const sp = D.spider || {}, jobs = (sp.recent || []).filter((j) => j.type === "strategy_scout" || /strateg/i.test(j.label || "")).slice(0, 12);
       return aboutCard(a) + card("Its runs", jobs.length ? jobs.map((j) => `<div class="row" style="display:block"><span class="mono dim">${h(when(j.started))}</span> ${h(j.label)}${j.summary ? `<div class="note">${h(j.summary)}</div>` : ""}</div>`).join("") : '<div class="empty">No strategy-scout run in the Analyst\'s recent jobs.</div>'); }
@@ -722,8 +732,8 @@
     return null;
   }
   function coachAgent() {
-    const k = D.coach, held = k ? k.charts.filter((c) => c.ok && /held/.test(c.role)) : [];
-    return { id: "coach", name: "COACH", role: "VP of Finance · fixes what the bots do wrong, reports to you", x: 0, z: -5, busy: !k && !D.coachErr,
+    const k = D.coach;
+    return { id: "coach", name: "COACH", role: "VP of Finance · fixes what the bots do wrong, reports to you",
       now: k ? `${(k.fixed || []).length} fix${(k.fixed || []).length === 1 ? "" : "es"} in place · ${(k.noted || []).length} reviewed and left alone` : D.coachErr ? "Offline" : "Reviewing the other bots…",
       why: "VP of Finance: reviews every bot's trades, risk and charts, fixes what they're doing wrong by itself, and reports to you.", found: k && k.fixed && k.fixed[0] ? `Fixed: ${k.fixed[0].fix}` : "Nothing needed fixing.", next: "Re-reviews and re-fixes every 2 hours." };
   }
@@ -746,7 +756,7 @@
     }
     if (a.id === "spider") { const fs = finds(), up = fs.filter((d) => d.tone > 0).length, dn = fs.filter((d) => d.tone < 0).length, sp = D.spider || {};
       return [{ title: "FINDINGS", kind: "big", text: String(fs.length), sub: `${up}▲ ${dn}▼` }, { title: "TONE", kind: "bars", bars: fs.length ? [{ k: "UP", v: up }, { k: "DOWN", v: -dn }] : [] },
-        { title: "JOBS", kind: "big", text: String((sp.recent || []).length), sub: sp.running ? "RUNNING" : "IDLE" }]; }
+        { title: "JOBS", kind: "big", text: String((sp.recent || []).length), sub: a.status.toUpperCase() }]; }
     if (a.id === "lab") { const L = D.bots.filter((x) => x.group === "lab");
       return [{ title: "EXPERIMENTS", kind: "big", text: String(L.length), sub: `${L.reduce((s, x) => s + (x.openCount || 0), 0)} OPEN` },
         { title: "RETURNS", kind: "bars", bars: L.filter((x) => Number.isFinite(x.ret)).map((x) => ({ k: x.name.split(" ")[0].slice(0, 6).toUpperCase(), v: x.ret })) },
@@ -813,7 +823,7 @@
     const cell = (l, v, c = "") => `<div><small>${l}</small><b class="${c}">${v}</b></div>`;
     const html = cell("PAPER EQUITY", main.length ? money(tot) : "—") + cell("SINCE START", main.length && st ? pct(tot / st - 1, 2) : "—", cls(tot - st)) + cell("OPEN POSITIONS", String(open)) + cell("FILLS · 24H", String(fills))
       + cell("REGIME", q ? h(String(q.regime).toUpperCase()) : "—") + cell("RISK DESK", dk ? h(String(dk.mode).toUpperCase()) : "—", dk && dk.mode !== "armed" ? "or" : "") + cell("COACH FIXES", k ? String((k.fixed || []).length) : "—", k && (k.fixed || []).length ? "or" : "")
-      + cell("ANALYST", D.spider && D.spider.running ? "WORKING" : "IDLE", D.spider && D.spider.running ? "or" : "");
+      + cell("ANALYST", D.spider?.running || D.raw.work?.desks?.spider?.state === "running" ? "WORKING" : D.raw.work?.enabled ? "SCHEDULED" : "—", D.spider?.running ? "or" : "");
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   function drawRoom() {
@@ -852,7 +862,7 @@
         (f.length ? f.slice(0, 4) : [D.coach ? "Nothing needed fixing." : "Reviewing…"]).forEach((x, i) => g.fillText("• " + String(x).slice(0, 110), 20, 72 + i * 30));
       });
     }
-    const A = agents(); room.hits = [];
+    const A = agents(), labels = []; room.hits = [];
     // spotlights under each desk, tinted by that bot's result
     for (const a of A) { const q = p(a.x, 0, a.z + 0.3), r = Math.min(w / 17.5, hh / 15) * 2.4, tone = a.b ? (a.b.ret >= 0 ? "61,220,132" : "255,95,95") : "255,153,31";
       const gr = c.createRadialGradient(q[0], q[1], 2, q[0], q[1], r); gr.addColorStop(0, `rgba(${tone},.16)`); gr.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = gr; c.beginPath(); c.ellipse(q[0], q[1], r, r * 0.5, 0, 0, Math.PI * 2); c.fill(); }
@@ -872,7 +882,7 @@
       // name plate on the desk front: name and result
       onPlane(c, p(a.x - dx + 0.12, top - 0.08, a.z + dz), p(a.x + dx - 0.12, top - 0.08, a.z + dz), p(a.x - dx + 0.12, top - 0.42, a.z + dz), 260, 40, (g) => {
         g.fillStyle = "#050505"; g.fillRect(0, 0, 260, 40); g.strokeStyle = on ? "rgba(255,153,31,.6)" : "#2a2a2a"; g.strokeRect(0.5, 0.5, 259, 39);
-        g.font = "600 15px monospace"; g.fillStyle = on ? OR : "#bdbdbd"; g.fillText(a.name.slice(0, 16), 8, 26);
+        g.font = "600 15px monospace"; g.fillStyle = on ? OR : "#bdbdbd"; g.fillText(a.name, 8, 26, a.b ? 172 : 244);
         if (a.b) { g.textAlign = "right"; g.fillStyle = a.b.ret >= 0 ? UPC : DNC; g.fillText(pct(a.b.ret, 1), 252, 26); g.textAlign = "left"; } });
       // keyboard
       quad([p(a.x - 0.45, top + 0.01, a.z + 0.05), p(a.x + 0.45, top + 0.01, a.z + 0.05), p(a.x + 0.45, top + 0.01, a.z + 0.35), p(a.x - 0.45, top + 0.01, a.z + 0.35)], "#222", "#333");
@@ -895,12 +905,27 @@
       c.strokeStyle = on ? OR : "#7a7a7a"; c.lineWidth = 3; c.beginPath(); c.arc(head[0], head[1], r * 1.1, Math.PI * 1.05, Math.PI * 1.95); c.stroke(); c.lineWidth = 1; // headset
       c.fillStyle = on ? OR : "#7a7a7a"; c.beginPath(); c.arc(head[0] - r * 1.05, head[1], r * 0.22, 0, Math.PI * 2); c.fill();
       if (a.busy) { c.strokeStyle = "rgba(255,153,31,.45)"; c.beginPath(); c.arc(head[0], head[1], r * (1.6 + (t % 1)), 0, Math.PI * 2); c.stroke(); }
-      // label above everything
-      const lp = [head[0], head[1] - r * 2.6]; c.textAlign = "center"; c.font = "600 11px monospace"; c.fillStyle = a.busy ? OR : "#9a9a9a"; c.fillText(a.name, lp[0], lp[1]);
-      c.font = "11px sans-serif"; c.fillStyle = "#bdbdbd"; c.fillText(String(a.now).slice(0, 48), lp[0], lp[1] + 14); c.textAlign = "left";
+      const lp = [head[0], head[1] - r * 2.6];
+      labels.push({ agent: a, at: lp });
       const xs = [...topPts.map((q) => q[0]), head[0]], ys = [...topPts.map((q) => q[1]), head[1] + r * 2, lp[1] - 12];
       room.hits.push({ id: a.id, x0: Math.min(...xs) - 12, x1: Math.max(...xs) + 12, y0: Math.min(...ys) - 60, y1: Math.max(...ys) });
     });
+    // Draw the entire labels above the desks after the room geometry is painted.
+    const maxWidth = Math.min(245, w - 16);
+    c.textAlign = "center";
+    for (const { agent: a, at: [x, y] } of labels) {
+      c.font = "600 11px monospace";
+      const nameWidth = c.measureText(a.name).width;
+      c.font = "11px sans-serif";
+      const half = Math.min(maxWidth, Math.max(nameWidth, c.measureText(a.headline).width)) / 2;
+      const center = Math.max(half + 8, Math.min(w - half - 8, x));
+      const top = Math.max(12, Math.min(hh - 20, y));
+      c.fillStyle = "#bdbdbd"; c.fillText(a.headline, center, top + 14, maxWidth);
+      c.font = "600 11px monospace";
+      c.fillStyle = a.busy ? OR : a.status === "check failed" ? DN : "#bdbdbd";
+      c.fillText(a.name, center, top, maxWidth);
+    }
+    c.textAlign = "left";
   }
   const rc = $("room");
   rc.addEventListener("mousedown", (e) => { room.drag = { x: e.clientX, rot: D.rot, moved: false }; });
@@ -912,8 +937,8 @@
   });
   function agentCard() {
     const el = $("agent"), a = agents().find((x) => x.id === D.agent && !x.open); if (!a) { el.hidden = true; return; } el.hidden = false;
-    el.innerHTML = `<span class="state ${a.busy ? "" : "idle"}">${a.busy ? "WORKING" : "IDLE"}</span><h4>${h(a.name)}</h4><div class="role">${h(a.role)}</div>
-      <small>NOW</small><p class="now">${h(a.now)}</p><small>WHY</small><p>${h(a.why || "—")}</p><small>FOUND</small><p>${h(a.found || "—")}</p><small>NEXT STEP</small><p>${h(a.next || "—")}</p>
+    el.innerHTML = `<span class="state ${a.busy ? "" : "idle"}">${h(a.status.toUpperCase())}</span><h4>${h(a.name)}</h4><div class="role">${h(a.role)}</div>
+      <small>NOW</small><p class="now">${h(a.headline)}</p><small>WHY</small><p>${h(a.why || "—")}</p><small>FOUND</small><p>${h(a.found || "—")}</p><small>NEXT STEP</small><p>${h(a.next || "—")}</p>
       <small>ON ITS SCREEN</small><canvas id="agentPic"></canvas><button class="back" id="agentBack">Back to the room · Esc</button>`;
     $("agentBack").onclick = () => { D.agent = null; agentCard(); };
     if (a.b && a.b.equity.length > 1) line($("agentPic"), [{ values: a.b.equity.map((q) => q.v), color: OR, fill: "rgba(255,153,31,.2)" }], { fmt: (v) => "$" + (v / 1000).toFixed(0) + "k" });

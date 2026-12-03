@@ -138,7 +138,8 @@ function createDeskRisk({ store, loadBooks, books, quotes, closes, clock, sessio
   }
 
   function mayExecute() { return gate(clock(), now()).multiplier > 0; }
-  return { refresh, prepare, reserve, mayExecute, view, review };
+  async function audit() { await load(); return view(); }
+  return { refresh, prepare, reserve, mayExecute, view, review, audit };
 }
 
 module.exports = { createDeskRisk };

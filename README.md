@@ -8,7 +8,7 @@ I'm a finance student at Bryant University, and I built this terminal to follow 
 
 Built with Node.js and plain JavaScript (no frameworks), using public Yahoo Finance price data and news RSS feeds, and hosted on Render.
 
-A real, self-hosted website that pulls **live headlines** from Yahoo Finance, CNBC, Morningstar, Seeking Alpha and The Wall Street Journal, along with **live prices**. It also gives you charts, a portfolio tracker, price alerts and **Claude predictions**.
+A self-hosted website that pulls **live headlines** from Yahoo Finance, CNBC, Morningstar, Seeking Alpha and The Wall Street Journal, along with **live prices**. It includes charts, a portfolio tracker, price alerts and source-linked research.
 
 No build step and **no dependencies**. All you need is Node.js 22 or newer.
 
@@ -26,11 +26,10 @@ No build step and **no dependencies**. All you need is Node.js 22 or newer.
 | **Risk & stress** (Portfolio) | VaR / expected shortfall, correlations, concentration, rate sensitivity, beta-scaled shocks and 2008 / 2020 / 2022 replays. |
 | **Macro** (Markets) | Fed funds, CPI, unemployment, GDP, Treasury yields and curves, sentiment and recession signals (FRED, with Treasury/BLS/NY Fed/UMich/NBER fallbacks). |
 | **Trading bots vs. S&P 500** (AI Lab) | Three rules-based paper-trading bots (swing, day and quant; $30,000 each, no API cost) racing the index, with trade analytics and an archive of past runs. |
-| **Prediction accuracy** (AI Lab) | Grades saved Claude predictions with non-overlapping outcome bands, calibration and sample sizes. |
 | **🕸 THE WEB** (runs in the background; its findings appear under Research → Market Intelligence and Market Charts) | An autonomous research Spider that runs on the server (no open tab needed): it researches your holdings, watchlist and the broader market on a schedule, remembers what it finds, writes a daily briefing (pre-market, intraday, after-market), shows a live activity feed, a discovery feed, source-linked financial research and a rules-based Research Assistant with citations, and shares research with AI Trader. Rules-based and free. |
-| **✦ Claude Predictor** (AI Lab, owner only) | Predictions with 2-week and 6-month targets, risk level and a projection chart; AI Screener that ranks a whole list; Head-to-head comparisons; a prediction database graded after 2 weeks; Ask Claude. |
+| **Bot HQ** (owner only) | Shows the twelve desks' recurring work, from market checks and portfolio research to risk review and the Doctor issue queue. |
 
-**Ask Claude** is on every page and sees what you're looking at. **☁ Sync** keeps portfolios, watchlist, alerts and predictions the same on every device. Press **⌘K** (or **/**) anywhere to search. Install it on your phone with "Add to Home Screen".
+**Ask Claude** is on every page and sees what you're looking at. **☁ Sync** keeps portfolios, watchlists and alerts the same on every device. Press **⌘K** (or **/**) anywhere to search. Install it on your phone with "Add to Home Screen".
 
 ## Run it on your computer
 
@@ -40,13 +39,11 @@ node server.js
 ```
 Open http://localhost:3000
 
-To turn on Claude predictions, get an API key at https://console.anthropic.com, then:
+To enable Ask Claude, get an API key at https://console.anthropic.com, then:
 ```bash
 ANTHROPIC_API_KEY=sk-ant-... node server.js
 ```
 (On Windows PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."; node server.js`)
-
-You can also paste a key into the Predictions tab. It's stored only in your browser and sent only to your own server.
 
 ## Turn on real-time streaming prices (free)
 
@@ -69,8 +66,6 @@ Finnhub's free tier streams up to 30 stocks at once (your watchlist and holdings
 3. Add `ANTHROPIC_API_KEY` and `FINNHUB_API_KEY` when it asks. You'll get a link like `https://my-terminal.onrender.com`.
 
 Railway, Fly.io or any VPS also work (there's a `Dockerfile`). Free tiers may sleep when idle, so the first visit can take a few seconds.
-
-> **Note:** if you set `ANTHROPIC_API_KEY` on a public server, anyone with the link can run predictions on your key. Keep the URL private. Each prediction is cached for 30 minutes to limit cost.
 
 ## Private site + public demo
 The real site is private: opening `…onrender.com/` shows a sign-in page, and only the site password unlocks it (the browser then stays signed in for 180 days; **Sign out** in the header ends it). Every private API (sync, Claude, the bot's restore) is blocked on the server without that sign-in.
@@ -175,12 +170,12 @@ history, too few holdings, errors). The math lives in `public/qmath.js` and is c
 - **Limits:** one job at a time, a hard time limit per job, at most 2 retries, 80 jobs an hour, a 60-job queue, follow-up chains at most 2 deep. SEC requests go through the existing polite queue.
 - **Memory:** discoveries are deduplicated by key, versioned when they change, linked to related findings and expire by category. Directional findings (an EPS beat, an insider buying cluster) record a hypothesis that is graded against the S&P 500 a week or two later — that grading is the only feedback loop; nothing else "learns".
 - **Honesty rules:** every fact has a source and time; interpretations, estimates and speculation are labeled; briefings say when prices are delayed, from the last close, or unavailable.
-- **AI Trader:** the swing bot gets a small research nudge (at most ±`SPIDER_TRADER_WEIGHT`, default 0.05, on a ~0–1 score) built only from inputs it doesn't already score — insider buying, earnings-release tone/guidance and sector news patterns. The Claude Predictor and Ask Claude also see the Spider's stored research. **The Spider never places or modifies trades.**
+- **AI Trader:** the swing bot gets a small research nudge (at most ±`SPIDER_TRADER_WEIGHT`, default 0.05, on a ~0–1 score) built only from inputs it doesn't already score — insider buying, earnings-release tone/guidance and sector news patterns. Ask Claude also sees the Spider's stored research. **The Spider never places or modifies trades.**
 - **Free hosting:** Render's free plan sleeps when idle; the existing GitHub Actions ping keeps it awake about 7 AM–11 PM ET, which covers all three briefings. Overnight the Spider pauses and catches up when the server wakes. For research memory to survive redeploys and sleeps, set the free Upstash variables below (otherwise it lives in the server's temp folder).
 
 ## Settings
 - `PORT`: default 3000
-- `ANTHROPIC_API_KEY`: turns on predictions and Ask Claude
+- `ANTHROPIC_API_KEY`: enables Ask Claude
 - `FINNHUB_API_KEY`: turns on real-time streaming prices
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: free Upstash Redis database so device sync is permanent (otherwise synced data lives on the server and is wiped when it redeploys)
 - `SITE_PASSWORD`: replaces the built-in site password
@@ -196,4 +191,3 @@ history, too few holdings, errors). The math lives in `public/qmath.js` and is c
 - Your watchlist, holdings and alerts are saved in your browser.
 - Some WSJ and Morningstar articles need a subscription to read.
 
-Not financial advice. Claude's predictions are AI opinions and can be wrong.

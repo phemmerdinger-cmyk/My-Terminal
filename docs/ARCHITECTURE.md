@@ -19,8 +19,7 @@ Every feature has **one home**. Other pages may show a compact summary of it wit
 | Quant | **Quant Lab** | Rolling risk diagnostics, risk universe (MDS / MST / component VaR / ENB), correlation lab, factor exposure, optimization, regime, Monte Carlo, strategy tournament, signal board, earnings event study (SEC 8-K dates × prices) and the spider's graded-hypothesis record | AI Trader overlap (signal board) |
 | Quant | **Backtest lab** | Custom rule-based backtests, walk-forward tests, saved runs | — |
 | AI Lab | **AI vs S&P 500** | The three paper bots (swing, day trader, quant trader): positions, trades, performance vs the S&P, and the spider's research signals (rules, inputs, sources) | Past earnings reactions (→ Quant) |
-| AI Lab | **Claude Predictor** | Claude predictions and free-text questions (behind the Claude password), screener, head-to-head, the prediction log | Saved count + accuracy (→ Prediction accuracy) |
-| AI Lab | **Prediction accuracy** | Grading of every saved prediction vs the S&P 500 | — |
+| AI Lab | **Research Assistant** | Source-linked market and portfolio Q&A | Recurring risk digest in Bot HQ |
 | THE WEB | **Command center** | The spider, the stock web (S&P 500 by market cap, holdings lit), research findings with sources, workstation, **Control center** (Research now / Research company, pause, frequency, monitored companies & sectors, live monitor, research timeline, company timelines, backup) (research summary, holdings intel, macro intel, event timeline, technical chart) | Paper-bot values (→ AI Lab), models (→ Quant) |
 | THE WEB | **System health** | Data sources, freshness, scheduler, tests, errors | — |
 
@@ -38,9 +37,7 @@ Global (every page): the watchlist sidebar (prices), the ticker tape, the Claude
 | Correlation matrix | Risk & stress, Quant Lab correlation lab | Quant Lab. Risk & stress links to it |
 | AI Trader position/mode tiles | Quant Lab command center | AI Lab only. Quant keeps the overlap check in its signal board |
 | Portfolio performance chart, economic data, company compare | THE WEB workstation | The owning pages (Portfolio, Macro, Research). The workstation now shows Holdings intel and Macro intel (the spider's findings) with links |
-| Ask Claude tab | AI Lab › Claude Predictor | The predictor box takes questions directly. Its quick prompts moved under it |
-| Accuracy by stance | Prediction database, Prediction accuracy | Prediction accuracy. The database keeps the count + overall accuracy and a link |
-| "Claude used today" counter | Predictor header line | Header budget chip + budget card |
+| Claude Predictor and Prediction accuracy | AI Lab | Retired. Ask Claude is available from the global panel and its budget is in Market Analysis |
 | Old in-page backtester (no longer had a UI) | index.html | Removed. Backtest lab replaced it |
 | 10-K crawler page, watchlist "10-K" buttons, filing alerts | THE WEB | Removed at the owner's request. SEC statements stay in Research › Financials / DCF; the server-side 10-K scorecard still feeds the AI trader |
 | Market radar | THE WEB canvas | Moved to the Overview dashboard, where market-wide alerts belong. THE WEB's map now fills its canvas: no oval hub, no rotation, no optional view toggles |

@@ -52,6 +52,16 @@ test("wrong-password lockout after 8 tries", async () => {
   let last; for (let i = 0; i < 9; i++) last = await fetch(BASE + "/api/login", { method: "POST", headers: h, body });
   assert.equal(last.status, 429);
 });
+test("Bot HQ recurring work is private and Claude predictions are retired", async () => {
+  assert.equal((await get("/api/hq/desk-work")).status, 401);
+  const cookie = (await login("test-site-password-123")).headers.get("set-cookie").split(";")[0];
+  const response = await get("/api/hq/desk-work", { cookie });
+  assert.equal(response.status, 200);
+  const work = await response.json();
+  assert.deepEqual(Object.keys(work.desks).sort(), ["brief", "coach", "day", "fixer", "hof", "premarket", "quant", "research", "risk", "scout", "spider", "swing"]);
+  assert.ok(work.desks.research.task.includes("digest"));
+  assert.equal((await get("/api/predict?symbol=AAPL", { cookie })).status, 404);
+});
 test("a spoofed X-Forwarded-For can't dodge the password lockout", async () => {
   const body = JSON.stringify({ password: "bad" }); let last;
   for (let i = 0; i < 9; i++) last = await fetch(BASE + "/api/login", { method: "POST", body, headers: { "content-type": "application/json", "true-client-ip": "10.8.8.8", "x-forwarded-for": "198.51.100." + i } });

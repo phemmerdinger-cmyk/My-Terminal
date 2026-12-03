@@ -3,6 +3,11 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Around-the-clock Bot HQ work and dashboard cleanup (2026-12-03)
+- All twelve desks have recurring assignments on the server. Bot HQ shows the current assignment, latest result and next scheduled check. When markets are closed the trading desks review their paper books and plans. Market sessions and existing risk checks still govern order execution.
+- Pre-Market Desk reviews upcoming catalysts outside its market-data windows. Morning Brief refreshes throughout the day, Research Assistant builds a rules-based digest with sources, and Code Fixer checks the Doctor issue queue between external repair runs.
+- Research Assistant fits on its desk nameplate. Removed Claude Predictor and Prediction Accuracy from navigation and retired the prediction route. Portfolio shows the Analyst card when it has findings.
+
 ### Finished Codex's unpushed work: Trade Desk scroll + trader workspaces, Analyst news reader, live globe stream, US hours (2026-12-02)
 - Brought in Codex's unpushed working copy (its own clone under Documents/Codex, last edited 9:52 PM): Trade Desk SCROLL (roomy) mode, SWG/DAY/QNT trader workspaces (chart, watchlist, decisions, positions, pending, fills with buy/sell markers), the Analyst's publisher article reader (`web/news-sources.js`: robots.txt-aware, labels article / publisher summary / headline only) feeding News and the Morning Brief, global paper books for each trader, and the publisher iframe pane removed (security test updated: no page allows outside frames).
 - 9:30 AM–4:00 PM ET on weekdays is US-market time (owner's rule): `global-paper-core.usHours`; the global books open no new positions then and drop buys queued before 9:30. Exits still run. The bots already run 24/7 (`ALWAYS_ON` default) with global trading checked every minute.

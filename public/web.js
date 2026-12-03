@@ -5,7 +5,7 @@
   if (typeof VIEW !== "undefined" && VIEW) { const b = document.getElementById("spBtn"); if (b) b.hidden = true; return; } // the public demo doesn't get THE WEB (it holds the owner's research)
   const W = { open: false, sumPoll: null, gPoll: null, viewing: null, poll: null, navPoll: null, st: null, stAt: 0, offline: false, brief: null, histOpen: false, hist: null,
     feed: { group: "all", mine: false, min: 0, q: "", sort: "latest", sig: "", seen: null }, graph: null, sel: null, chat: [], busy: false,
-    ctxSent: "", ctxTimer: null, lastDisc: null, toastAt: 0, genAt: 0, pfAt: 0, pfSig: "", apAt: 0 };
+    ctxSent: "", ctxTimer: null, lastDisc: null, toastAt: 0, genAt: 0, pfRequest: null, apAt: 0 };
   const STATE = { researching: "Researching", analyzing: "Analyzing", connecting: "Connecting information", discovering: "Discovering", updating: "Updating intelligence", idle: "Idle", error: "Error", offline: "Disconnected" };
   const CATN = { portfolio: "Portfolio", market: "Market", sector: "Sector", news: "News", macro: "Macro", policy: "Policy", earnings: "Earnings", filing: "SEC filing", fundamentals: "Fundamentals", insider: "Insiders", mover: "Unusual move", pattern: "Pattern", company: "Research note", ai_trader: "AI Trader", research: "Strategy idea" };
   const et = (t, o) => (t ? new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", ...(o || { hour: "numeric", minute: "2-digit" }) }) : "—");
@@ -532,18 +532,31 @@
   // ---------------------------------------------------------------- Analyst cards on Portfolio and AI vs S&P 500
   async function pfCard() {
     const side = document.querySelector("#tab-portfolio .pf-side"); if (!side) return;
-    let el = $("webPfCard"); if (!el) { el = document.createElement("div"); el.id = "webPfCard"; el.className = "tw-mini"; side.appendChild(el); }
-    const syms = (S.port || []).map((h) => h.symbol), sig = syms.join(",") + "|" + S.pfActive;
-    if (sig === W.pfSig && Date.now() - W.pfAt < 60e3) return; W.pfSig = sig; W.pfAt = Date.now();
-    if (!syms.length) { el.innerHTML = `<div class="tw-ph">🕸 Analyst research<span class="sp"></span></div><div class="tw-muted tw-small">Add holdings and the Analyst will start researching them.</div>`; return; }
-    try {
-      const [r, ex] = await Promise.all([api(`/api/web/discoveries?symbols=${encodeURIComponent(syms.join(","))}&limit=6&since=${Date.now() - 7 * 864e5}&sort=importance`), api(`/api/web/discoveries?group=portfolio&limit=20`)]);
-      const mine = new Set(syms), own = ex.items.filter((d) => d.key && (d.key.endsWith(":" + S.pfActive) || d.key.includes(":" + S.pfActive + ":"))).slice(0, 2);
-      const list = [...own, ...r.items.filter((d) => d.cat !== "portfolio")].slice(0, 6);
-      el.innerHTML = `<div class="tw-ph">🕸 Analyst research · this portfolio<span class="sp"></span><button class="tw-btn ghost" type="button" data-twgo="#studio">Open Intelligence Studio</button></div>
-        ${list.length ? `<div style="display:flex;flex-direction:column;gap:6px">${list.map((d) => `<article class="tw-d" data-twpd="${esc(d.id)}"><div class="top"><span class="imp ${impC(d.importance)}">${d.importance}</span><span class="cat">${esc(CATN[d.cat] || d.cat)}</span><span>${etD(d.u)}</span></div><h4>${toneI(d.tone)}${esc(d.headline)}</h4><div class="bot">${d.tickers.slice(0, 4).map((t) => tick(t, mine)).join(" ")}</div></article>`).join("")}</div>` : '<div class="tw-muted tw-small">No findings on these holdings in the last 7 days yet — the Analyst re-checks them every 15 minutes during market hours.</div>'}`;
-      el.onclick = (e) => { const g = e.target.closest("[data-twgo]"); if (g) { e.stopPropagation(); return go(g.dataset.twgo); } const d = e.target.closest("[data-twpd]"); if (d) { setTab("web"); setTimeout(() => openDisc(d.dataset.twpd), 300); } };
-    } catch { el.innerHTML = ""; }
+    const portfolioId = S.pfActive, syms = (S.port || []).map((holding) => holding.symbol);
+    const symbols = [...new Set(syms)].sort().join(",");
+    const request = { key: `${portfolioId}|${symbols}`, at: Date.now() };
+    const previous = W.pfRequest;
+    if (previous?.key === request.key && request.at - previous.at < 60e3) return;
+    W.pfRequest = request;
+    let el = $("webPfCard");
+    if (previous?.key !== request.key) { el?.remove(); el = null; }
+    if (!symbols) return;
+
+    const [holdings, portfolio] = await Promise.allSettled([
+      api(`/api/web/discoveries?symbols=${encodeURIComponent(symbols)}&limit=6&since=${request.at - 7 * 864e5}&sort=importance`),
+      api("/api/web/discoveries?group=portfolio&limit=20"),
+    ]);
+    if (W.pfRequest !== request) return;
+    const own = (portfolio.value?.items || []).filter((d) => d.key && (d.key.endsWith(":" + portfolioId) || d.key.includes(":" + portfolioId + ":"))).slice(0, 2);
+    const list = [...own, ...(holdings.value?.items || []).filter((d) => d.cat !== "portfolio")].slice(0, 6);
+    if (!list.length) { el?.remove(); return; }
+
+    const mine = new Set(syms);
+    if (!el) { el = document.createElement("div"); el.id = "webPfCard"; el.className = "tw-mini"; }
+    el.innerHTML = `<div class="tw-ph">🕸 Analyst research · this portfolio<span class="sp"></span><button class="tw-btn ghost" type="button" data-twgo="#studio">Open Intelligence Studio</button></div>
+      <div style="display:flex;flex-direction:column;gap:6px">${list.map((d) => `<article class="tw-d" data-twpd="${esc(d.id)}"><div class="top"><span class="imp ${impC(d.importance)}">${d.importance}</span><span class="cat">${esc(CATN[d.cat] || d.cat)}</span><span>${etD(d.u)}</span></div><h4>${toneI(d.tone)}${esc(d.headline)}</h4><div class="bot">${d.tickers.slice(0, 4).map((t) => tick(t, mine)).join(" ")}</div></article>`).join("")}</div>`;
+    el.onclick = (e) => { const g = e.target.closest("[data-twgo]"); if (g) { e.stopPropagation(); return go(g.dataset.twgo); } const d = e.target.closest("[data-twpd]"); if (d) { setTab("web"); setTimeout(() => openDisc(d.dataset.twpd), 300); } };
+    if (!el.isConnected) side.appendChild(el);
   }
   async function apCard() {
     const host = $("tab-aitrade"); if (!host || Date.now() - W.apAt < 30e3) return; W.apAt = Date.now();
@@ -557,7 +570,7 @@
       el.onclick = (e) => { const g = e.target.closest("[data-twgo]"); if (g) return go(g.dataset.twgo); const s = e.target.closest("[data-twsym]"); if (s) { setTab("web"); setTimeout(() => ask(`What has changed about ${s.dataset.twsym} over the last month?`), 300); } };
     } catch { el.innerHTML = ""; }
   }
-  const _rp = renderPortfolio; renderPortfolio = function () { const r = _rp.apply(this, arguments); try { pfCard(); } catch {} return r; };
+  const _rp = renderPortfolio; renderPortfolio = function () { const r = _rp.apply(this, arguments); pfCard().catch(() => {}); return r; };
   const _ap = apLoadView; apLoadView = async function () { const r = await _ap.apply(this, arguments); try { apCard(); } catch {} return r; };
 
 
@@ -711,10 +724,10 @@
     function nice(w) { const d = disp[w.toLowerCase()]; if (!d) return w; return Object.entries(d).sort((a, b) => b[1] - a[1] || (a[0] === a[0].toLowerCase()) - (b[0] === b[0].toLowerCase()))[0][0]; }
     return { ents, themes, H };
   }
-  // ---- research scans: tie the stock to every other part of the terminal (portfolio, news, THE WEB, Claude, the bots, filings, quant)
+  // ---- research scans: tie the stock to portfolio, news, THE WEB, the bots, filings and quant
   async function stockLinks(sym) {
     const Q = S.quotes && S.quotes[sym], card = [], sg = (v, d = 1) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d) + "%", usd = (v) => (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 });
-    const add = (k, h, body, btns) => card.push(`<div class="sp-link"><div class="sp-lk">${esc(k)}</div><b>${h}</b>${body ? `<p>${body}</p>` : ""}${btns.length ? `<div class="sp-lb">${btns.map(([l, go, x]) => `<button type="button" data-sp-go="${go}" data-sp-sym="${esc(sym)}"${x ? ` data-sp-x="${esc(x)}"` : ""}>${esc(l)} →</button>`).join("")}</div>` : ""}</div>`);
+    const add = (k, h, body, btns) => card.push(`<div class="sp-link"><div class="sp-lk">${esc(k)}</div><b>${h}</b>${body ? `<p>${body}</p>` : ""}${btns.length ? `<div class="sp-lb">${btns.map(([l, go]) => `<button type="button" data-sp-go="${go}" data-sp-sym="${esc(sym)}">${esc(l)} →</button>`).join("")}</div>` : ""}</div>`);
     const [web, ap, dt, qt] = await Promise.all([api(`/api/web/discoveries?symbols=${encodeURIComponent(sym)}&limit=5`).catch(() => null), api("/api/autopilot").catch(() => null), api("/api/daytrader").catch(() => null), api("/api/quanttrader").catch(() => null)]);
     // your money: every portfolio that holds it
     const held = (S.pfs || []).flatMap((pf) => (pf.holdings || []).filter((h) => h.symbol === sym).map((h) => ({ pf, h })));
@@ -734,10 +747,6 @@
     // THE WEB's stored research
     const wi = (web && web.items) || [];
     add("THE WEB research", wi.length ? `${wi.length} finding${wi.length > 1 ? "s" : ""} on file` : "Nothing on file yet", wi.slice(0, 3).map((d) => esc(d.headline)).join("<br>") || "The analyst will pick it up on its next pass over your holdings and watchlist.", [["THE WEB", "web"]]);
-    // Claude's calls
-    const pr = (S.db || []).filter((p) => p.symbol === sym);
-    if (pr.length) { const l = pr[0]; add("Claude Predictor", `Last call: ${esc(l.stance)}${l.confidence != null ? `, ${Math.round(l.confidence * (l.confidence <= 1 ? 100 : 1))}% confidence` : ""}`, `${new Date(l.generated).toLocaleDateString()}${l.targetShort ? ` · short-term target ${esc(String(l.targetShort))}` : ""} · ${pr.length} saved call${pr.length > 1 ? "s" : ""} on it`, [["Prediction log", "predict"], ["How accurate", "leader"]]); }
-    else add("Claude Predictor", "No prediction yet", "Ask Claude for a call; it will be graded against the S&P 500.", [["Predict " + sym, "predict", "run"]]);
     // the paper bots
     const bots = [["Swing trader", ap], ["Day trader", dt], ["Quant trader", qt]].map(([n, d]) => { const p = d && (d.positions || []).find((x) => x.sym === sym); return p ? `${n}: holds ${usd(p.value)}${p.pnl != null ? ` (${p.pnl >= 0 ? "+" : "−"}${usd(Math.abs(p.pnl)).replace(/^[−]?\$/, "$")})` : ""}` : null; }).filter(Boolean);
     add("AI traders (paper money)", bots.length ? bots.join(" · ") : "None of the three bots own it right now", "", [["Bots vs S&P 500", "aitrade"]]);
@@ -871,7 +880,6 @@
     el.querySelectorAll("[data-sp-go]").forEach((b) => (b.onclick = () => { const go = b.dataset.spGo, sy = b.dataset.spSym; close(); // jump to the section, already pointed at this stock
       if (go === "news") { S.q = sy; setTab("news"); if (typeof renderFeed === "function") renderFeed(); return; }
       if (go === "fin" || go === "dcf") { setTab(go); const f = $(go + "Sym"); if (f) { f.value = sy; $(go + "Form").requestSubmit(); } return; }
-      if (go === "predict") { setTab("predict"); if (typeof aiShow === "function") aiShow("predict"); if (b.dataset.spX === "run") { $("predInput").value = sy; $("predForm").requestSubmit(); } return; }
       setTab(go); })); el.onclick = (e) => { if (e.target === el) close(); }; document.addEventListener("keydown", function k(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", k); } });
   }
 

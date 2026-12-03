@@ -1,7 +1,7 @@
 {
  "name": "Market Desk",
  "short_name": "Market Desk",
- "description": "Live stock news, markets, research and predictions",
+ "description": "Live stock news, markets, research and portfolio tracking",
  "start_url": "/",
  "display": "standalone",
  "background_color": "#0b0d10",

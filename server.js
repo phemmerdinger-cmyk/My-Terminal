@@ -942,12 +942,12 @@ function claudeGate(req, pw) {
   return [401, { error: pw ? "Wrong password." : "Claude is locked. Flip the Claude switch at the top and enter the password.", code: "locked" }];
 }
 
-// ---------------------------------------------------------------- Claude predictions
+// ---------------------------------------------------------------- Ask Claude
 // Needs an Anthropic API key, set as ANTHROPIC_API_KEY in Render's Environment settings.
 //
 // Credit protection: the site is public, so every real call to Claude counts toward a daily cap
 // (CLAUDE_DAILY_LIMIT, default 60 ≈ $1/day worst case) and each visitor gets at most 20 Claude
-// requests per hour. Cached predictions (reused for 30 minutes) are free and don't count.
+// requests per hour.
 // Budget: Claude spends real money, so every call is priced from the tokens Anthropic reports and added to a running
 // total that is saved on the server. CLAUDE_BUDGET_USD (default $4.00) is the hard ceiling; CLAUDE_DAILY_USD
 // (default $1.00) spreads it out. CLAUDE_DAILY_LIMIT=0 switches Claude off entirely.
@@ -1011,119 +1011,6 @@ async function anthropic(apiKey, body) {
 }
 const PRICE_IN = +process.env.CLAUDE_PRICE_IN || 2, PRICE_OUT = +process.env.CLAUDE_PRICE_OUT || 10;
 const MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
-
-function perf(c, days) {
-  if (!c.length) return null;
-  const last = c[c.length - 1];
-  const cutoff = last.time - days * 86400;
-  const base = c.find((x) => x.time >= cutoff) || c[0];
-  return ((last.close - base.close) / base.close) * 100;
-}
-function summarizeHistory(h) {
-  const c = h.candles;
-  if (!c.length) return "no history";
-  const closes = c.map((x) => x.close);
-  const sma = (n) => (closes.length >= n ? closes.slice(-n).reduce((a, b) => a + b, 0) / n : null);
-  const f = (n) => (n == null ? "n/a" : n.toFixed(2));
-  return `1y daily: last ${f(closes.at(-1))}, 1w ${f(perf(c, 7))}%, 1m ${f(perf(c, 30))}%, 3m ${f(perf(c, 91))}%, 1y ${f(perf(c, 365))}%, ` +
-    `SMA50 ${f(sma(50))}, SMA200 ${f(sma(200))}, 1y high ${f(Math.max(...c.map((x) => x.high)))}, 1y low ${f(Math.min(...c.map((x) => x.low)))}`;
-}
-
-async function askClaude(apiKey, prompt, raw = false, retry = false) {
-  const j = await anthropic(apiKey, {
-      model: MODEL,
-      max_tokens: 3000,
-      ...(raw ? {} : { tools: [PREDICTION_TOOL], tool_choice: { type: "auto" } }),
-      system:
-        "You are a sharp, balanced equity strategist writing for one individual investor's personal dashboard. " +
-        "Use ONLY the data provided plus general market knowledge. Be specific, cite the headlines and numbers you rely on, " +
-        "state uncertainty honestly, and never present a forecast as certain. This is an opinion, not financial advice. " +
-        (raw
-          ? "Answer in plain text: short paragraphs or '- ' bullets, no markdown headings, under 250 words."
-          : "Always give your answer by calling the prediction tool exactly once. Do not answer in plain text."),
-      messages: [{ role: "user", content: prompt }],
-  });
-  if (!raw) {
-    const tu = (j.content || []).find((b) => b.type === "tool_use");
-    if (tu && tu.input) return tu.input;
-  }
-  const text = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
-  if (raw) return text.trim();
-  const m = text.match(/\{[\s\S]*\}/);
-  if (m) { try { return JSON.parse(m[0]); } catch {} }
-  if (!retry) return askClaude(apiKey, prompt + "\n\nIMPORTANT: answer by calling the prediction tool.", raw, true);
-  throw new Error("Claude's answer couldn't be read. Please try again.");
-}
-
-// Structured output: a flat schema of simple text fields (nested lists came back garbled)
-const T = (d) => ({ type: "string", description: d });
-const PREDICTION_TOOL = {
-  name: "prediction",
-  description: "Record the outlook for the dashboard.",
-  input_schema: {
-    type: "object",
-    properties: {
-      stance: { type: "string", enum: ["Bullish", "Bearish", "Neutral"] },
-      confidence: { type: "integer", description: "0-100" },
-      headline: T("one-sentence call"),
-      shortTermView: T("2-3 sentences on the next 1-2 weeks"), shortTermRange: T("expected price/level range for the next 1-2 weeks"),
-      shortTermTarget: { type: "number", description: "single most likely price/level in 2 weeks" },
-      mediumTermTarget: { type: "number", description: "single most likely price/level in 6 months" },
-      riskLevel: { type: "string", enum: ["Low", "Medium", "High", "Very high"] },
-      oneLiner: T("under 12 words, the gist for a ranked list"),
-      mediumTermView: T("2-3 sentences on the next 3-6 months"), mediumTermRange: T("expected price/level range for the next 3-6 months"),
-      bullCase: T("2-4 short points, one per line"), bearCase: T("2-4 short points, one per line"),
-      catalysts: T("2-4 upcoming events to watch, one per line"), newsRead: T("what the latest headlines say, 2-3 sentences"),
-    },
-    required: ["stance", "confidence", "headline", "oneLiner", "riskLevel", "shortTermTarget", "mediumTermTarget", "shortTermView", "shortTermRange", "mediumTermView", "mediumTermRange", "bullCase", "bearCase", "catalysts", "newsRead"],
-  },
-};
-const lines = (v) => (Array.isArray(v) ? v : String(v || "").split(/\n+|(?:^|\s)[•\-]\s+/)).map((x) => String(x).replace(/^[\s•\-\d.)]+/, "").trim()).filter(Boolean).slice(0, 6);
-function shapePrediction(p) {
-  if (p.shortTerm && typeof p.shortTerm === "object") return p; // already in the old shape
-  return {
-    stance: p.stance, confidence: Math.max(0, Math.min(100, Math.round(+p.confidence || 0))), headline: p.headline,
-    shortTerm: { horizon: "next 1-2 weeks", view: p.shortTermView, range: p.shortTermRange },
-    mediumTerm: { horizon: "next 3-6 months", view: p.mediumTermView, range: p.mediumTermRange },
-    bullCase: lines(p.bullCase), bearCase: lines(p.bearCase), catalysts: lines(p.catalysts), newsRead: p.newsRead,
-    oneLiner: p.oneLiner, riskLevel: p.riskLevel,
-    targetShort: +p.shortTermTarget || null, targetMedium: +p.mediumTermTarget || null,
-  };
-}
-const SHAPE = `Give your answer by calling the prediction tool. Put each bull point, bear point and catalyst on its own line.`;
-
-async function predict(sym, apiKey, fresh) {
-  const isMarket = sym === "MARKET";
-  if (fresh) cache.delete(`p:${sym}:${MODEL}`);
-  return cached(`p:${sym}:${MODEL}`, 30 * 60_000, async () => {
-    const today = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", dateStyle: "full" });
-    let prompt;
-    if (isMarket) {
-      const idx = ["^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX", "^TNX", "CL=F", "GC=F"];
-      const [qs, hs, news] = await Promise.all([
-        getQuotes(idx),
-        Promise.allSettled(["^GSPC", "^IXIC"].map((s) => history(s, "1y"))),
-        getNews([]),
-      ]);
-      const lines = idx.map((s) => { const q = qs.quotes[s]; return q.error ? `${s}: n/a` : `${q.name} (${s}): ${q.price?.toFixed(2)} (${q.changePct?.toFixed(2)}% today)`; });
-      const hist = hs.map((h, i) => (h.status === "fulfilled" ? `${["S&P 500", "Nasdaq"][i]} ${summarizeHistory(h.value)}` : "")).join("\n");
-      const heads = news.items.slice(0, 40).map((i) => `- [${SOURCES[i.source].name}] ${i.title}`).join("\n");
-      prompt = `Today is ${today}. Give your outlook for the overall US stock market.\n\nINDEXES & MACRO\n${lines.join("\n")}\n\nTREND\n${hist}\n\nLATEST HEADLINES (Yahoo Finance, CNBC, Morningstar, Seeking Alpha, WSJ)\n${heads}\n\nFor the ranges, use S&P 500 levels.\n${SHAPE}`;
-    } else {
-      const [qs, h, news] = await Promise.all([getQuotes([sym]), history(sym, "1y").catch(() => null), getNews([sym])]);
-      const q = qs.quotes[sym];
-      if (!q || q.error) throw new Error(`Couldn't find a quote for ${sym}`);
-      const heads = news.items.filter((i) => i.tickers.includes(sym)).slice(0, 30)
-        .map((i) => `- [${SOURCES[i.source].name}${i.time ? ", " + new Date(i.time).toISOString().slice(0, 10) : ""}] ${i.title}${i.summary ? " — " + i.summary.slice(0, 160) : ""}`).join("\n");
-      const spiderCtx = SPIDER ? SPIDER.promptContext([sym]) : "";
-      prompt = `Today is ${today}. Give your outlook for ${q.name} (${sym}).${spiderCtx ? `\n\nSPIDER RESEARCH (stored findings from THE WEB; labels show fact vs interpretation)\n${spiderCtx}` : ""}\n\nQUOTE\nPrice ${q.price} ${q.currency}, ${q.changePct?.toFixed(2)}% today, prev close ${q.prevClose}, day ${q.dayLow}-${q.dayHigh}, 52w ${q.low52}-${q.high52}, volume ${q.volume}\n\nTREND\n${h ? summarizeHistory(h) : "n/a"}\n\nLATEST ${sym} HEADLINES\n${heads || "(none found)"}\n\n${SHAPE}`;
-    }
-    const out = shapePrediction(await askClaude(apiKey, prompt));
-    const pq = (await getQuotes([isMarket ? "^GSPC" : sym])).quotes;
-    const priceAt = (pq[isMarket ? "^GSPC" : sym] || {}).price ?? null;
-    return { symbol: sym, model: MODEL, generated: Date.now(), priceAt, priceSymbol: isMarket ? "^GSPC" : sym, ...out };
-  });
-}
 
 // Ask Claude can also DO things on the dashboard: build a portfolio or add holdings.
 // Simple text fields only (nested lists came back garbled from this model).
@@ -2811,7 +2698,6 @@ async function mtOrder(body) {
     return r;
   });
 }
-if (DEPLOY.runJobs && !process.env.AP_TEST) setTimeout(() => { const go = () => { if (!onDuty()) return; coachCache.t = 0; coachView().catch((e) => diagErr("swing", e)); }; go(); setInterval(go, 2 * 3600e3); }, 3 * 60_000);
 async function coachView() {
   if (coachCache.v && Date.now() - coachCache.t < 2 * 3600e3) return coachCache.v;
   if (!coachCache.p) coachCache.p = coachBuild().then((v) => { coachCache = { t: Date.now(), v, p: null }; return v; }, (e) => { coachCache.p = null; throw e; });
@@ -3634,22 +3520,23 @@ function pmHoldings() {
   try { for (const [sym, p] of Object.entries(QT.positions || {})) out.push({ bot: "Quant", sym, shares: p.shares, cost: p.cost ?? null, stop: null }); } catch {}
   return out.filter((h) => INST.assetClassOf(h.sym) === "equity" || INST.assetClassOf(h.sym) === "etf");
 }
-async function pmTick(force = false) {
+async function pmTick() {
   if (pmBusy) return; pmBusy = true;
   try {
     const t = etParts(), ph = PMC.phase({ ...t, holiday: NYSE_HOLIDAYS.has(t.day) });
-    if (ph === "off" && !force) return;
+    if (ph === "off") return;
     const plan = ((AP.plan && AP.plan.orders) || []).map((o) => o.sym);
     const held = pmHoldings();
     const syms = [...new Set([...held.map((h) => h.sym), ...plan, ...DT_UNIVERSE])].filter((x) => TICKER_RE.test(x));
     const { quotes } = await getQuotes(syms);
-    const rep = PMC.scan(quotes, syms, { now: Date.now(), phase: ph === "off" ? "pre" : ph });
+    const rep = PMC.scan(quotes, syms, { now: Date.now(), phase: ph });
     rep.day = t.day;
     PM = rep; PM_ALERTS = PMC.holdingAlerts(rep, held); pmLastAt = rep.t;
     if (AP.plan && Array.isArray(AP.plan.orders)) { // tag the swing bot's opening plan with what pre-market says
       const by = Object.fromEntries(rep.rows.map((r) => [r.sym, r]));
       for (const o of AP.plan.orders) { const r = by[o.sym]; o.pre = r && r.status === "live" ? { price: r.price, gapPct: r.gapPct } : null; }
     }
+    return rep;
   } catch (e) { BOTDIAG.premarket = { at: Date.now(), error: String(e.message || e) }; }
   finally { pmBusy = false; }
 }
@@ -3661,7 +3548,6 @@ function pmView() {
     rules: { window: "6:00–9:30 AM and 4:00–5:00 PM ET, weekdays", guardMin: PMC.CFG.guardMin, bigGapPct: PMC.CFG.bigGapPct, freshMin: PMC.CFG.freshMin },
     summary: PMC.summary(PM, PM_ALERTS) };
 }
-if (DEPLOY.runJobs) setTimeout(() => { pmTick(); setInterval(pmTick, 5 * 60e3).unref(); }, 90_000);
 
 // ---------------------------------------------------------------- System Doctor (every 10 min while the site is awake)
 // Checks what the owner would notice (doctor-core.js), heals what is safe to heal on its own, and reports the rest.
@@ -3715,7 +3601,7 @@ async function drHeal(x) {
     // a loop still inside a tick is only un-stuck after 15 min (fetches time out long before), so two ticks never overlap
     else if (h.action === "restart-swing") { if (apBusy && Date.now() - (BOTDIAG.swing.lastTick || 0) < 15 * 60e3) return null; apBusy = false; setTimeout(apTick, 0); }
     else if (h.action === "restart-day") { if (dtBusy && Date.now() - (BOTDIAG.day.lastTick || 0) < 15 * 60e3) return null; dtBusy = false; setTimeout(dtTick, 0); }
-    else if (h.action === "rerun-premarket") { pmBusy = false; await pmTick(true); }
+    else if (h.action === "rerun-premarket") { if (pmBusy) return null; await pmTick(); }
     else if (h.action === "repick-ai-model") { GEM_STATE.modelAt = 0; GEM_STATE.lastError = null; }
     const rec = { t: Date.now(), key: x.key, action: h.action, text: x.text };
     DR.heals.unshift(rec); DR.heals = DR.heals.slice(0, 60); return rec;
@@ -3759,13 +3645,18 @@ async function drIntentFacts(now, t, ph) {
     quant: qtLoaded ? { start: QT.firstTrade || QT.start, lastTrade: lastT(QT.trades), pending: QT.pending, lastError: QT.lastError, cashPct, regime: qd ? qd.regime : null } : null,
     day: dtLoaded ? { start: DT.start, lastTrade: lastT(DT.trades), barsOk: BOTDIAG.day.barsOk - DR.base.barsOk, barsFail: BOTDIAG.day.barsFail - DR.base.barsFail, scans: (BOTDIAG.day.scans || 0) - DR.base.scans } : null,
     swing: apLoaded ? { start: AP.start, lastTrade: lastT(AP.trades) } : null,
-    spider: st ? { queue: (st.queue || []).length, idleMin: (now - DR.spider.at) / 60e3, onDuty: DM.awakeWindow(now) } : null,
+    spider: st ? { queue: (st.queue || []).length, idleMin: (now - DR.spider.at) / 60e3, onDuty: onDuty() && !st.ctrl.paused } : null,
     sources: HEALTH.view().sources.map((x) => ({ name: x.name, ok: x.ok, fail: x.fail })), otherServer,
     desk: (() => { try { const v = deskRisk.view(); return v ? { mode: v.mode, reason: v.reason } : null; } catch { return null; } })() };
 }
-async function drTick(force = false) {
-  if (!force && !DM.awakeWindow()) return;
-  const now = Date.now(), t = etParts(), ph = DRC.phase({ ...t, holiday: NYSE_HOLIDAYS.has(t.day) }), ctx = { now, phase: ph, awake: DM.awakeWindow(now) };
+let drRunning = null;
+function drTick(force = false) {
+  if (!force && !onDuty()) return;
+  if (!drRunning) drRunning = drReview().finally(() => { drRunning = null; });
+  return drRunning;
+}
+async function drReview() {
+  const now = Date.now(), t = etParts(), ph = DRC.phase({ ...t, holiday: NYSE_HOLIDAYS.has(t.day) }), ctx = { now, phase: ph, awake: onDuty() };
   const found = [];
   try { const { quotes } = await getQuotes(["SPY", "AAPL", "NVDA"]); for (const s of ["SPY", "AAPL", "NVDA"]) found.push(...DRC.checkQuote(s, quotes[s], ctx)); } catch (e) { found.push({ key: "quotes-down", sev: "warn", area: "quotes", fix: "none", text: "Quotes couldn't be fetched: " + String(e.message || e).slice(0, 120), evidence: {} }); }
   try { found.push(...DRC.checkChart("SPY", await history("SPY", "1d", "1m", true), ctx)); } catch (e) { found.push({ key: "chart-fetch:SPY", sev: "warn", area: "charts", fix: "auto", text: "SPY 1D chart couldn't load: " + String(e.message || e).slice(0, 120), evidence: { sym: "SPY" } }); }
@@ -3803,11 +3694,10 @@ async function hofAct(a) {
     DR.heals.unshift(rec); DR.heals = DR.heals.slice(0, 60); return rec;
   } catch (e) { return { t: Date.now(), key: a.key, action: a.action, failed: String(e.message || e) }; }
 }
-const drView = () => ({ at: DR.at, runs: DR.runs, awake: DM.awakeWindow(), findings: DR.findings.map((x) => ({ ...x, issue: DR.issues[x.key] || null })), heals: DR.heals.slice(0, 20),
-  github: { on: !!ghToken(), source: process.env.GITHUB_TOKEN ? "env" : GH_STORED.token ? "saved" : null, savedAt: GH_STORED.at || null, error: DR.githubError || null }, schedule: "every 10 min, Mon–Fri 6:00 AM–5:00 PM ET",
+const drView = () => ({ at: DR.at, runs: DR.runs, awake: onDuty(), findings: DR.findings.map((x) => ({ ...x, issue: DR.issues[x.key] || null })), heals: DR.heals.slice(0, 20),
+  github: { on: !!ghToken(), source: process.env.GITHUB_TOKEN ? "env" : GH_STORED.token ? "saved" : null, savedAt: GH_STORED.at || null, error: DR.githubError || null }, schedule: workdayOnly ? "every 10 min, Mon–Fri 6:00 AM–5:00 PM ET" : "every 10 min, around the clock",
   expectations: DRC.mergeExpect(drExpect()),
   headOfFinance: { status: DR.hofStatus || HOF.status({ actions: [], escalate: [], owner: [], watch: [], open: 0 }), log: DR.hof.log.slice(0, 20), open: Object.keys(DR.hof.open).length, maxTries: HOF.MAX_TRIES } });
-if (DEPLOY.runJobs) setTimeout(() => { drTick(); setInterval(drTick, 10 * 60e3).unref(); }, 3 * 60_000);
 
 // ---------------------------------------------------------------- Quant Trader (third paper bot): systematic, uses the Quant Lab's math
 // Once per trading day after the close it applies one strategy, time-series momentum: each of 8 asset-class ETFs is
@@ -4246,10 +4136,6 @@ const deskRisk = createDeskRisk({
       queued: QT.pending?.approvedAt ? QT.pending.orders.map((o) => ({ sym: o.sym, sign: 1, shares: o.shares, riskPerShare: o.riskPerShare, price: o.approvalPrice })) : [] },
   ],
 });
-if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => {
-  deskRisk.prepare(); setInterval(() => { if (onDuty()) deskRisk.refresh().then(() => deskRisk.prepare()).catch(() => {}); }, 60_000);
-}, 30_000);
-
 const LAB = require("./strategy-lab.js");
 const { createDayVolume } = require("./day-volume.js");
 const dayVolume = createDayVolume({ store: paperStore("day-volume-v1", { url: UP_URL, token: UP_TOKEN }) });
@@ -5053,6 +4939,103 @@ const SPIDER = process.env.SPIDER_OFF || !DEPLOY.runJobs ? null : createSpider({
     catch { return { feed, items: [] }; } })),
 });
 if (SPIDER) SPIDER.start(15e3, process.env.SPIDER_FIRST_DELAY_MS ? +process.env.SPIDER_FIRST_DELAY_MS : 45e3);
+const { createDeskWork, WorkUnavailable } = require("./desk-work-core.js");
+const deskWork = createDeskWork({ enabled: DEPLOY.runJobs && !process.env.AP_TEST, onDuty, aroundTheClock: !workdayOnly });
+const briefForDesk = () => cached("desk:morning-brief:" + etParts().day, 15 * 60e3, briefView);
+const countLabel = (count, singular, plural = singular + "s") => `${count} ${count === 1 ? singular : plural}`;
+const analystForDesk = () => {
+  if (!SPIDER) throw new WorkUnavailable("The Analyst scheduler is disabled.");
+  const status = SPIDER.status();
+  if (status.ctrl.paused) throw new WorkUnavailable("Automatic Analyst research is paused.");
+  return status;
+};
+
+deskWork.add("risk", "Checking desk risk and exposure", 60e3, 30e3, async () => {
+  await deskRisk.refresh();
+  await deskRisk.prepare();
+  const { state, reason, error } = await deskRisk.audit();
+  if (error) throw new WorkUnavailable(error);
+  if (!state && !sessionInfo().open) return { summary: "Checked risk records. The first desk mark needs a trading session." };
+  const summary = sessionInfo().open ? reason :
+    state.peakLockAt ? "Reviewed the last desk mark. The drawdown lock is still in effect." :
+    `Reviewed desk risk from the last market mark (${state.day}).`;
+  return { summary };
+});
+deskWork.add("premarket", "Checking gaps and upcoming catalysts", 5 * 60e3, 90e3, async () => {
+  const phase = pmView().phase;
+  if (phase !== "off") {
+    const report = await pmTick();
+    if (!report) throw new WorkUnavailable("Extended-hours scan unavailable. It will retry on the next check.");
+    return { summary: `Checked ${countLabel(report.rows.length, "symbol")} and found ${countLabel(report.live, "fresh print")}.` };
+  }
+  const t = deskClock();
+  const day = t.trading && t.min < DTC.OPEN ? t.day : adjacentSession(t.day, 1);
+  const watching = new Set([...pmHoldings().map((position) => position.sym), ...(AP.plan?.orders || []).map((order) => order.sym), ...DT_UNIVERSE]);
+  const calendar = await apEarnings();
+  const events = calendar.filter((event) => event.date === day && event.epsActual == null && watching.has(ySym(event.symbol)));
+  const catalysts = calendar.length ? `${countLabel(events.length, "tracked earnings release")} on ${day}` : "no earnings calendar data available";
+  return { summary: `Prepared ${countLabel(watching.size, "symbol")} for the next open. Checked calendar: ${catalysts}.` };
+});
+deskWork.add("swing", "Reviewing the swing book and opening plan", 10 * 60e3, 105e3, async () => {
+  if (!apLoaded) throw new WorkUnavailable("Swing book is still loading.");
+  const positions = Object.values(AP.positions);
+  const now = Date.now();
+  const aged = positions.filter((position) => !position.owner && apSessionsHeld(position.at || now, now) >= SW.maxSessions).length;
+  const review = AP.plan ? `${countLabel(AP.plan.orders.length, "planned order")} for the open` : "opening plan pending";
+  return { summary: `Reviewed ${countLabel(positions.length, "position")}. ${countLabel(aged, "position")} at the strategy's holding limit. ${review}.` };
+});
+deskWork.add("day", "Reviewing opening-range coverage and unsettled orders", 10 * 60e3, 120e3, async () => {
+  if (!dtLoaded) throw new WorkUnavailable("Day trading book is still loading.");
+  const positions = Object.keys(DT.positions).length, orders = Object.keys(DT.entries || {}).length;
+  const signals = ORBC.ORB.universe.filter((sym) => DT.day?.orb?.[sym]).length;
+  return { summary: `Reviewed ${countLabel(signals, "opening-range signal")}, ${countLabel(positions, "open position")}, and ${countLabel(orders, "pending order")} across the ${ORBC.ORB.universe.length}-ETF watchlist.` };
+});
+deskWork.add("quant", "Checking allocation and the rebalance queue", 10 * 60e3, 135e3, async () => {
+  if (!qtLoaded) throw new WorkUnavailable("Quant book is still loading.");
+  const count = Object.keys(QT.positions).length, value = qtValue({});
+  const allocation = value > 0 ? ` with ${(100 * QT.cash / value).toFixed(1)}% cash at the latest book marks` : "";
+  const pending = QT.pending ? `${countLabel(QT.pending.orders.length, "rebalance order")} queued for ${QT.pending.executeDay}` : "no rebalance queued";
+  return { summary: `Reviewed ${countLabel(count, "holding")}${allocation}. ${pending}.` };
+});
+deskWork.add("brief", "Refreshing the morning briefing", 15 * 60e3, 150e3, async () => {
+  const brief = await briefForDesk();
+  return { summary: `Updated the brief with ${countLabel(brief.overnight.length, "overnight item")} and ${countLabel(brief.flags.length, "risk flag")}.` };
+});
+deskWork.add("hof", "Checking the bots, data feeds and dashboard", 10 * 60e3, 180e3, async () => {
+  await drTick();
+  return { summary: DR.hofStatus.text };
+});
+deskWork.add("coach", "Reviewing paper trades and risk habits", 2 * 3600e3, 195e3, async () => {
+  const coach = await coachView();
+  return { summary: `Reviewed the paper books. ${countLabel(coach.fixed.length, "action applied", "actions applied")} and ${countLabel(coach.noted.length, "finding recorded", "findings recorded")}.` };
+});
+deskWork.add("fixer", "Monitoring the Doctor issue queue", 15 * 60e3, 210e3, async () => {
+  const activity = await ghActivity();
+  const open = activity.issues.filter((issue) => issue.state === "open");
+  return { summary: `Checked the GitHub queue. ${countLabel(open.length, "open issue")} in the latest results.` };
+});
+deskWork.add("spider", "Checking the Analyst research queue", 60e3, 60e3, async () => {
+  const status = analystForDesk();
+  if (status.scheduler.error && status.state === "error") throw new WorkUnavailable("The last research job failed and will be retried on its schedule.");
+  return { summary: `${countLabel(status.queued, "queued job")} and ${countLabel(status.stats.jobs, "job processed")} today.` };
+});
+deskWork.add("scout", "Reviewing strategy sources and saved ideas", 15 * 60e3, 225e3, async () => {
+  const status = analystForDesk();
+  if (status.ctrl.off?.includes("strategy_scout")) throw new WorkUnavailable("Automatic strategy scouting is paused.");
+  const latest = SPIDER.discoveries({ group: "strategies", limit: 1 });
+  const run = status.recent.find((job) => job.type === "strategy_scout" && job.status === "done");
+  return { summary: run?.result || `Reviewed ${countLabel(latest.total, "saved strategy idea")}. The next feed scan will check for new papers.` };
+});
+deskWork.add("research", "Preparing a source-linked research digest", 15 * 60e3, 240e3, async () => {
+  analystForDesk();
+  const question = "What are the main portfolio risks?";
+  const { answer, citations } = await SPIDER.ask(question);
+  return {
+    summary: citations.length ? `Updated the risk digest with ${countLabel(citations.length, "cited finding")}.` : "Checked the stored research. No recent findings met the risk criteria.",
+    report: { question, answer, citations: citations.map(({ headline, sources }) => ({ headline, sources })) },
+  };
+});
+deskWork.start();
 const webManual = { briefing: 0, run: [] };
 let newsReportJob = null;
 async function webRoute(req, res, u) {
@@ -5334,6 +5317,7 @@ async function handleHq(req, res, u) {
         return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `md_owner=${r.key}; Path=/; Max-Age=${180 * 86400}; HttpOnly; Secure; SameSite=Lax` });
       }
       if (act === "proxy") return proxyToPublic(req, res, u);
+      if (u.pathname === "/api/hq/desk-work" && req.method === "GET") return send(res, 200, deskWork.view());
       return send(res, 404, { error: "Not found" });
     }
     const go = (loc, extra = {}) => send(res, 302, "", "text/plain", { Location: loc, ...extra });
@@ -5463,9 +5447,10 @@ async function handle(req, res) {
         if (DR.client.length > 200) DR.client.splice(0, DR.client.length - 200);
         return send(res, 200, { ok: true });
       }
-      if (u.pathname === "/api/premarket" && req.method === "GET") { if (u.searchParams.get("run") === "1" && !PM) await pmTick(true); return send(res, 200, pmView()); }
+      if (u.pathname === "/api/premarket" && req.method === "GET") { if (u.searchParams.get("run") === "1" && !PM) await pmTick(); return send(res, 200, pmView()); }
       if (u.pathname === "/api/coach" && req.method === "GET") { try { return send(res, 200, await coachView()); } catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
-      if (u.pathname === "/api/brief" && req.method === "GET") return send(res, 200, { ...(await briefView()), since: undefined });
+      if (u.pathname === "/api/brief" && req.method === "GET") return send(res, 200, { ...(await briefForDesk()), since: undefined });
+      if (u.pathname === "/api/hq/desk-work" && req.method === "GET") return send(res, 200, deskWork.view());
       if (u.pathname === "/api/daytrader" && req.method === "GET") return send(res, 200, await dtView());
       if (u.pathname === "/api/quanttrader" && req.method === "GET") return send(res, 200, await qtView());
       if (u.pathname === "/api/quanttrader/run" && req.method === "POST") { qtTick(); return send(res, 202, { ok: true }); } // owner-only (signed-in cookie checked above)
@@ -5505,17 +5490,6 @@ async function handle(req, res) {
         let pw = ""; try { pw = (await readBody(req)).password; } catch {}
         const g = claudeGate(req, String(pw || ""));
         return g ? send(res, ...g) : send(res, 200, { ok: true });
-      }
-      if (u.pathname === "/api/predict") {
-        const raw = String(u.searchParams.get("symbol") || "MARKET").toUpperCase();
-        const [s] = raw === "MARKET" ? ["MARKET"] : parseList(raw, 1);
-        if (!s) return send(res, 400, { error: "Enter a valid ticker" });
-        const key = process.env.ANTHROPIC_API_KEY;
-        if (!key) return send(res, 401, { error: "no_key" });
-        { const g = claudeGate(req, req.headers["x-claude-pass"]); if (g) return send(res, ...g); }
-        if (!ipAllowed(req)) return send(res, 429, { error: "Hourly Claude limit reached (safety cap to protect your credits). Try again a bit later." });
-        try { return send(res, 200, await predict(s, key, u.searchParams.get("fresh") === "1")); }
-        catch (e) { return send(res, e.code === "daily_limit" ? 429 : 502, { error: String(e.message || e) }); }
       }
       if (u.pathname === "/api/ask" && req.method === "POST") {
         const key = process.env.ANTHROPIC_API_KEY;

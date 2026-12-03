@@ -24,7 +24,7 @@ const REMOTE_EXACT = new Set([
   "/api/autopilot", "/api/autopilot/restore", "/api/daytrader", "/api/daytrader/restore",
   "/api/quanttrader", "/api/quanttrader/run", "/api/why", "/api/brief", "/api/coach", "/api/coach/chat", "/api/premarket", "/api/doctor", "/api/doctor/report", "/api/ai/ask", "/api/mytrader", "/api/mytrader/order", "/api/mytrader/cancel", "/api/desk-risk", "/api/desk-risk/review",
   "/api/strategy-lab", "/api/strategy-lab/borrow", "/api/day-volume", "/api/system/health",
-  "/api/trade/bot/run", "/api/trade/bot/live",
+  "/api/trade/bot/run", "/api/trade/bot/live", "/api/hq/desk-work", "/api/doctor/github",
   "/api/pub/botslive", "/api/pub/archive", "/api/pub/leaderboard", "/api/pub/putcall", "/api/pub/strategies",
   "/api/sync", "/api/desk",
 ]);
@@ -98,7 +98,7 @@ function clientIp(headers = {}, remote = "") {
 // ---- Bot HQ, the separate control-room site (MODE=hq, or the desk's second port)
 // Read-only bot and spider routes the control room uses; everything else on that site doesn't exist.
 const HQ_API = new Set(["/api/autopilot", "/api/daytrader", "/api/quanttrader", "/api/strategy-lab", "/api/desk-risk", "/api/brief", "/api/coach", "/api/coach/chat", "/api/premarket", "/api/doctor", "/api/doctor/report",
-  "/api/web/status", "/api/web/signals", "/api/web/discoveries", "/api/system/health"]);
+  "/api/web/status", "/api/web/signals", "/api/web/discoveries", "/api/system/health", "/api/hq/desk-work", "/api/doctor/github"]);
 const HQ_WRITE = new Set(["/api/coach/chat", "/api/doctor/report"]);
 const HQ_FILES = new Set(["/doctor-client.js", "/hq.js", "/hq-core.js", "/hq-rules.js", "/hq-favicon.svg"]);
 function hqAccess({ path, method = "GET", owner = false, remote = true }) {
