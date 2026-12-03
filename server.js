@@ -4137,7 +4137,7 @@ async function viewTradeBotLive(res, bot) {
   const recentlyFocused = runner.busy() && log.current?.sym;
   const latestFill = liveFills[0];
   const focusSymbol = livePending[0]?.sym || recentlyFocused || (latestFill && at - latestFill.t < 15 * 60_000 ? latestFill.sym : null) ||
-    watchlist.find((item) => item.active)?.sym || positions[0]?.sym || world?.positions[0]?.sym || latestFill?.sym || watchlist[0]?.sym || null;
+    positions[0]?.sym || world?.positions[0]?.sym || watchlist.find((item) => item.active)?.sym || latestFill?.sym || watchlist[0]?.sym || null; // what it holds before what it scans
   return send(res, 200, { bot, asOf: at, bookAsOf: book.updated || null, strategy: { ...STRATS[bot], active: book.strategy || null },
     marketOpen: session.open && (bot === "quant" || !marketBlocked), workerOnline: DEPLOY.runJobs, cash: book.cash, value,
     activity: world?.reviewing ? world.activity : !session.open && world?.activity ? world.activity : activity,

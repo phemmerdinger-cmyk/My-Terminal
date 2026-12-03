@@ -13,6 +13,16 @@ const MARKETS = Object.freeze({
   "GBPUSD=X": { type: "forex", zone: "America/New_York", label: "Forex" },
   "BTC-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
   "ETH-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
+  // more US$-quoted pairs and coins so the books have real setups to find overnight (no currency conversion needed)
+  "AUDUSD=X": { type: "forex", zone: "America/New_York", label: "Forex" },
+  "NZDUSD=X": { type: "forex", zone: "America/New_York", label: "Forex" },
+  "SOL-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
+  "XRP-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
+  "ADA-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
+  "DOGE-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
+  "AVAX-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
+  "LINK-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
+  "LTC-USD": { type: "crypto", zone: "UTC", label: "Spot crypto" },
 });
 const RULES = {
   swing: ["Foreign stocks: RSI(2) pullbacks above the 200-session average.", "Forex: shallower pullbacks above a 100-session trend, with tighter stops.", "Spot crypto: deep pullbacks above the 100-day trend, with wider stops and smaller weights."],

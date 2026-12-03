@@ -58,6 +58,44 @@
   };
 
   // Put a recorded fill on its own candle. Wait for the data feed when that candle has not arrived.
+  // The candle a unix time (seconds) falls in for this timeframe, or null while the feed has no such candle yet.
+  function candleAt(candles, at, timeframe) {
+    const span = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600 }[timeframe];
+    if (span) return candles.findLast((c) => c.time <= at && at < c.time + span)?.time ?? null;
+    const period = timeframe === "1W" ? week : nyDay, p = period(at);
+    return candles.find((c) => period(c.time) === p)?.time ?? null;
+  }
+  // Pair one symbol's recorded fills into round trips, first in first out: BUY→SELL is a long, SHORT→COVER a short.
+  // Each entry fill is one trip; partial exits average into it. P&L is the price move times shares, before costs.
+  // Prices are US$ (P&L); chartPrice, when a fill has one, is the same fill in the chart's local currency (line levels).
+  // An exit whose entry is older than the fills we have keeps entry null (drawn as an exit marker only).
+  function tradeTrips(fills, symbol) {
+    const lots = { long: [], short: [] }, trips = [], cp = (f) => (f.chartPrice > 0 ? f.chartPrice : f.price);
+    const rows = (fills || []).filter((f) => f.sym === symbol && Number.isFinite(f.t) && f.price > 0 && f.shares > 0).sort((a, b) => a.t - b.t);
+    for (const f of rows) {
+      if (f.side === "BUY" || f.side === "SHORT") {
+        const trip = { sym: symbol, dir: f.side === "BUY" ? "long" : "short", shares: f.shares, entryT: f.t, entryPx: f.price, entryChart: cp(f), left: f.shares, exitShares: 0, exitValue: 0, exitChart: 0, exitT: null };
+        lots[trip.dir].push(trip); trips.push(trip); continue;
+      }
+      const dir = f.side === "SELL" ? "long" : f.side === "COVER" ? "short" : null; if (!dir) continue;
+      let need = f.shares;
+      while (need > 1e-9 && lots[dir].length) {
+        const lot = lots[dir][0], take = Math.min(lot.left, need);
+        lot.left -= take; lot.exitShares += take; lot.exitValue += take * f.price; lot.exitChart += take * cp(f); lot.exitT = f.t; need -= take;
+        if (lot.left <= 1e-9) lots[dir].shift();
+      }
+      if (need > 1e-9) trips.push({ sym: symbol, dir, shares: need, entryT: null, entryPx: null, left: 0, exitShares: need, exitValue: need * f.price, exitChart: need * cp(f), exitT: f.t });
+    }
+    return trips.map((x) => {
+      const exitPx = x.exitShares ? x.exitValue / x.exitShares : null, sign = x.dir === "short" ? -1 : 1;
+      return { sym: x.sym, dir: x.dir, shares: x.shares, entryT: x.entryT, entryPx: x.entryPx, exitT: x.exitT, exitPx, open: x.left > 1e-9,
+        entryChart: x.entryChart ?? null, exitChart: x.exitShares ? x.exitChart / x.exitShares : null,
+        pnl: x.entryPx != null && exitPx != null ? sign * (exitPx - x.entryPx) * x.exitShares : null };
+    });
+  }
+  // Open-trip P&L at a live price (before costs).
+  const tripPnl = (trip, px) => trip.entryPx != null && px > 0 ? (trip.dir === "short" ? -1 : 1) * (px - trip.entryPx) * trip.shares : null;
+
   function paperFillMarkers(candles, fills, symbol, timeframe) {
     const span = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600 }[timeframe];
     const period = timeframe === "1W" ? week : nyDay;
@@ -151,5 +189,5 @@
     return { usd, pct: (usd / (entry * shares * mult)) * 100 };
   }
 
-  return { CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers };
+  return { CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl };
 });

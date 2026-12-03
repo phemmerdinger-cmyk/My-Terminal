@@ -210,3 +210,14 @@ body:has(>.td.roomy:not(.full)){height:auto;overflow:visible}
   .td.roomy:not(.full) :is(.acct,.bot-account){min-height:360px}
   .td.roomy:not(.full) .bot-panel{max-height:min(76vh,540px)}
 }
+
+/* trader live log */
+.bot-live-h{margin:8px 0 4px;font:600 11px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;color:#ff991f;display:flex;align-items:center;gap:6px}
+.bot-live-h small{color:#777;font-weight:400}
+.live-dot{width:7px;height:7px;border-radius:50%;background:#ff5c5c;animation:livepulse 1.2s infinite}
+@keyframes livepulse{50%{opacity:.25}}
+.bot-live{list-style:none;margin:0 0 8px;padding:0;max-height:220px;overflow:auto;font:11px/1.45 ui-monospace,Menlo,Consolas,monospace;border:1px solid #222;background:#0b0b0b}
+.bot-live li{padding:3px 6px;border-bottom:1px solid #161616;color:#cfcfcf}
+.bot-live li time{color:#777;margin-right:6px}
+.bot-live li .up{color:var(--up,#21c37a)}.bot-live li .down{color:var(--down,#ff5c5c)}
+.bot-live li.empty{color:#777}

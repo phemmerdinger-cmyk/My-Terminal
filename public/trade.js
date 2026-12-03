@@ -73,7 +73,7 @@
   const main = base($("chartMain")), sub = base($("chartRsi"));
   main.applyOptions({ timeScale: { tickMarkFormatter: (t) => (intraday() ? nyT(t) : nyD(t)) } });
   sub.applyOptions({ timeScale: { visible: false } });
-  let price = null, loadedChart = null, lastMarkers = "[]", lastBotEntry = null;
+  let price = null, loadedChart = null, lastMarkers = "[]", lastBotEntry = null, tripSeries = [], lastTrips = "";
   function makePrice() {
     if (price) main.removeSeries(price);
     const o = { priceLineVisible: true, lastValueVisible: true };
@@ -82,7 +82,7 @@
       : S.ctype === "area" ? main.addAreaSeries({ ...o, lineColor: "#ff991f", topColor: "rgba(255,153,31,.28)", bottomColor: "rgba(255,153,31,0)", lineWidth: 2 })
       : main.addCandlestickSeries({ ...o, upColor: "#21c37a", downColor: "#ff5c5c", borderVisible: false, wickUpColor: "#21c37a", wickDownColor: "#ff5c5c" });
     S.lines = { price: [], trend: S.lines.trend, pos: [] };
-    lastMarkers = "[]";
+    lastMarkers = "[]"; lastTrips = "";
     lastBotEntry = null;
   }
   makePrice();
@@ -197,7 +197,15 @@
       if (!c.length) { msg.hidden = false; msg.textContent = `No chart data for ${disp(sym)} (unavailable).`; S.candles = []; loadedChart = null; drawBotMarkers(); price.setData([]); drawIndicators(); legend(null); return; }
       loadedChart = { sym, frame };
       S.candles = c; price.setData(seriesData(c)); drawIndicators(); drawLines(); drawBotMarkers(); legend(null);
-      if (fit) { const k = c.length; main.timeScale().setVisibleLogicalRange({ from: Math.max(0, k - 150), to: k + 6 }); }
+      if (fit) {
+        const k = c.length; let from = Math.max(0, k - 150);
+        if (watchedBot) { // open far enough back to show the trader's entries on this symbol
+          const first = Math.min(...T.tradeTrips(watchedBot.data?.trades, sym).map((tr) => tr.entryT ?? tr.exitT).filter(Number.isFinite));
+          const i = Number.isFinite(first) ? c.findIndex((x) => x.time >= Math.floor(first / 1000)) : -1;
+          if (i >= 0) from = Math.max(0, Math.min(from, i - 20));
+        }
+        main.timeScale().setVisibleLogicalRange({ from, to: k + 6 });
+      }
       msg.hidden = true;
     } catch (e) { if (n !== seq) return; msg.hidden = false; msg.textContent = `Chart unavailable: ${e.message}`; }
   }
@@ -437,20 +445,41 @@
   const detailTime = (at) => Number.isFinite(at) ? `<time datetime="${new Date(at).toISOString()}">${when(at)}</time>` : "";
   const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
+  // Every round trip on the chart like a trader's screen: entry arrow → exit arrow joined by a line, green when it made
+  // money and red when it lost (before costs). An open trade's line runs dashed to the live price and its P&L updates.
+
   function drawBotMarkers() {
-    const sym = chartSymbol();
-    const trades = watchedBot?.data?.trades;
-    const markers = trades?.length && loadedChart?.sym === sym && loadedChart.frame === S.tf
-      ? T.paperFillMarkers(S.candles, trades, sym, S.tf) : [];
-    const signature = JSON.stringify(markers);
-    if (signature === lastMarkers) return;
+    const sym = chartSymbol(), c = S.candles, last = c[c.length - 1];
+    const ready = watchedBot && loadedChart?.sym === sym && loadedChart.frame === S.tf && last;
+    const trips = ready ? T.tradeTrips(watchedBot.data?.trades, sym) : [];
+    const pos = ready ? watchedBot.data?.positions?.find((p) => p.sym === sym) : null;
+    const markers = [], segs = [], color = (v) => (v == null || v >= 0 ? "#21c37a" : "#ff5c5c"), at = (t) => (t == null ? null : T.candleAt(c, Math.floor(t / 1000), S.tf));
+    for (const tr of trips) {
+      const long = tr.dir === "long", eT = at(tr.entryT), xT = at(tr.exitT);
+      if (eT != null) markers.push({ time: eT, position: long ? "belowBar" : "aboveBar", color: long ? "#21c37a" : "#ff5c5c", shape: long ? "arrowUp" : "arrowDown",
+        text: `${long ? "BUY" : "SHORT"} ${shn(tr.shares)} @ ${fpx(sym, tr.entryChart)}` });
+      if (xT != null) markers.push({ time: xT, position: long ? "aboveBar" : "belowBar", color: color(tr.pnl), shape: long ? "arrowDown" : "arrowUp",
+        text: `${long ? "SELL" : "COVER"} @ ${fpx(sym, tr.exitChart)}${tr.pnl != null ? " " + T.usd(tr.pnl) : ""}` });
+      const pnl = tr.open ? (Number.isFinite(pos?.pnl) ? pos.pnl : T.tripPnl(tr, pos?.price)) : tr.pnl;
+      const endT = tr.open ? last.time : xT, endPx = tr.open ? last.close : tr.exitChart;
+      if (eT != null && endT != null && endT > eT && tr.entryChart > 0 && endPx > 0) segs.push({ open: tr.open, color: color(pnl), data: [{ time: eT, value: tr.entryChart }, { time: endT, value: endPx }] });
+    }
+    markers.sort((a, b) => a.time - b.time);
+    const signature = JSON.stringify([markers, segs]);
+    if (signature === lastTrips) return;
+    lastTrips = signature; lastMarkers = JSON.stringify(markers);
     price.setMarkers(markers);
-    lastMarkers = signature;
+    for (const sr of tripSeries) try { main.removeSeries(sr); } catch {}
+    tripSeries = segs.map((g) => { const sr = main.addLineSeries({ color: g.color, lineWidth: 2, lineStyle: g.open ? 2 : 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }); sr.setData(g.data); return sr; });
   }
 
   function updateBotChart() {
     $("botChartHint").hidden = !watchedBot;
-    if (watchedBot) setText("botChartHint", `Paper fills · ${BOT_NAMES[watchedBot.id]} · ${disp(chartSymbol())}`);
+    if (watchedBot) {
+      const sym = chartSymbol(), pos = watchedBot.data?.positions?.find((p) => p.sym === sym), play = inPlay(watchedBot.data), i = play.indexOf(sym);
+      const left = watchedBot.follow && play.length > 1 ? Math.max(0, Math.ceil((CYCLE_MS - (Date.now() - (watchedBot.switchedAt || 0))) / 1000)) : null;
+      setText("botChartHint", `● LIVE · ${BOT_NAMES[watchedBot.id]} · ${disp(sym)}${pos ? ` · ${pos.dir === "short" ? "SHORT" : "LONG"} ${Number.isFinite(pos.pnl) ? T.usd(pos.pnl) : ""}` : ""}${i >= 0 && play.length > 1 ? ` · ${i + 1} of ${play.length} in play` : ""}${left != null ? ` · next chart ${left}s` : ""}`);
+    }
     setText("fav", S.fav.includes(chartSymbol()) ? "★" : "☆");
     for (const row of $("botWatchRows").querySelectorAll("tr[data-watch-symbol]")) {
       if (row.dataset.watchSymbol === chartSymbol()) row.setAttribute("aria-current", "true");
@@ -464,14 +493,22 @@
     const sym = T.cleanSym(symbol || "");
     if (!sym) return false;
     const changed = sym !== chartSymbol();
+    if (sym !== watchedBot.symbol) watchedBot.switchedAt = Date.now();
     watchedBot.symbol = sym;
     updateBotChart();
     if (changed) { S.pend = null; loadChart(true); loadQuotes([sym]); }
     return changed;
   }
 
+  // Symbols the trader is in or acting on right now: open positions, queued orders, then today's fills.
+  const CYCLE_MS = 20_000;
+  function inPlay(d) {
+    if (!d) return [];
+    const today = Date.now() - 18 * 3600_000;
+    return [...new Set([...(d.positions || []).map((p) => p.sym), ...(d.pending || []).map((o) => o.sym), ...(d.trades || []).filter((t) => t.t > today).map((t) => t.sym)])].filter(Boolean);
+  }
   function botFocus(d) {
-    return d.focusSymbol || d.pending?.[0]?.sym || d.positions?.[0]?.sym ||
+    return inPlay(d)[0] || d.focusSymbol || d.pending?.[0]?.sym || d.positions?.[0]?.sym ||
       d.watchlist?.find((item) => item.active)?.sym || d.watchlist?.[0]?.sym || d.trades?.[0]?.sym;
   }
 
@@ -560,14 +597,31 @@
     }
     $("botData").hidden = false;
 
+    logLive(bot, d, prior);
     const latest = d.trades?.[0];
     const previous = prior?.trades?.[0];
     const newFill = prior && latest && latest.id !== previous?.id && (!previous || latest.t >= previous.t);
     const next = newFill ? latest.sym : !prior || d.focusSymbol !== prior.focusSymbol ? botFocus(d) : null;
     const changedChart = bot.follow && next && watchSymbol(next);
-    if (!changedChart && !prior && loadedChart?.sym !== chartSymbol()) loadChart(true);
+    if (!changedChart && !prior) loadChart(true); // first data: refit so the entries show
     else if (!changedChart && newFill && latest.sym === chartSymbol()) loadChart(false);
     updateBotChart();
+  }
+
+  // Live log: every step the trader reports and every fill, newest first, like watching their screen.
+  function logLive(bot, d, prior) {
+    bot.log = bot.log || []; bot.seen = bot.seen || new Set();
+    const add = (key, t, text, cls = "") => { if (bot.seen.has(key)) return false; bot.seen.add(key); bot.log.push({ t, text, cls }); return true; };
+    if (!prior) for (const e of (d.events || []).slice(0, 8)) add("e" + e.t + e.title, e.t, `${e.title}${e.sym ? " · " + disp(e.sym) : ""}`);
+    const a = d.activity, g = d.global?.activity;
+    for (const x of [a, g]) if (x?.title) add("a" + x.title + "|" + (x.why || ""), x.at || d.asOf || Date.now(), x.why ? `${x.title}: ${x.why}` : x.title);
+    for (const f of (d.trades || []).slice().reverse()) {
+      const buy = /^(BUY|COVER)$/.test(f.side);
+      add("f" + f.id, f.t, `${f.side} ${shn(f.shares)} ${disp(f.sym)} @ ${f.market ? T.usd(f.price, 4) : fpx(f.sym, f.price)}${Number.isFinite(f.pnl) ? " · " + T.usd(f.pnl) : ""}`, buy ? "up" : "down");
+    }
+    bot.log.sort((x, y) => y.t - x.t); bot.log.length = Math.min(bot.log.length, 60);
+    const html = bot.log.map((r) => `<li>${detailTime(r.t)}<span class="${r.cls}">${esc(r.text)}</span></li>`).join("");
+    if (bot.liveHtml !== html) { $("botLive").innerHTML = html || '<li class="empty">Waiting for the first update…</li>'; bot.liveHtml = html; }
   }
 
   async function loadBotActivity(bot) {
@@ -591,7 +645,8 @@
     if (!button || !Object.hasOwn(BOT_NAMES, button.dataset.bot)) return;
     if (watchedBot?.button === button) { closeBotPanel(); return; }
     watchedBot?.button.setAttribute("aria-expanded", "false");
-    const bot = { id: button.dataset.bot, button, manualY: watchedBot?.manualY ?? window.scrollY };
+    const bot = { id: button.dataset.bot, button, manualY: watchedBot?.manualY ?? window.scrollY, switchedAt: Date.now() };
+    $("botLive").innerHTML = '<li class="empty">Connecting to the live feed…</li>';
     watchedBot = bot;
     button.setAttribute("aria-expanded", "true");
     setBotFollowing(true);
@@ -670,7 +725,11 @@
   }
 
   function refreshWatchedBot() {
-    if (!document.hidden && watchedBot) loadBotActivity(watchedBot);
+    if (document.hidden || !watchedBot) return;
+    loadBotActivity(watchedBot);
+    const b = watchedBot, play = inPlay(b.data);
+    if (b.follow && play.length > 1 && Date.now() - (b.switchedAt || 0) >= CYCLE_MS) watchSymbol(play[(play.indexOf(chartSymbol()) + 1) % play.length]);
+    else updateBotChart();
   }
   document.addEventListener("visibilitychange", refreshWatchedBot);
   setInterval(refreshWatchedBot, 2500);
@@ -680,7 +739,8 @@
   const linkedBot = new URLSearchParams(location.search).get("bot");
   if (Object.hasOwn(BOT_NAMES, linkedBot)) selectBot(botButtons.querySelector(`[data-bot="${linkedBot}"]`), false);
   else { loadChart(true); loadAcct().then(() => { if (!watchedBot) { loadQuotes(); renderOrder(); } }); }
-  setInterval(() => { if (!document.hidden) { loadQuotes(); if (watchedBot?.data) loadChart(false); } }, 15_000);
+  setInterval(() => { if (!document.hidden) loadQuotes(); }, 15_000);
+  setInterval(() => { if (!document.hidden && watchedBot?.data) loadChart(false); }, 5_000); // live price on the trader's open trades
   setInterval(() => { if (!document.hidden && !watchedBot) loadAcct().then(() => { if (S.edit) renderEditVals(); }); }, 15_000);
   setInterval(() => { if (!document.hidden && !watchedBot && intraday()) loadChart(false); }, 45_000);
 })();

@@ -88,3 +88,25 @@ test("prices in US dollars: dollar quotes pass through, pence become pounds, no 
   assert.deepEqual(T.majorOf("GBX"), { ccy: "GBP", div: 100 });
   assert.ok(T.CATALOG["Forex Majors"].every((s) => /USD=X$/.test(s)), "tradable FX majors are quoted in dollars");
 });
+
+test("trade trips: entries pair with exits first in first out, shorts included, open trades stay open", () => {
+  const f = (t, side, shares, price, sym = "MSFT") => ({ t, side, shares, price, sym });
+  const trips = T.tradeTrips([
+    f(5, "SELL", 3, 110), f(1, "BUY", 2, 100), f(2, "BUY", 2, 104), f(6, "SHORT", 1, 112), f(7, "COVER", 1, 108),
+    f(3, "BUY", 9, 1, "KO"), f(8, "BUY", 1, 109),
+  ], "MSFT");
+  assert.equal(trips.length, 4);
+  const [a, b, c, d] = trips;
+  assert.deepEqual([a.dir, a.open, a.exitPx, a.pnl], ["long", false, 110, 20], "first lot fully closed at 110: +$20");
+  assert.deepEqual([b.dir, b.open, b.exitPx, b.pnl], ["long", true, 110, 6], "second lot half closed: +$6 so far, still open");
+  assert.deepEqual([c.dir, c.open, c.pnl], ["short", false, 4], "short 112 → cover 108: +$4");
+  assert.deepEqual([d.open, d.exitT, d.pnl], [true, null, null], "fresh buy with no exit yet");
+  assert.equal(T.tripPnl(d, 111), 2); assert.equal(T.tripPnl(c, 100), 12);
+  const orphan = T.tradeTrips([f(1, "SELL", 2, 50)], "MSFT")[0];
+  assert.deepEqual([orphan.entryT, orphan.exitT, orphan.pnl], [null, 1, null], "exit without a recorded entry: no made-up P&L");
+});
+
+test("candleAt finds the 5-minute and daily candle a fill belongs to", () => {
+  const c = [{ time: 1000 }, { time: 1300 }, { time: 1600 }];
+  assert.equal(T.candleAt(c, 1450, "5m"), 1300); assert.equal(T.candleAt(c, 2000, "5m"), null);
+});
