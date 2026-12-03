@@ -547,15 +547,14 @@
   }
 
   // ---------------------------------------------------------------- AGENT ROOM (2.5D, drawn in code)
-  // Even cubicles: a 4 × 4 grid, 3 units apart across and 2.8 deep (desks are 2.6 × 1.3). Unused seats are open desks.
-  const SEATS = { premarket: [-4.5, -4.2], swing: [-1.5, -4.2], day: [1.5, -4.2], brief: [4.5, -4.2],
-    scout: [-4.5, -1.4], spider: [-1.5, -1.4], coach: [1.5, -1.4], hof: [4.5, -1.4],
-    predictor: [-4.5, 1.4], quant: [-1.5, 1.4], risk: [1.5, 1.4], fixer: [4.5, 1.4],
-    research: [-4.5, 4.2] };
-  const OPEN_SEATS = [[-1.5, 4.2], [1.5, 4.2], [4.5, 4.2]];
+  // Two banks of cubicles (2 desks wide × 3 deep, partitions between them) with an open aisle down the middle and open
+  // floor at the front, where the Analyst's hub desk feeds everyone. Desks are 2.6 × 1.3; rows are 3 apart.
+  const SEATS = { premarket: [-4.6, -4.2], swing: [-2.0, -4.2], day: [2.0, -4.2], brief: [4.6, -4.2],
+    scout: [-4.6, -1.2], coach: [-2.0, -1.2], hof: [2.0, -1.2], fixer: [4.6, -1.2],
+    predictor: [-4.6, 1.8], quant: [-2.0, 1.8], risk: [2.0, 1.8], research: [4.6, 1.8],
+    spider: [0, 4.6] };
   function agents() {
-    const list = agentList().map((a) => (SEATS[a.id] ? { ...a, x: SEATS[a.id][0], z: SEATS[a.id][1] } : a));
-    return [...list, ...OPEN_SEATS.map(([x, z], i) => ({ id: "open" + (i + 1), open: true, name: "OPEN DESK", role: "free cubicle", x, z, busy: false, now: "", why: "", found: "", next: "" }))];
+    return agentList().map((a) => (SEATS[a.id] ? { ...a, x: SEATS[a.id][0], z: SEATS[a.id][1], cube: a.id !== "spider" } : a));
   }
   function agentList() {
     const sp = D.spider || {}, bot = (id) => D.bots.find((x) => x.id === id), lab = D.bots.filter((x) => x.group === "lab"), open = !!(D.raw.swing && D.raw.swing.marketOpen);
@@ -789,6 +788,9 @@
       for (let k2 = 0; k2 < 2; k2++) { const f = (t * 0.35 + n * 0.17 + k2 * 0.5) % 1, X = p1[0] + (p2[0] - p1[0]) * f, Y = p1[1] + (p2[1] - p1[1]) * f; c.fillStyle = "rgba(255,153,31,.9)"; c.beginPath(); c.arc(X, Y, 2.2, 0, Math.PI * 2); c.fill(); c.fillStyle = "rgba(255,153,31,.18)"; c.beginPath(); c.arc(X, Y, 6, 0, Math.PI * 2); c.fill(); } }
     A.slice().sort((a, b) => p(a.x, 0, a.z)[2] - p(b.x, 0, b.z)[2]).forEach((a) => {
       const dx = 1.3, dz = 0.65, top = 0.75, on = a.busy, sc = screens(a);
+      if (a.cube) { const px = dx + 0.12, b0 = a.z - dz - 0.55, f0 = a.z + dz + 0.25, ph = 1.05, wall = "rgba(34,30,26,.78)", edge = "rgba(255,153,31,.22)";
+        quad([p(a.x - px, 0, b0), p(a.x + px, 0, b0), p(a.x + px, ph, b0), p(a.x - px, ph, b0)], wall, edge);
+        for (const sx of [-px, px]) quad([p(a.x + sx, 0, b0), p(a.x + sx, 0, f0), p(a.x + sx, ph * 0.85, f0), p(a.x + sx, ph, b0)], wall, edge); }
       // desk: body, side, glass top with an orange edge light
       quad([p(a.x - dx, 0, a.z + dz), p(a.x + dx, 0, a.z + dz), p(a.x + dx, top, a.z + dz), p(a.x - dx, top, a.z + dz)], "#101010", "#2a2a2a");
       quad([p(a.x + dx, 0, a.z - dz), p(a.x + dx, 0, a.z + dz), p(a.x + dx, top, a.z + dz), p(a.x + dx, top, a.z - dz)], "#0b0b0b", "#222");
