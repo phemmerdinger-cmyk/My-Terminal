@@ -102,6 +102,18 @@ function work(st, quotes, { now = Date.now(), open = false } = {}) {
       done.push({ order: { side: "COVER", sym, auto: true }, result: t });
     }
   }
+  // stop loss / take profit: a fresh quote at or through the level closes the whole position through the same fill
+  // (fresh quote + modeled costs). A gap through the level fills at the quote, never at the level (no made-up price).
+  for (const [sym, p] of Object.entries(st.positions)) {
+    if (p.stop == null && p.target == null) continue;
+    const q = quotes[sym]; if (!isOpen(sym) || !usable(q, now)) continue;
+    const long = dirOf(p) === "long", side = long ? "SELL" : "COVER";
+    if (st.pending.some((o) => o.sym === sym && o.side === side)) continue;
+    const hitStop = p.stop != null && (long ? q.price <= p.stop : q.price >= p.stop), hitTp = p.target != null && (long ? q.price >= p.target : q.price <= p.target);
+    if (!hitStop && !hitTp) continue;
+    const t = fill(st, { side, sym, all: true, note: "" }, q, now, hitStop ? `Stop loss: price ${q.price} reached the stop at ${p.stop}` : `Take profit: price ${q.price} reached the target at ${p.target}`);
+    done.push({ order: { side, sym, auto: true, bracket: hitStop ? "stop" : "target" }, result: t });
+  }
   for (const o of st.pending) {
     const q = quotes[o.sym];
     if (!isOpen(o.sym) || !usable(q, now, o.at)) { keep.push(o); continue; }
@@ -117,6 +129,35 @@ function borrow(st, { day, px = {} }) {
   let fee = 0; for (const [s, p] of Object.entries(st.positions)) if (dirOf(p) === "short") fee += p.shares * multOf(p) * (Number.isFinite(px[s]) && px[s] > 0 ? px[s] : p.cost) * BORROW_YR / 360;
   fee = r2(fee); if (fee > 0) { st.cash = r2(st.cash - fee); st.borrowPaid = r2((st.borrowPaid || 0) + fee); } return fee;
 }
+// Set or clear a position's stop loss and take profit (prices). For a long the stop sits below the current price and the
+// target above it; for a short, the reverse. Empty / null clears a level. ref = the latest price (the cost if none).
+function setBrackets(st, sym, { stop = null, target = null } = {}, ref = null) {
+  sym = String(sym || "").trim().toUpperCase(); const p = st.positions[sym];
+  if (!p) return { ok: false, error: `No open position in ${sym || "that symbol"}.` };
+  const num = (v) => (v === null || v === undefined || v === "" ? null : Number(v)), s = num(stop), t = num(target);
+  if (s != null && !(s > 0)) return { ok: false, error: "The stop loss must be a positive price." };
+  if (t != null && !(t > 0)) return { ok: false, error: "The take profit must be a positive price." };
+  const long = dirOf(p) === "long", px = Number.isFinite(ref) && ref > 0 ? ref : p.cost;
+  if (s != null && (long ? s >= px : s <= px)) return { ok: false, error: `For a ${long ? "long" : "short"} the stop loss must be ${long ? "below" : "above"} the current price (${px}).` };
+  if (t != null && (long ? t <= px : t >= px)) return { ok: false, error: `For a ${long ? "long" : "short"} the take profit must be ${long ? "above" : "below"} the current price (${px}).` };
+  p.stop = s; p.target = t; return { ok: true, sym, stop: s, target: t };
+}
+// ---- currencies: the account is in US dollars. A quote in another currency is converted at the live rate before any
+// fill or valuation (pence and other minor units first become their major currency). No rate → no usable price.
+const MINOR = { GBp: ["GBP", 100], GBX: ["GBP", 100], ZAc: ["ZAR", 100], ZAC: ["ZAR", 100], ILA: ["ILS", 100] };
+function quoteCcy(cur) {
+  if (!cur || cur === "USD") return null;
+  const m = MINOR[cur]; return m ? { ccy: m[0], div: m[1] } : { ccy: String(cur).toUpperCase(), div: 1 };
+}
+// usdPer: US dollars per one unit of the quote's major currency (e.g. 0.0062 for JPY)
+function toUsd(q, usdPer) {
+  const c = q && quoteCcy(q.currency); if (!c) return q;
+  if (!(usdPer > 0)) return { ...q, price: null, fxMissing: c.ccy };
+  const f = usdPer / c.div, cv = (v) => (Number.isFinite(v) ? v * f : v);
+  return { ...q, price: cv(q.price), dayHigh: cv(q.dayHigh), dayLow: cv(q.dayLow), prevClose: cv(q.prevClose), open: cv(q.open), localPrice: q.price, localCurrency: q.currency, fx: f, priceCurrency: "USD" };
+}
+// a forex pair is valued correctly in this cash account only when it is quoted in US dollars (EURUSD, JPYUSD, …)
+const fxTradable = (inst, q) => !(inst && inst.assetClass === "forex" && q && q.currency && q.currency !== "USD");
 function cancel(st, id) { const n = st.pending.length; st.pending = st.pending.filter((o) => o.id !== id); return n !== st.pending.length; }
 // account value from the latest prices (a mark, not a fill); positions without a price are valued at cost and flagged.
 function value(st, px) {
@@ -164,4 +205,4 @@ function stats(st) {
   return { closed: closed.length, wins: w.length, winRate: closed.length ? w.length / closed.length : null, realized: r2(gw - gl), profitFactor: gl > 0 ? r2(gw / gl) : null,
     costs: r2(st.trades.reduce((a, t) => a + (t.cost || 0), 0)), borrow: r2(st.borrowPaid || 0), fills: st.trades.filter((t) => SIDES.includes(t.side)).length };
 }
-module.exports = { tickFill, multOf, START, COST, MAX_QUOTE_AGE, BORROW_YR, SHORT_STOP, SIDES, fresh, usable, validate, place, work, cancel, value, mark, joinRace, raceView, stats, borrow, buyingPower, shortReserve };
+module.exports = { quoteCcy, toUsd, fxTradable, setBrackets, tickFill, multOf, START, COST, MAX_QUOTE_AGE, BORROW_YR, SHORT_STOP, SIDES, fresh, usable, validate, place, work, cancel, value, mark, joinRace, raceView, stats, borrow, buyingPower, shortReserve };

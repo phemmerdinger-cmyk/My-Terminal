@@ -10,81 +10,86 @@
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
-<div class="tr" id="tr">
-  <!-- command bar: type a ticker and press Enter, terminal style -->
-  <header class="tr-cmd">
-    <a class="tr-logo" href="/" title="Back to Market Desk"><img src="/trade-logo.svg" alt="" width="26" height="26"><span>TRADE<i>DESK</i></span></a>
-    <form id="cmdForm" class="tr-cmdline" autocomplete="off">
-      <span class="tr-prompt">&gt;</span>
-      <input id="cmd" spellcheck="false" placeholder="TICKER ⏎" aria-label="Symbol">
-      <button class="tr-go" type="submit">GO</button>
-      <div class="tr-sugg" id="sugg" hidden></div>
-    </form>
-    <div class="tr-fkeys" id="tfBar" role="group" aria-label="Timeframe"></div>
-    <div class="tr-fkeys" id="indBar" role="group" aria-label="Indicators"></div>
-    <div class="tr-right">
-      <span class="tr-mkt" id="mkt">—</span>
-      <span class="tr-clock">NY <b id="clock">--:--:--</b></span>
-      <a class="tr-back" href="/">✕ Exit</a>
+<div class="td" id="td">
+  <!-- left rail: logo, drawing tools, panel toggles, exit -->
+  <nav class="rail" aria-label="Tools">
+    <a class="rail-logo" href="/" title="Back to Market Desk"><img src="/trade-logo.svg" alt="Trade Desk" width="30" height="30"><span class="paper">PAPER</span></a>
+    <div class="rail-grp" id="tools">
+      <button data-tool="cross" class="on" title="Crosshair (Esc)">✛</button>
+      <button data-tool="trend" title="Trend line: click two points">⟋</button>
+      <button data-tool="hline" title="Horizontal line: click the chart">―</button>
+      <button data-tool="zoomin" title="Zoom in">＋</button>
+      <button data-tool="zoomout" title="Zoom out">－</button>
+      <button data-tool="fit" title="Fit all bars">⤢</button>
+      <button data-tool="clear" title="Delete this symbol's drawings">🗑</button>
     </div>
-  </header>
-
-  <!-- left: drawing tools -->
-  <nav class="tr-tools" id="tools" aria-label="Drawing tools">
-    <button data-tool="cross" class="on" title="Crosshair">✛</button>
-    <button data-tool="hline" title="Horizontal line: click the chart">―</button>
-    <button data-tool="trend" title="Trend line: click two points">⟋</button>
-    <button data-tool="clear" title="Remove this symbol's drawings">⌫</button>
-    <span class="tr-tools-sep"></span>
-    <button data-tool="fit" title="Fit all bars">⤢</button>
+    <div class="rail-lab">PANELS</div>
+    <div class="rail-grp" id="panels">
+      <button data-panel="markets" class="on" title="Markets">☰</button>
+      <button data-panel="order" class="on" title="Order / position">⇅</button>
+      <button data-panel="account" class="on" title="Account">▤</button>
+    </div>
+    <a class="rail-exit" href="/" title="Back to Market Desk">⇦</a>
   </nav>
 
-  <!-- center: chart -->
-  <main class="tr-chart">
-    <div class="tr-legend" id="legend"></div>
-    <div class="tr-main" id="chartMain"></div>
-    <div class="tr-sub" id="chartRsi"><span class="tr-sublab">RSI 14</span></div>
-    <div class="tr-chart-msg" id="chartMsg" hidden></div>
-  </main>
-
-  <!-- right: watchlist, quote, order ticket -->
-  <aside class="tr-side">
-    <section class="tr-panel tr-watch">
-      <h3>WATCHLIST <button id="wAdd" class="tr-mini" title="Add the chart's symbol">+ ADD</button></h3>
-      <table><thead><tr><th>SYM</th><th>LAST</th><th>CHG%</th><th></th></tr></thead><tbody id="watch"></tbody></table>
-    </section>
-    <section class="tr-panel tr-quote" id="quote"></section>
-    <section class="tr-panel tr-ticket">
-      <h3>ORDER TICKET <span class="tr-paper">PAPER</span></h3>
-      <form id="ticket" autocomplete="off">
-        <div class="tr-sides" id="sides">
-          <button type="button" data-s="BUY" class="on b">BUY</button><button type="button" data-s="SELL" class="s">SELL</button>
-          <button type="button" data-s="SHORT" class="s">SHORT</button><button type="button" data-s="COVER" class="b">COVER</button>
-        </div>
-        <div class="tr-modes" id="modes">
-          <button type="button" data-m="shares" class="on">SHARES</button><button type="button" data-m="amount">DOLLARS</button><button type="button" data-m="all">ALL</button>
-        </div>
-        <label class="tr-field"><span>SYMBOL</span><input id="tSym" spellcheck="false"></label>
-        <label class="tr-field" id="qtyWrap"><span id="qtyLab">QTY</span><input id="tQty" inputmode="decimal"></label>
-        <div class="tr-est" id="est"></div>
-        <button class="tr-submit" id="tGo" type="submit">REVIEW</button>
-        <div class="tr-msg" id="tMsg"></div>
-      </form>
-    </section>
-  </aside>
-
-  <!-- bottom: account panel -->
-  <section class="tr-bottom">
-    <div class="tr-tabs" id="tabs">
-      <button data-t="pos" class="on">POSITIONS</button><button data-t="ord">ORDERS</button><button data-t="hist">HISTORY</button><button data-t="acct">ACCOUNT</button>
+  <!-- chart card -->
+  <section class="card chart-card">
+    <div class="tbar">
+      <div class="tf" id="tfBar" role="group" aria-label="Timeframe"></div>
+      <span class="sep"></span>
+      <div class="ctype" id="typeBar" role="group" aria-label="Chart type"></div>
+      <span class="sep"></span>
+      <div class="ind-wrap"><button class="tbtn" id="indBtn">ƒx Indicators</button><div class="pop" id="indPop" hidden></div></div>
+      <span class="sep"></span>
+      <span class="mstat" id="mstat">● —</span>
+      <span class="sep"></span>
+      <button class="tbtn icon" id="undo" title="Undo drawing">↶</button><button class="tbtn icon" id="redo" title="Redo drawing">↷</button>
+      <span class="grow"></span>
+      <form id="cmdForm" class="cmd" autocomplete="off"><input id="cmd" spellcheck="false" placeholder="Symbol ⏎" aria-label="Symbol"><div class="sugg" id="sugg" hidden></div></form>
+      <button class="tbtn icon" id="shot" title="Save a picture of the chart">📷</button>
+      <button class="tbtn icon" id="full" title="Full screen">⛶</button>
     </div>
-    <div class="tr-tab" id="tab"></div>
+    <div class="chart">
+      <div class="legend" id="legend"></div>
+      <div class="cmain" id="chartMain"></div>
+      <div class="csub" id="chartRsi"><span class="sublab">RSI 14</span></div>
+      <div class="cmsg" id="chartMsg" hidden></div>
+    </div>
+    <div class="bbar">
+      <div class="ranges" id="rangeBar"></div>
+      <span class="grow"></span>
+      <span class="clock" id="clock">--:--:-- ET</span>
+      <span class="sep"></span>
+      <button class="tbtn sm" data-scale="pct" title="Percent scale">%</button><button class="tbtn sm" data-scale="log" title="Log scale">log</button><button class="tbtn sm on" data-scale="auto" title="Auto-fit prices">auto</button>
+    </div>
   </section>
 
-  <!-- status bar -->
-  <footer class="tr-status" id="status">Loading your account…</footer>
+  <!-- markets -->
+  <section class="card markets" id="pMarkets">
+    <div class="mhead">
+      <input id="mSearch" spellcheck="false" placeholder="Search any market worldwide…" aria-label="Search markets">
+      <select id="mCat" aria-label="Category"></select>
+      <button class="tbtn icon" id="fav" title="Star / unstar the chart's symbol">☆</button>
+    </div>
+    <div class="mtable"><table><thead><tr><th>Instrument</th><th>Sell</th><th>Buy</th><th>Spread</th><th>Day High</th><th>Chg</th></tr></thead><tbody id="mRows"></tbody></table></div>
+    <div class="mnote" id="mNote">Sell / Buy = this paper account's fill prices right now (last price ∓ modeled costs). The free data feed has no live bid/ask.</div>
+  </section>
+
+  <!-- order ticket / edit position -->
+  <section class="card order" id="pOrder"></section>
+
+  <!-- account: positions, pending, closed, balance, trades -->
+  <section class="card acct" id="pAccount">
+    <div class="ahead">
+      <div class="tabs" id="tabs"></div>
+      <div class="sums" id="sums"></div>
+      <div class="closeall"><select id="closeSel" aria-label="Close positions"><option value="">Close…</option><option value="all">Close all</option><option value="win">Close winners</option><option value="lose">Close losers</option></select></div>
+    </div>
+    <div class="abody" id="abody"></div>
+  </section>
 </div>
 <script src="/desk-store.js"></script>
+<script src="/instruments-core.js"></script>
 <script src="/trade-core.js"></script>
 <script src="/trade.js"></script>
 </body>

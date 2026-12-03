@@ -183,3 +183,47 @@ test("shared S&P race: My Trader keeps its account but compares from the race st
   assert.equal(M.raceView(M.fresh(0)).race, false);
   assert.equal(M.joinRace(M.fresh(0), { id: "x", at: 1, spx0: null }, { day: "d" }), false);
 });
+
+test("stop loss and take profit: validated against the price, then close the whole position on a fresh quote", () => {
+  const st = M.fresh(NOW);
+  M.place(st, { side: "BUY", sym: "AAPL", shares: 10 }, { now: NOW, open: true, quote: q(200) });
+  assert.equal(M.setBrackets(st, "AAPL", { stop: 205 }, 200).ok, false, "a long's stop must be below the price");
+  assert.equal(M.setBrackets(st, "AAPL", { target: 190 }, 200).ok, false, "a long's target must be above the price");
+  assert.equal(M.setBrackets(st, "MSFT", { stop: 1 }, 200).ok, false, "no position");
+  assert.deepEqual(M.setBrackets(st, "aapl", { stop: "190", target: 220 }, 200), { ok: true, sym: "AAPL", stop: 190, target: 220 });
+  const later = NOW + 60_000, Q = (p) => ({ AAPL: { price: p, marketTime: later - 5_000 } });
+  assert.equal(M.work(st, Q(200), { now: later, open: true }).length, 0, "between the levels nothing happens");
+  const hit = M.work(st, Q(188.5), { now: later, open: true });
+  assert.equal(hit.length, 1); assert.equal(hit[0].order.bracket, "stop");
+  assert.equal(st.positions.AAPL, undefined, "closed");
+  assert.match(st.trades[0].auto || "", /Stop loss/);
+  assert.equal(st.trades[0].quote, 188.5, "fills at the quote through the gap, not at the stop level");
+});
+
+test("a short's take profit sits below the price and closes it with a buy-back", () => {
+  const st = M.fresh(NOW);
+  M.place(st, { side: "SHORT", sym: "TSLA", shares: 4 }, { now: NOW, open: true, quote: q(300) });
+  assert.equal(M.setBrackets(st, "TSLA", { target: 310 }, 300).ok, false);
+  assert.equal(M.setBrackets(st, "TSLA", { stop: 330, target: 270 }, 300).ok, true);
+  const later = NOW + 60_000;
+  const r = M.work(st, { TSLA: { price: 269, marketTime: later - 1000 } }, { now: later, open: true });
+  assert.equal(r[0].order.side, "COVER"); assert.equal(r[0].order.bracket, "target"); assert.equal(st.positions.TSLA, undefined);
+  assert.equal(M.setBrackets(st, "TSLA", { stop: null }, 300).ok, false, "nothing left to protect");
+});
+
+test("foreign-currency quotes become US dollars before any fill; pence are divided by 100; no rate means no price", () => {
+  assert.equal(M.quoteCcy("USD"), null);
+  assert.deepEqual(M.quoteCcy("GBp"), { ccy: "GBP", div: 100 });
+  const toyota = M.toUsd({ price: 3425, dayHigh: 3448, currency: "JPY", marketTime: NOW }, 1 / 160);
+  assert.ok(Math.abs(toyota.price - 21.40625) < 1e-9); assert.equal(toyota.localPrice, 3425); assert.equal(toyota.priceCurrency, "USD");
+  const shell = M.toUsd({ price: 3813.5, currency: "GBp" }, 1.3); assert.ok(Math.abs(shell.price - 49.5755) < 1e-9);
+  assert.equal(M.toUsd({ price: 10, currency: "HKD" }, null).price, null, "no rate → unusable");
+  const spy = { price: 500, currency: "USD" }; assert.equal(M.toUsd(spy, 1), spy, "dollar quotes pass through");
+  // a converted quote fills in dollars
+  const st = M.fresh(NOW);
+  M.place(st, { side: "BUY", sym: "7203.T", shares: 10 }, { now: NOW, open: true, quote: { price: toyota.price, marketTime: NOW - 1000 } });
+  assert.ok(st.cash > 30000 - 300, "about $214 spent, not $34,250");
+  assert.equal(M.fxTradable({ assetClass: "forex" }, { currency: "JPY" }), false, "USDJPY is quoted in yen");
+  assert.equal(M.fxTradable({ assetClass: "forex" }, { currency: "USD" }), true);
+  assert.equal(M.fxTradable({ assetClass: "stock" }, { currency: "JPY" }), true, "stocks are converted instead");
+});

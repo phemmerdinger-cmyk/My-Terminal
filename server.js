@@ -2727,6 +2727,21 @@ async function mtMark(st, quotes) {
 }
 // Each instrument trades in its own session: US stocks/ETFs/options use the exchange-calendar check the bots use;
 // crypto is 24/7; futures, FX and foreign stocks use their own hours (the provider's session times when it has them).
+// My Trader is a US-dollar account: foreign-currency quotes are converted at the live rate (1 ÷ USDxxx, the more precise
+// direction; xxxUSD as a fallback), cached 2 minutes. Forex pairs keep their own quote (only dollar-quoted pairs trade).
+const MT_FX = new Map();
+async function mtFxRate(ccy) {
+  const c = MT_FX.get(ccy); if (c && Date.now() - c.at < 120e3) return c.usdPer;
+  let usdPer = null;
+  try { const q = await quote(`USD${ccy}=X`); if (q && q.price > 0) usdPer = 1 / q.price; } catch {}
+  if (!usdPer) { try { const q = await quote(`${ccy}USD=X`); if (q && q.price > 0) usdPer = q.price; } catch {} }
+  if (usdPer) MT_FX.set(ccy, { at: Date.now(), usdPer }); return usdPer;
+}
+async function mtUsd(qmap) {
+  const out = {};
+  for (const [k, q] of Object.entries(qmap || {})) { const c = q && !q.error && q.instrumentType !== "CURRENCY" ? MYT.quoteCcy(q.currency) : null; out[k] = c ? MYT.toUsd(q, await mtFxRate(c.ccy)) : q; }
+  return out;
+}
 function mtOpenFn(m, quotes = {}) {
   return (sym) => {
     const q = quotes[sym], inst = INST.normalize({ symbol: sym, quoteType: q && q.instrumentType, exchDisp: q && q.exchange, currency: q && q.currency });
@@ -2741,7 +2756,7 @@ async function mtTick() {
     const st = await mtLoad(), race = await racePeek();
     if (!st.firstTrade && !st.pending.length && !st.race && !race) return;
     const m = await apMarketOpen(), syms = [...new Set([...Object.keys(st.positions), ...st.pending.map((o) => o.sym)])];
-    const q = (await getQuotes([...syms, "^GSPC"])).quotes;
+    const q = await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes);
     const joined = race && MYT.joinRace(st, race, { day: etParts(new Date(race.at)).day, value: MYT.value(st, Object.fromEntries(Object.keys(st.positions).filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price]))).value });
     if (joined) st.lastSaved = 0; // save right away
     const done = MYT.work(st, q, { now: Date.now(), open: mtOpenFn(m, q) });
@@ -2761,14 +2776,14 @@ if (DEPLOY.runJobs && /^https:\/\//.test(SELF_URL) && !process.env.AP_TEST) {
 if (DEPLOY.runJobs) setTimeout(() => { mtTick().catch((e) => diagErr("my", e)); setInterval(() => mtTick().catch((e) => diagErr("my", e)), 60e3); }, process.env.AP_TEST ? 4000 : 50_000);
 async function mtView() {
   const st = await mtLoad(), syms = Object.keys(st.positions);
-  let q = {}; try { q = (await getQuotes([...syms, "^GSPC"])).quotes; } catch {}
+  let q = {}; try { q = await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes); } catch {}
   const v = MYT.value(st, Object.fromEntries(syms.filter((s) => q[s] && q[s].price > 0).map((s) => [s, q[s].price])));
   const m = await apMarketOpen().catch(() => ({ open: false }));
   const pxMap = {};
   const positions = syms.map((s) => { const p = st.positions[s], short = p.dir === "short", px = q[s] && q[s].price > 0 ? q[s].price : null, mult = MYT.multOf(p), val = p.shares * mult * (px ?? p.cost);
     if (px != null) pxMap[s] = px;
     return { sym: s, dir: short ? "short" : "long", shares: p.shares, cost: +p.cost.toFixed(4), price: px, value: +val.toFixed(2), pnl: px == null ? null : +((short ? p.cost - px : px - p.cost) * p.shares * mult).toFixed(2), mult, assetClass: INST.assetClassOf(s, q[s] && q[s].instrumentType), pnlPct: px == null ? null : short ? 1 - px / p.cost : px / p.cost - 1,
-      dayPct: q[s] ? q[s].changePct ?? null : null, weight: v.value > 0 ? val / v.value : null, at: p.at, priced: px != null, autoCoverAt: short ? +(p.cost * (1 + MYT.SHORT_STOP)).toFixed(2) : null }; })
+      dayPct: q[s] ? q[s].changePct ?? null : null, weight: v.value > 0 ? val / v.value : null, at: p.at, priced: px != null, stop: p.stop ?? null, target: p.target ?? null, local: q[s] && q[s].localPrice != null ? { price: q[s].localPrice, currency: q[s].localCurrency } : null, autoCoverAt: short ? +(p.cost * (1 + MYT.SHORT_STOP)).toFixed(2) : null }; })
     .sort((a, b) => b.value - a.value);
   const rv = MYT.raceView(st); // S&P comparison window: the shared race start when joined (same S&P as the bots)
   return { startValue: rv.startValue, value: v.value, cash: st.cash, positions, pending: st.pending, trades: st.trades.slice(0, 300), equity: rv.equity, intraday: st.intraday, spx0: rv.spx0,
@@ -2780,7 +2795,9 @@ async function mtView() {
 async function mtOrder(body) {
   return mtLocked(async () => {
     const st = await mtLoad(), sym = String(body && body.sym || "").trim().toUpperCase(), m = await apMarketOpen();
-    let fq = null, qs = {}; if (TICKER_RE.test(sym)) { try { const q = await quote(sym); qs[sym] = q; fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0 }; } catch {} }
+    let fq = null, qs = {}; if (TICKER_RE.test(sym)) { try { const q0 = await quote(sym);
+      if (!MYT.fxTradable(INST.normalize({ symbol: sym, quoteType: q0.instrumentType, currency: q0.currency }), q0)) return { ok: false, error: `${sym.replace("=X", "")} is quoted in ${q0.currency}, so this US-dollar paper account can't value it correctly. Trade forex pairs quoted in dollars instead (EURUSD, GBPUSD, AUDUSD, NZDUSD, JPYUSD, CHFUSD, CADUSD…).` };
+      const q = (await mtUsd({ [sym]: q0 }))[sym]; qs[sym] = q; if (q.price > 0) fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0 }; } catch {} }
     const r = MYT.place(st, body || {}, { now: Date.now(), open: mtOpenFn(m, qs), quote: fq });
     if (r.ok) { if (r.filled) { try { await mtMark(st, (await getQuotes([...Object.keys(st.positions), "^GSPC"])).quotes); } catch {} } await mtStore.set("book", st); LB.t = 0; }
     return r;
@@ -5149,6 +5166,11 @@ async function handle(req, res) {
       if (u.pathname === "/api/why" && req.method === "GET") { const w = await whyView(u.searchParams.get("symbol")); return send(res, w.error ? 400 : 200, w); }
       if (u.pathname === "/api/mytrader" && req.method === "GET") { try { return send(res, 200, await mtView()); } catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
       if (u.pathname === "/api/mytrader/order" && req.method === "POST") { const b = await readBody(req, 4000).catch(() => null); if (!b) return send(res, 400, { error: "Bad order." }); try { const r = await mtOrder(b); return send(res, r.ok ? 200 : 400, r); } catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
+      // stop loss / take profit on an open position (checked every My Trader tick against a fresh quote)
+      if (u.pathname === "/api/mytrader/brackets" && req.method === "POST") { const b = await readBody(req, 4000).catch(() => null); if (!b) return send(res, 400, { error: "Bad request." });
+        try { const r = await mtLocked(async () => { const st = await mtLoad(), sym = String(b.sym || "").trim().toUpperCase(); let ref = null; if (TICKER_RE.test(sym)) { try { ref = (await quote(sym)).price; } catch {} }
+          const out = MYT.setBrackets(st, sym, { stop: b.stop, target: b.target }, ref); if (out.ok) await mtStore.set("book", st); return out; }); return send(res, r.ok ? 200 : 400, r); }
+        catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
       if (u.pathname === "/api/mytrader/cancel" && req.method === "POST") { const b = await readBody(req, 4000).catch(() => null); try { const ok = await mtLocked(async () => { const st = await mtLoad(); const did = MYT.cancel(st, String(b && b.id || "")); if (did) await mtStore.set("book", st); return did; }); return send(res, ok ? 200 : 404, ok ? { ok: true } : { error: "No waiting order with that id." }); } catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
       if (u.pathname === "/api/ai/ask" && req.method === "POST") { // free Gemini only (Claude never runs on the public server)
         if (!GEMINI_KEY) return send(res, 401, { error: "no_key" });

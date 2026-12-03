@@ -83,5 +83,48 @@
     return { ok: true, shares, value, fees: value * cost, side };
   }
 
-  return { TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate };
+  // Markets panel: instrument lists by category (Yahoo symbols, the same ones the paper account trades). Search reaches
+  // everything else the data provider lists, worldwide. Indexes are view-only (the account trades their futures or ETFs).
+  const CATALOG = Object.freeze({
+    // the account is in US dollars, so it trades currencies quoted in dollars (holding EUR, JPY, … against USD)
+    "Forex Majors": ["EURUSD=X", "GBPUSD=X", "JPYUSD=X", "CHFUSD=X", "AUDUSD=X", "CADUSD=X", "NZDUSD=X"],
+    "Forex vs USD": ["MXNUSD=X", "ZARUSD=X", "TRYUSD=X", "SGDUSD=X", "HKDUSD=X", "SEKUSD=X", "NOKUSD=X", "DKKUSD=X", "INRUSD=X", "CNYUSD=X", "PLNUSD=X", "BRLUSD=X", "KRWUSD=X"],
+    "Forex Crosses (view)": ["USDJPY=X", "USDCHF=X", "USDCAD=X", "EURGBP=X", "EURJPY=X", "GBPJPY=X", "EURCHF=X", "AUDJPY=X", "EURAUD=X", "GBPCHF=X", "AUDNZD=X"],
+    "Index Futures": ["ES=F", "NQ=F", "YM=F", "RTY=F", "MES=F", "MNQ=F"],
+    "World Indexes (view)": ["^GSPC", "^IXIC", "^DJI", "^RUT", "^FTSE", "^GDAXI", "^FCHI", "^STOXX50E", "^N225", "^HSI", "^AXJO", "^GSPTSE", "^BVSP", "^KS11", "^NSEI", "^VIX"],
+    "Commodities": ["CL=F", "BZ=F", "NG=F", "RB=F", "GC=F", "SI=F", "HG=F", "PL=F", "PA=F", "ZC=F", "ZW=F", "ZS=F", "KC=F", "SB=F", "CC=F"],
+    "Crypto": ["BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "BNB-USD", "ADA-USD", "DOGE-USD", "AVAX-USD", "LINK-USD", "DOT-USD", "LTC-USD", "BCH-USD"],
+    "US Stocks": ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "BRK-B", "JPM", "V", "LLY", "XOM", "UNH", "MA", "COST", "NFLX", "AMD"],
+    "US ETFs": ["SPY", "QQQ", "IWM", "DIA", "VTI", "TLT", "IEF", "GLD", "SLV", "USO", "XLK", "XLF", "XLE", "SMH", "ARKK", "HYG"],
+    "Country ETFs": ["EWU", "EWG", "EWQ", "EWJ", "EWH", "FXI", "MCHI", "INDA", "EWZ", "EWC", "EWA", "EWY", "EWT", "EWW", "EZA", "VGK", "EEM"],
+    "UK (London)": ["SHEL.L", "AZN.L", "HSBA.L", "ULVR.L", "BP.L", "GSK.L", "RIO.L", "VOD.L", "BARC.L", "LLOY.L", "BATS.L", "DGE.L"],
+    "Europe": ["ASML.AS", "SAP.DE", "SIE.DE", "ALV.DE", "MBG.DE", "MC.PA", "OR.PA", "TTE.PA", "AIR.PA", "NESN.SW", "NOVN.SW", "ROG.SW", "NOVO-B.CO", "ITX.MC", "ENEL.MI"],
+    "Japan": ["7203.T", "6758.T", "9984.T", "8306.T", "6861.T", "9432.T", "7974.T", "8035.T"],
+    "Hong Kong & China": ["0700.HK", "9988.HK", "1299.HK", "0005.HK", "3690.HK", "1810.HK", "0941.HK", "2318.HK"],
+    "Canada": ["RY.TO", "TD.TO", "SHOP.TO", "ENB.TO", "CNQ.TO", "BN.TO", "CP.TO"],
+    "Australia": ["BHP.AX", "CBA.AX", "CSL.AX", "NAB.AX", "WBC.AX", "FMG.AX"],
+    "India": ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS"],
+    "Korea & Taiwan": ["005930.KS", "000660.KS", "2330.TW", "2317.TW"],
+  });
+  // a quote's price in US dollars (pence and other minor units first become their major currency); null without a rate
+  const MINOR = { GBp: ["GBP", 100], GBX: ["GBP", 100], ZAc: ["ZAR", 100], ZAC: ["ZAR", 100], ILA: ["ILS", 100] };
+  const majorOf = (cur) => (!cur || cur === "USD" ? null : MINOR[cur] ? { ccy: MINOR[cur][0], div: MINOR[cur][1] } : { ccy: String(cur).toUpperCase(), div: 1 });
+  function usdPrice(price, currency, usdPerMajor) {
+    if (!(price > 0)) return null; const m = majorOf(currency); if (!m) return price;
+    return usdPerMajor > 0 ? (price * usdPerMajor) / m.div : null;
+  }
+  // the paper account's own fill prices right now: last ± modeled cost per side (the data feed has no bid/ask)
+  function fillPrices(last, cost) {
+    if (!(last > 0) || !(cost >= 0)) return null;
+    const buy = last * (1 + cost), sell = last * (1 - cost);
+    return { buy, sell, spread: buy - sell, spreadBps: cost * 2 * 1e4 };
+  }
+  // P&L if a position closes at a level (stop or target), before closing costs; pct is of the position's cost basis
+  function levelPnl({ dir, entry, shares, mult = 1, level }) {
+    if (!(entry > 0) || !(shares > 0) || !(level > 0)) return null;
+    const sign = dir === "short" ? -1 : 1, usd = sign * (level - entry) * shares * mult;
+    return { usd, pct: (usd / (entry * shares * mult)) * 100 };
+  }
+
+  return { CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate };
 });

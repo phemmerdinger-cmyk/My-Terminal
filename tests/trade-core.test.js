@@ -44,3 +44,23 @@ test("formats, tickers and the order estimate", () => {
   assert.equal(T.estimate({ side: "SELL", mode: "all", price: 50, cost: 0, held: 0 }).ok, false);
   assert.equal(T.estimate({ side: "BUY", mode: "shares", qty: 5, price: null, cost: 0 }).ok, false);
 });
+
+test("markets catalog, the account's own buy/sell prices, and P&L at a stop or target", () => {
+  const all = Object.values(T.CATALOG).flat();
+  assert.ok(all.length > 150, "a wide catalog");
+  assert.equal(new Set(all).size, all.length, "no duplicates across categories");
+  for (const s of all) assert.ok(/^[A-Z0-9^][A-Z0-9.\-=]{0,20}$/.test(s), s + " is a symbol the account accepts");
+  const fp = T.fillPrices(100, 0.00075); close(fp.buy, 100.075); close(fp.sell, 99.925); close(fp.spreadBps, 15);
+  assert.equal(T.fillPrices(null, 0.001), null);
+  const lp = T.levelPnl({ dir: "long", entry: 100, shares: 10, level: 94 }); close(lp.usd, -60); close(lp.pct, -6);
+  const sp = T.levelPnl({ dir: "short", entry: 50, shares: 2, mult: 100, level: 45 }); close(sp.usd, 1000); close(sp.pct, 10);
+});
+
+test("prices in US dollars: dollar quotes pass through, pence become pounds, no rate means unknown", () => {
+  assert.equal(T.usdPrice(100, "USD"), 100); assert.equal(T.usdPrice(100, undefined), 100);
+  close(T.usdPrice(3425, "JPY", 1 / 160), 21.40625);
+  close(T.usdPrice(3813.5, "GBp", 1.3), 49.5755);
+  assert.equal(T.usdPrice(10, "HKD", null), null);
+  assert.deepEqual(T.majorOf("GBX"), { ccy: "GBP", div: 100 });
+  assert.ok(T.CATALOG["Forex Majors"].every((s) => /USD=X$/.test(s)), "tradable FX majors are quoted in dollars");
+});

@@ -3,6 +3,13 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Trade Desk redesign: trading-platform layout, worldwide markets, stop loss / take profit, US-dollar conversion (2026-12-02)
+- Layout (owner's reference screenshot): tool rail (drawing tools, zoom, panel toggles), chart card (timeframes, chart type candles/bars/line/area, Indicators popover, market status, undo/redo for drawings, symbol search, screenshot, full screen; range bar 1d–5y with %, log, auto scales), markets panel, order / edit-position panel, account panel (Positions, Pending, Closed Positions, Balance, Trades; cash, open P&L, equity, in positions, buying power; Close all / winners / losers). Compact 12px base.
+- Markets: `MDTrade.CATALOG` (forex vs USD, index futures, world indexes view-only, commodities, crypto, US stocks/ETFs, country ETFs, London, Europe, Japan, Hong Kong, Canada, Australia, India, Korea/Taiwan) plus worldwide search. Sell / Buy columns are the account's own fill prices (last ∓ modeled cost); the free feed has no bid/ask, so none is shown.
+- Stop loss / take profit: `my-trader-core.setBrackets` (validated against the current price, per long/short) and a check in `work()` every tick: a fresh quote at or through the level closes the whole position at that quote plus modeled costs (gaps fill at the quote, never at the level). Route `POST /api/mytrader/brackets`; positions carry `stop`/`target`; chart shows entry / SL / TP lines with their P&L.
+- US dollars: the account converted nothing before (a ¥3,425 share would have cost $3,425). `my-trader-core.toUsd` + server `mtUsd()` convert foreign-currency quotes at 1 ÷ USDxxx (xxxUSD fallback, cached 2 min; pence ÷ 100) before any fill or valuation; no rate → no usable price. Forex pairs not quoted in USD (USDJPY, EURJPY…) are refused with a clear message and view-only in the page; the catalog trades dollar-quoted pairs (EURUSD, JPYUSD, CHFUSD…). Positions in foreign markets carry `local` price/currency for the chart.
+- Tests: my-trader-core (brackets, currency), trade-core (catalog, fill prices, level P&L, USD price). 456/456.
+
 ### Less lag: measured and fixed (2026-12-02)
 - Measured in headless Edge (CPU busy over 10 s, local server, 1440×860): Market Desk home 91% → 32%, Bot HQ globe 100% → 16%, overview 79% → 37%, agent room 44% → 21%, Trade Desk 2%.
 - Home: the pulsing "live" dots animated `box-shadow`, which repainted the page every frame. Now a ring pseudo-element that only scales and fades (compositor-only); the tickers get `will-change: transform`; reduced-motion users get no pulse.
