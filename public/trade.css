@@ -221,3 +221,25 @@ body:has(>.td.roomy:not(.full)){height:auto;overflow:visible}
 .bot-live li time{color:#777;margin-right:6px}
 .bot-live li .up{color:var(--up,#21c37a)}.bot-live li .down{color:var(--down,#ff5c5c)}
 .bot-live li.empty{color:#777}
+
+/* Trader workspace: a scrolling page with room for everything (big chart + trader panel, performance strip, fills + watchlist) */
+html:has(.td.bot-workspace:not(.full)){overflow-y:auto}
+body:has(>.td.bot-workspace:not(.full)){height:auto;overflow:visible}
+.td.bot-workspace:not(.full),.td.roomy.bot-workspace:not(.full){height:auto;min-height:100vh;grid-template-columns:48px minmax(0,1fr) 460px;
+  grid-template-rows:minmax(520px,74vh) auto minmax(380px,auto);grid-template-areas:"rail chart bot" "rail perf perf" "rail bot-account watch"}
+.td.bot-workspace:not(.full)>.rail{position:sticky;top:6px;align-self:start;max-height:calc(100dvh - 12px);z-index:12}
+.td.bot-workspace:not(.full) .bot-panel{max-height:74vh}
+.td.bot-workspace:not(.full) .bot-watchlist{max-height:520px}
+.td.bot-workspace:not(.full) .bot-account{max-height:520px}
+.bot-perf{grid-area:perf}
+.perf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;background:var(--line);border-top:1px solid var(--line)}
+.perf-grid div{background:var(--card2,#141414);padding:9px 11px}
+.perf-grid span{display:block;color:var(--dim);font:700 9.5px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.perf-grid b{font:600 15px var(--mono)}
+.perf-grid .empty{grid-column:1/-1;padding:10px;margin:0;color:var(--dim);background:var(--card)}
+.perf-foot{margin:0;padding:7px 11px;color:var(--dim);font-size:11px;line-height:1.4}
+#scrollMode{font:700 9px var(--mono);letter-spacing:.02em}
+#scrollMode[aria-pressed="true"]{border-color:var(--orange);color:var(--amber);background:var(--sel)}
+@media (max-width:1100px){
+  .td.bot-workspace:not(.full),.td.roomy.bot-workspace:not(.full){grid-template-columns:44px minmax(0,1fr);grid-template-rows:62vh auto auto auto auto;grid-template-areas:"rail chart" "rail bot" "rail perf" "rail bot-account" "rail watch"}
+}

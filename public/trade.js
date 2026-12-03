@@ -25,7 +25,8 @@
   let watchedBot = null;
   const chartSymbol = () => watchedBot?.symbol || S.sym;
   if (!T.TIMEFRAMES[S.tf]) S.tf = "5m";
-  const save = () => store.set({ sym: S.sym, tf: S.tf, ctype: S.ctype, scale: S.scale, cat: S.cat, fav: S.fav, panels: S.panels, scroll: S.scroll, ind: S.ind, draw: S.draw, watch: S.watch });
+  if (!S.roomyV2) { S.scroll = true; S.roomyV2 = true; } // the page scrolls by default now; the SCROLL button turns it off
+  const save = () => store.set({ sym: S.sym, tf: S.tf, ctype: S.ctype, scale: S.scale, cat: S.cat, fav: S.fav, panels: S.panels, scroll: S.scroll, roomyV2: S.roomyV2, ind: S.ind, draw: S.draw, watch: S.watch });
 
   async function api(path, opts) {
     const r = await fetch(path, { credentials: "same-origin", cache: "no-store", ...opts });
@@ -441,7 +442,7 @@
   // ---- live paper bot activity
   const BOT_NAMES = { swing: "Swing Trader", day: "Day Trader", quant: "Quant Trader" };
   const botPanel = $("botPanel"), botButtons = $("paperBots");
-  const botSurfaces = [botPanel, $("botWatchlist"), $("botAccount")];
+  const botSurfaces = [botPanel, $("botWatchlist"), $("botAccount"), $("botPerf")];
   const detailTime = (at) => Number.isFinite(at) ? `<time datetime="${new Date(at).toISOString()}">${when(at)}</time>` : "";
   const setText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
@@ -624,7 +625,44 @@
     if (bot.liveHtml !== html) { $("botLive").innerHTML = html || '<li class="empty">Waiting for the first update…</li>'; bot.liveHtml = html; }
   }
 
+  // The same profitability numbers as the Trading Bots tab, from each trader's own account (refreshed every 30 s).
+  const PERF_API = { swing: "/api/autopilot", day: "/api/daytrader", quant: "/api/quanttrader" };
+  const pctOf = (x) => (Number.isFinite(x) ? `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(2)}%` : "—");
+  const tile = (label, value, tone) => `<div><span>${label}</span><b class="${tone == null ? "" : cls(tone)}">${value}</b></div>`;
+  function renderPerf(bot, d) {
+    const a = d.analytics || {}, start = d.startValue || d.start?.value || 30000, value = d.value;
+    const ret = Number.isFinite(value) ? value / start - 1 : null, pnl = Number.isFinite(value) ? value - start : null;
+    const spx = d.spx0 > 0 && d.spxNow > 0 ? d.spxNow / d.spx0 - 1 : a.benchmarkReturn ?? null;
+    const vs = ret != null && spx != null ? ret - spx : null;
+    const invested = Number.isFinite(value) && Number.isFinite(d.cash) ? value - d.cash : null;
+    const open = Array.isArray(d.positions) ? d.positions.length : d.positions ? Object.keys(d.positions).length : 0;
+    const realized = Number.isFinite(a.grossWins) && Number.isFinite(a.grossLosses) && a.closed ? a.grossWins - Math.abs(a.grossLosses) : null;
+    const g = bot.data?.global, gp = g && Number.isFinite(g.value) && g.start ? g.value - g.start : null;
+    const since = d.firstTrade || d.start?.t;
+    const tiles = [
+      tile("Account value", T.usd(value)), tile("Total P&L", `${T.usd(pnl)} · ${pctOf(ret)}`, pnl),
+      tile("S&P 500 same dates", pctOf(spx), spx), tile("vs S&P 500", pctOf(vs), vs),
+      tile("Realized (closed)", realized == null ? "—" : T.usd(realized), realized), tile("Cash", T.usd(d.cash)),
+      tile("Invested", T.usd(invested)), tile("Open positions", String(open)),
+      tile("Trades / closed", `${a.trades ?? (d.trades?.length ?? "—")} / ${a.closed ?? "—"}`), tile("Win rate", a.winRate == null ? "—" : `${(a.winRate * 100).toFixed(0)}%`),
+      tile("Profit factor", Number.isFinite(a.profitFactor) ? a.profitFactor.toFixed(2) : "—"), tile("Avg win / loss", `${Number.isFinite(a.avgWin) ? T.usd(a.avgWin) : "—"} / ${Number.isFinite(a.avgLoss) ? T.usd(a.avgLoss) : "—"}`),
+      tile("Max drawdown", pctOf(a.maxDrawdown), a.maxDrawdown), tile("Sharpe", Number.isFinite(a.sharpe) ? a.sharpe.toFixed(2) : "—"),
+      tile("Costs paid", Number.isFinite(a.costs) ? T.usd(a.costs) : "—"), tile("Trading days", a.tradingDays ?? "—"),
+      ...(g ? [tile("Global book", T.usd(g.value)), tile("Global P&L", gp == null ? "—" : T.usd(gp), gp)] : []),
+    ].join("");
+    if (bot.perfHtml !== tiles) { $("botPerfBody").innerHTML = tiles; bot.perfHtml = tiles; }
+    setText("botPerfNote", `Paper money · started ${T.usd(start)}${since ? " · " + when(since) + " ET" : ""}`);
+    setText("botPerfTitle", `${BOT_NAMES[bot.id]} performance`);
+  }
+  async function loadBotPerf(bot) {
+    if (bot.perfAt && Date.now() - bot.perfAt < 30_000) return;
+    bot.perfAt = Date.now();
+    try { const d = await api(PERF_API[bot.id], { signal: AbortSignal.timeout(9000) }); if (watchedBot === bot) renderPerf(bot, d); }
+    catch { if (watchedBot === bot && !bot.perfHtml) $("botPerfBody").innerHTML = '<p class="empty">Performance is unavailable right now.</p>'; }
+  }
+
   async function loadBotActivity(bot) {
+    loadBotPerf(bot);
     if (bot.loading) return;
     bot.loading = true;
     try {
@@ -647,6 +685,7 @@
     watchedBot?.button.setAttribute("aria-expanded", "false");
     const bot = { id: button.dataset.bot, button, manualY: watchedBot?.manualY ?? window.scrollY, switchedAt: Date.now() };
     $("botLive").innerHTML = '<li class="empty">Connecting to the live feed…</li>';
+    $("botPerfBody").innerHTML = '<p class="empty">Loading performance…</p>'; setText("botPerfTitle", "Performance");
     watchedBot = bot;
     button.setAttribute("aria-expanded", "true");
     setBotFollowing(true);
