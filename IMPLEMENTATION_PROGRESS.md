@@ -3,6 +3,9 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Header: DATA status badge removed (2026-12-02)
+- The `#diBtn` "DATA · Current · last close" button overlapped the ticker line on narrow headers; removed from `public/index.html`. `health.js` already skips its poll when the button is missing. Data status stays in Markets → Data Health.
+
 ### GitHub token pasted in Bot HQ (2026-12-02)
 - The Head of Finance card shows a private "Paste GitHub token" box while no token is set. `POST /api/doctor/github-token` (owner-only, like every non-PUBLIC_API route) checks the shape (`doctor-core.githubTokenShape`), proves it with GitHub (must read this repo's issues), then stores it server-side (Upstash key `pft:secret:github-token`, else a 0600 file in the temp folder). It is never returned; `/api/doctor` only says `github.on/source/savedAt`. `GITHUB_TOKEN` in the environment still wins. Lets the owner enable issue filing for the code fixer without SSH.
 
