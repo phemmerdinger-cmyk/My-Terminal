@@ -18,6 +18,7 @@
 | Thesis tracker | `thesis-core.js` (swing bot: reasons recorded at each buy, sell when most are gone); sizing `RISK.volSize` in `risk-core.js` |
 | Bot teamwork | `bot-teamwork-core.js` (pre-buy check, regime confirmation, post-mortems, earnings warning, defense decision, twin compare, morning brief); spider `marketStress`/`researchedAt`/`overnight`; `/api/why`, `/api/brief` (desk routes) |
 | Paper bots | `putcall-core.js` (Zweig contrarian put/call, `/api/pub/putcall`), `daytrade-core.js` (setups), `daytrade-brain.js` (day trader's self-learning forecast + sizing), `quant-trader.js`, autopilot in server.js |
+| Global paper books and review | `global-paper-core.js` holds session, review and strategy rules. `global-paper.js` runs one shared quote cycle and stores separate Swing, Day and Quant global balances. `server.js` applies the review gate to the U.S. runners and merges global fills and decisions into Trade Desk. |
 
 ## Client (`public/`)
 | File | Role |

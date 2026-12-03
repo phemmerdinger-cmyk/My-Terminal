@@ -142,6 +142,9 @@ test("Trade Desk live snapshots require an owner and report each paper bot", asy
     assert.ok(Number.isFinite(snapshot.asOf));
     assert.ok(snapshot.activity.phase && snapshot.activity.title && snapshot.activity.why);
     assert.ok(snapshot.strategy.hypothesis);
+    assert.equal(snapshot.global.start, 5000);
+    assert.equal(snapshot.global.rules.length, 3);
+    assert.ok(Number.isFinite(snapshot.global.cash));
     for (const list of ["events", "positions", "pending", "trades"]) assert.ok(Array.isArray(snapshot[list]), list);
   }
 });

@@ -68,7 +68,7 @@ function coinbaseQuote(sym, ticker, stats, nowMs = Date.now()) {
   if (!(price > 0)) throw new Error("no Coinbase price");
   const t = Date.parse(ticker.time);
   return { symbol: sym, name: sym.replace("-", "/"), price, prevClose: open > 0 ? open : null, change: open > 0 ? price - open : null, changePct: open > 0 ? ((price - open) / open) * 100 : null,
-    currency: sym.split("-")[1], exchange: "Coinbase", marketTime: Number.isFinite(t) ? Math.min(t, nowMs) : nowMs,
+    currency: sym.split("-")[1], exchange: "Coinbase", marketTime: Number.isFinite(t) ? Math.min(t, nowMs) : nowMs, verifiedMarketTime: Number.isFinite(t) && t <= nowMs,
     dayHigh: +(stats && stats.high) || null, dayLow: +(stats && stats.low) || null, volume: +(stats && stats.volume) || null, spark: [], provider: "coinbase", changeBasis: "24h" };
 }
 // Binance.US public ticker (BTCUSD style symbols). Binance.com is not used: it refuses US addresses (HTTP 451).

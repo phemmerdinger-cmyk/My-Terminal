@@ -468,19 +468,21 @@
     $("botStatus").classList.toggle("down", phase === "error");
 
     const positions = d.positions || [];
-    const metrics = [["Est. equity", T.usd(d.value)], ["Cash", T.usd(d.cash)], ["Open positions", positions.length]];
+    const metrics = d.global ? [["U.S. book equity", T.usd(d.value)], ["Global equity", T.usd(d.global.value)], ["Global cash", T.usd(d.global.cash)]] :
+      [["Est. equity", T.usd(d.value)], ["Cash", T.usd(d.cash)], ["Open positions", positions.length]];
     $("botSummary").innerHTML = metrics.map(([label, value]) => `<div><span>${label}</span><b>${value}</b></div>`).join("");
     const strategy = d.strategy;
-    if (!prior || prior.strategy?.id !== strategy?.id || prior.strategy?.version !== strategy?.version) {
+    if (!prior || prior.strategy?.id !== strategy?.id || prior.strategy?.version !== strategy?.version || !!prior.global !== !!d.global) {
       $("botStrategy").hidden = !strategy?.hypothesis;
       setText("botRules", strategy?.hypothesis || "");
-      $("botRuleList").innerHTML = (strategy?.changes || []).filter((rule) => !/^v\d+:|^Removed:/.test(rule)).map((rule) => `<li>${esc(rule)}</li>`).join("");
+      const rules = (strategy?.changes || []).filter((rule) => !/^v\d+:|^Removed:/.test(rule));
+      $("botRuleList").innerHTML = [...rules, ...(d.global?.rules || [])].map((rule) => `<li>${esc(rule)}</li>`).join("");
     }
 
     const pending = (d.pending || []).map((o) => [tickerButton(o.sym), esc(o.side || "—"), esc(o.why || (o.executeDay ? `Scheduled for ${o.executeDay}` : "Queued"))]);
     const holdings = positions.map((p) => [tickerButton(p.sym), p.dir === "short" ? "Short" : "Long", shn(p.shares),
       fpx(p.sym, p.entry), fpx(p.sym, p.price), moneyPnl(p.pnl)]);
-    const fills = (d.trades || []).slice(0, 6).map((t) => `<li>${detailTime(t.t)}<b class="${/^(BUY|COVER)$/.test(t.side) ? "up" : "down"}">${esc(t.side || "—")}</b> ${tickerButton(t.sym)} · ${shn(t.shares)} @ ${fpx(t.sym, t.price)}${t.why ? `<p>${esc(t.why)}</p>` : ""}</li>`).join("");
+    const fills = (d.trades || []).slice(0, 6).map((t) => `<li>${detailTime(t.t)}<b class="${/^(BUY|COVER)$/.test(t.side) ? "up" : "down"}">${esc(t.side || "—")}</b> ${tickerButton(t.sym)} · ${shn(t.shares)} @ ${t.market ? T.usd(t.price, 4) : fpx(t.sym, t.price)}${t.market ? ` · ${esc(t.market)}` : ""}${t.why ? `<p>${esc(t.why)}</p>` : ""}</li>`).join("");
     const activity = `<h3>Recent paper fills (ET)</h3>${fills ? `<ol class="bot-event-list">${fills}</ol>` : '<p class="empty">No paper fills recorded.</p>'}` +
       (pending.length ? botTable("Pending orders", ["Symbol", "Side", "Reason"], pending) : "") +
       botTable("Open positions", ["Symbol", "Side", "Shares", "Entry", "Last mark", "P&L"], holdings, "No open positions.");

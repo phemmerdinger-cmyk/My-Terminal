@@ -2834,7 +2834,7 @@ async function apOwnerOrders(draft) {
   if (changed) await ownerSave();
 }
 async function apTick() {
-  if (apBusy) return; apBusy = true;
+  if (apBusy || !globalPaper.allowsOrders()) return; apBusy = true;
   tradeBotActivity.update("swing", "working", "Checking the market session", "Paper orders require an open session and a fresh price.");
   try {
     if (!apLoaded) await apLoad();
@@ -2867,7 +2867,7 @@ async function apTick() {
       if (!sessionInfo().open || observedAt - pending.at > PAPER.MAX_QUOTE_AGE) return;
       const buys = pending.orders.filter((o) => o.side === "BUY" && PAPER.usableQuote(quotes[o.sym], observedAt, pending.at));
       if (buys.length) await deskRisk.prepare(buys.map((o) => o.sym));
-      if (!sessionInfo().open) return;
+      if (!sessionInfo().open || !globalPaper.allowsOrders()) return;
       const executable = pending.orders.filter((o) => PAPER.usableQuote(quotes[o.sym], Date.now(), pending.at));
       if (!executable.length) {
         tradeBotActivity.update("swing", "queued", "Waiting for fresh quotes", "The latest quotes did not qualify for the pending paper orders.", { event: true });
@@ -2953,7 +2953,7 @@ async function apTick() {
       await archivePush("swing", { ...AP.runs[0], tradeLog: AP.trades, equity: AP.equity });
       Object.assign(AP, { run: AP.run + 1, start: now, cash: AP_START, positions: {}, trades: [], equity: [], intraday: [], recent: {}, spx0: null, firstTrade: null, lastRebalance: "" });
     }
-    if (draft.intents.length && sessionInfo().open) {
+    if (draft.intents.length && sessionInfo().open && globalPaper.allowsOrders()) {
       AP.pending = { day: m.t.day, at: Date.now(), orders: draft.intents };
       for (const order of draft.intents) tradeBotActivity.update("swing", "queued", `Paper ${order.side.toLowerCase()} queued`, order.why, { sym: order.sym, event: true });
     } else if (draft.intents.length) {
@@ -3364,7 +3364,7 @@ function dtSettle(minute, day) {
   DTB.step(DT.brain);
 }
 async function dtTick() {
-  if (dtBusy) return; dtBusy = true;
+  if (dtBusy || !globalPaper.allowsOrders()) return; dtBusy = true;
   tradeBotActivity.update("day", "working", "Checking the market session", "The opening-range strategy trades during the U.S. regular session.");
   try {
     if (!dtLoaded) await dtLoad();
@@ -3419,6 +3419,7 @@ async function dtTick() {
     };
     const all = [];
     for (let i = 0; i < syms.length; i += 8) all.push(...(await Promise.all(syms.slice(i, i + 8).map(one))));
+    if (!globalPaper.allowsOrders()) return;
     if (!process.env.AP_TEST) {
       const prior = Object.fromEntries(Object.entries(DTP).filter(([, row]) => row.d === t.day && row.v).map(([sym, row]) => [sym, row.v]));
       strategyLab.onMinute(all, t.day, close, prior).catch(() => {});
@@ -3919,6 +3920,7 @@ async function qtExecute(t, started) {
     return [sym, bar && (!plan.fillAt || DTC.paperBarReady(bar, Date.now(), 90)) ? bar.o : null];
   }));
   const prices = Object.fromEntries(quotes.filter((r) => r.status === "fulfilled").map((r) => r.value));
+  if (!globalPaper.allowsOrders()) return;
   const now = etParts();
   if (now.day !== plan.executeDay || now.min >= QT_OPEN_CUTOFF) throw new Error("Opening-price retry window ended");
   if (!plan.fillAt) {
@@ -3979,6 +3981,7 @@ async function qtExecute(t, started) {
   await qtSettleOrders(plan, orders, prices, at, null);
 }
 async function qtSettleOrders(plan, orders, prices, at, pending) {
+  if (!globalPaper.allowsOrders()) return;
   const book = QTC.fillOrders(QT, orders, prices, at * 1000, plan.why);
   const references = Object.fromEntries(plan.orders.map((o) => [o.sym, o.referencePrice]));
   for (const fill of book.trades) Object.assign(fill, {
@@ -4040,7 +4043,7 @@ async function qtPlan(t, close) {
 }
 
 async function qtTick() {
-  if (qtBusy) return;
+  if (qtBusy || !globalPaper.allowsOrders()) return;
   qtBusy = true;
   tradeBotActivity.update("quant", "working", "Checking the rebalance schedule", "Momentum is reviewed after the close and queued rebalances execute in the opening window.");
   try {
@@ -4118,17 +4121,27 @@ async function viewTradeBotLive(res, bot) {
     quantExecuteDay: book.pending?.executeDay, quantPlannedToday: book.lastDay === session.day, pendingCount: pending.length, openCount: positions.length,
     dayHalted: book.day?.d === session.day && book.day?.halted, marketBlocked });
   const value = positions.reduce((sum, p) => sum + (p.dir === "short" ? -1 : 1) * p.shares * (p.price ?? p.entry), book.cash);
+  const world = await globalPaper.view(bot).catch(() => null);
+  const merge = (first, second) => [...first, ...(second || [])];
   return send(res, 200, { bot, asOf: at, bookAsOf: book.updated || null, strategy: { ...STRATS[bot], active: book.strategy || null },
-    marketOpen: session.open && (bot === "quant" || !marketBlocked), cash: book.cash, value, activity, events: log.events,
-    positions: positions.slice(0, 24), pending: pending.slice(0, 24), trades: tradeBotLive.recentFills(bot, book.trades, QTC.closedPnl) });
+    marketOpen: session.open && (bot === "quant" || !marketBlocked), cash: book.cash, value,
+    activity: world?.reviewing ? world.activity : !session.open && world?.activity ? world.activity : activity,
+    events: merge(log.events, world?.events).sort((a, b) => b.t - a.t).slice(0, 20),
+    positions: merge(positions.slice(0, 24), world?.positions), pending: merge(pending.slice(0, 24), world?.pending),
+    trades: merge(tradeBotLive.recentFills(bot, book.trades, QTC.closedPnl), world?.trades).sort((a, b) => b.t - a.t).slice(0, 30),
+    global: world ? { start: world.start, cash: world.cash, value: world.value, activity: world.activity, rules: world.rules } : null });
 }
 
 function runTradeBot(res, bot) {
   const runner = TRADE_BOT_RUNNERS.get(bot);
   if (!runner) return send(res, 400, { error: "Choose Swing Trader, Day Trader, or Quant Trader." });
+  if (!globalPaper.allowsOrders()) {
+    globalPaper.review().catch(() => {});
+    return send(res, 200, { ok: true, bot, status: "waiting", message: "Paper orders wait for the daily 9:00–9:30 AM ET market review." });
+  }
   if (runner.busy()) return send(res, 200, { ok: true, bot, status: "busy", message: "This bot is already checking its strategy." });
-  if (!onDuty()) return send(res, 200, { ok: true, bot, status: "waiting", message: "Outside bot work hours. The bot will resume on its regular schedule." });
-  runner.tick(); // Uses the same market, signal, quote and risk checks as the scheduled run.
+  globalPaper.tick(bot).catch(() => {});
+  if (onDuty()) runner.tick();
   return send(res, 202, { ok: true, bot, status: "started", message: "Strategy check started. The bot places paper orders only when its rules and trading window allow." });
 }
 
@@ -4142,6 +4155,44 @@ const BL = { px: {}, t: 0, want: 0, busy: false, fails: 0, snap: null, snapT: 0 
 
 const { createDeskRisk } = require("./desk-risk.js");
 const { paperStore } = require("./paper-state-store.js");
+const GP = require("./global-paper-core.js");
+const { createGlobalPaper } = require("./global-paper.js");
+async function globalPaperHistory(sym, intraday) {
+  try {
+    const asset = GP.MARKETS[sym];
+    const out = await history(sym, intraday ? asset?.type === "equity" ? "1d" : "5d" : "2y", intraday ? "5m" : "1d");
+    if (out.candles.length || GP.MARKETS[sym]?.type !== "crypto") return out.candles;
+  } catch (error) { if (GP.MARKETS[sym]?.type !== "crypto") throw error; }
+  const interval = intraday ? 300 : 86400;
+  return cached(`global:coinbase:${sym}:${interval}`, intraday ? 60_000 : 60 * 60_000, async () => {
+    const rows = await get(`https://api.exchange.coinbase.com/products/${encodeURIComponent(sym)}/candles?granularity=${interval}`, "application/json", (res) => res.json());
+    return rows.map(([time, low, high, open, close, volume]) => ({ time, low, high, open, close, volume }));
+  });
+}
+const globalPaper = createGlobalPaper({
+  store: paperStore("global-paper-v1", { url: UP_URL, token: UP_TOKEN }),
+  quotes: async (symbols) => {
+    await ownerReady;
+    const rows = (await getQuotes(symbols)).quotes;
+    await Promise.all(symbols.filter((sym) => GP.MARKETS[sym].type === "crypto" && !GP.eligibleQuote(GP.MARKETS[sym], rows[sym], Date.now()))
+      .map(async (sym) => { const next = await quoteFallback(sym).catch(() => null); if (next) rows[sym] = next; }));
+    return rows;
+  },
+  history: globalPaperHistory,
+  usdQuote: async (sym, q, asset) => {
+    if (q.currency === "USD") return q;
+    const currency = asset.type === "equity" && MYT.quoteCcy(q.currency);
+    if (!currency) return null;
+    const fx = await quote(`${currency.ccy}USD=X`);
+    return GP.eligibleQuote({ type: "forex" }, fx, Date.now()) ? MYT.toUsd(q, fx.price) : null;
+  },
+  blocked: (bot, sym) => CO.paused(OWNER, bot) || CO.blocked(OWNER, bot, sym),
+});
+if (DEPLOY.runJobs && !process.env.AP_TEST) {
+  const review = () => { globalPaper.review().catch((e) => console.error("global market review", e.message)); };
+  const trade = () => { globalPaper.tick().catch((e) => console.error("global paper", e.message)); };
+  setTimeout(() => { review(); trade(); setInterval(review, 30_000); setInterval(trade, 60_000); }, 5_000);
+}
 function adjacentSession(day, direction) {
   const date = new Date(day + "T12:00:00Z");
   for (let i = 0; i < 12; i++) {

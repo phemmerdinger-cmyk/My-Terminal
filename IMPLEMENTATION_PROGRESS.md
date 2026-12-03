@@ -3,6 +3,11 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Global paper strategies and daily market review (2026-12-02)
+- Swing, Day, and Quant each have a separate $5,000 global paper book alongside their existing U.S. competition book. The initial universe covers selected London, German and Tokyo stocks, EUR/USD and GBP/USD, and BTC/USD and ETH/USD. Orders require an eligible market session and a fresh post-signal quote. Foreign stock fills require a fresh USD conversion.
+- Swing scans trend-filtered daily pullbacks. Day watches local stock openings and rolling forex and crypto ranges. Quant sizes daily momentum signals by volatility. The global books report positions, strategy reasons and fills in Trade Desk.
+- The daily 9:00–9:30 a.m. Eastern review pauses automated orders and clears outstanding global orders. The bots resume after completing the benchmark review and checking data for their own strategies.
+
 ### Live bot decisions and full-story news pane (2026-12-02)
 - Trade Desk shows the selected bot's paper fills on the chart, follows the latest fill by default, and opens a separate activity panel for strategy decisions, orders, and reasons. The chart follows bot symbols independently of the manual order ticket. The open bot panel polls the owner-only activity snapshot.
 - News opens the full-story link in a half-width publisher pane. It shows public-domain full text or the publisher's own permitted embedded page. The panel keeps the credited summary and original link available for publishers that restrict embedding.
