@@ -22,7 +22,7 @@ test("arrivals light inputs, indexing and trades light outputs, and nothing ligh
   try {
     s.drain(); assert.deepEqual(s.snapshot(0).events, [], "empty queue → no lights");
     await s.pollSources();
-    for (let i = 0; i < 6; i++) { t += 1000; s.drain(); } // items are released a few at a time, so the lights spread out
+    for (let i = 0; i < 12; i++) { t += 1000; s.drain(); } // items are released a few at a time, so the lights spread out
     let snap = s.snapshot(0);
     const inputs = Object.fromEntries(snap.inputs.map((x) => [x.key, x.count]));
     assert.equal(inputs.global, 1, "duplicate story counted once"); assert.equal(inputs.macro, 1);

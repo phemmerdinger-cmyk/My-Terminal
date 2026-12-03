@@ -127,6 +127,7 @@ function createResearchStream({ filename, scan, outcomes = () => [], now = Date.
     } finally { publishing = false; }
   }
 
+  let credit = 0, lastDrain = 0, lastRelease = 0;
   function drain() {
     const at = now();
     if (at >= nextPrune) {
@@ -136,7 +137,15 @@ function createResearchStream({ filename, scan, outcomes = () => [], now = Date.
     }
     const pending = queued.get().n;
     if (!pending) return;
-    const batch = queue.all(Math.min(60, Math.ceil(pending / 650)));
+    // spread the queue over about ten minutes so a 15-minute GDELT batch keeps lights going until the next one,
+    // but never slower than one item every two seconds while anything is waiting
+    const elapsed = lastDrain ? Math.min(10, Math.max(0, (at - lastDrain) / 1000)) : 1;
+    lastDrain = at; credit += elapsed * pending / 600;
+    if (credit < 1 && at - lastRelease >= 2000) credit = 1;
+    const take = Math.min(60, Math.floor(credit));
+    if (!take) return;
+    credit -= take; lastRelease = at;
+    const batch = queue.all(take);
     const { received, indexed } = transaction(() => {
       const incoming = {}, day = DAY.format(at);
       let finished = 0;

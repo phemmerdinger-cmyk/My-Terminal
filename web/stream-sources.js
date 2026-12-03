@@ -15,8 +15,38 @@ const OFFICIAL = [
   { id: "bls", label: "Bureau of Labor Statistics", topic: "Jobs and prices", url: "https://www.bls.gov/feed/bls_latest.rss", hosts: ["www.bls.gov", "bls.gov"], intervalMs: 15 * MINUTE },
   { id: "bea", label: "Bureau of Economic Analysis", topic: "Economic releases", url: "https://apps.bea.gov/rss/rss.xml", hosts: ["apps.bea.gov", "www.bea.gov", "bea.gov"], intervalMs: 15 * MINUTE },
   { id: "eia", label: "Energy Information Administration", topic: "Energy markets", url: "https://www.eia.gov/rss/todayinenergy.xml", hosts: ["www.eia.gov", "eia.gov"], intervalMs: 15 * MINUTE },
-  { id: "sec", label: "SEC EDGAR", topic: "Company filings", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&owner=exclude&count=100&output=atom", hosts: ["www.sec.gov", "sec.gov"], intervalMs: 5 * MINUTE, category: "filings" },
+  { id: "sec", label: "SEC EDGAR", topic: "Company filings", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&owner=exclude&count=100&output=atom", hosts: ["www.sec.gov", "sec.gov"], intervalMs: 3 * MINUTE, category: "filings" },
+  { id: "sec-4", label: "SEC EDGAR insider trades", topic: "Insider trades (Form 4)", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=4&owner=include&count=100&output=atom", hosts: ["www.sec.gov", "sec.gov"], intervalMs: 3 * MINUTE, category: "filings" },
+  { id: "sec-8k", label: "SEC EDGAR 8-K", topic: "Material events (8-K)", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&output=atom", hosts: ["www.sec.gov", "sec.gov"], intervalMs: 4 * MINUTE, category: "filings" },
+  { id: "ecb", label: "European Central Bank", topic: "Monetary policy", url: "https://www.ecb.europa.eu/rss/press.html", hosts: ["www.ecb.europa.eu"], intervalMs: 15 * MINUTE, country: "Euro area" },
+  { id: "boe", label: "Bank of England", topic: "Monetary policy", url: "https://www.bankofengland.co.uk/rss/news", hosts: ["www.bankofengland.co.uk"], intervalMs: 15 * MINUTE, country: "United Kingdom" },
 ];
+// Publisher RSS feeds (headline, link, time only; article bodies are not requested here). Free, public, no keys.
+const NEWS = [
+  ["marketwatch", "MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories", ["feeds.content.dowjones.io", "www.marketwatch.com"]],
+  ["marketwatch-pulse", "MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_marketpulse", ["feeds.content.dowjones.io", "www.marketwatch.com"]],
+  ["wsj-markets", "Wall Street Journal", "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain", ["feeds.content.dowjones.io", "www.wsj.com"]],
+  ["cnbc", "CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114", ["search.cnbc.com", "www.cnbc.com"]],
+  ["cnbc-finance", "CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664", ["search.cnbc.com", "www.cnbc.com"]],
+  ["cnbc-earnings", "CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839135", ["search.cnbc.com", "www.cnbc.com"], "earnings"],
+  ["cnbc-economy", "CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258", ["search.cnbc.com", "www.cnbc.com"], "macro"],
+  ["ft-markets", "Financial Times", "https://www.ft.com/markets?format=rss", ["www.ft.com"]],
+  ["nyt-business", "New York Times", "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml", ["rss.nytimes.com", "www.nytimes.com"]],
+  ["bbc-business", "BBC", "https://feeds.bbci.co.uk/news/business/rss.xml", ["feeds.bbci.co.uk", "www.bbc.co.uk", "www.bbc.com"]],
+  ["guardian-business", "The Guardian", "https://www.theguardian.com/uk/business/rss", ["www.theguardian.com"]],
+  ["seeking-alpha", "Seeking Alpha", "https://seekingalpha.com/market_currents.xml", ["seekingalpha.com"]],
+  ["fxstreet", "FXStreet", "https://www.fxstreet.com/rss/news", ["www.fxstreet.com"]],
+  ["coindesk", "CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/", ["www.coindesk.com"]],
+  ["cointelegraph", "Cointelegraph", "https://cointelegraph.com/rss", ["cointelegraph.com"]],
+  ["businesswire", "Business Wire", "https://feed.businesswire.com/rss/home/?rss=G1QFDERJXkJeGVtRWA==", ["feed.businesswire.com", "www.businesswire.com"]],
+  ["prnewswire", "PR Newswire", "https://www.prnewswire.com/rss/news-releases-list.rss", ["www.prnewswire.com"]],
+  ["prnewswire-earnings", "PR Newswire", "https://www.prnewswire.com/rss/financial-services-latest-news/earnings-list.rss", ["www.prnewswire.com"], "earnings"],
+  ["globenewswire", "GlobeNewswire", "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/GlobeNewswire%20-%20News%20about%20Public%20Companies", ["www.globenewswire.com"]],
+  ["globenewswire-earnings", "GlobeNewswire", "https://www.globenewswire.com/RssFeed/subjectcode/13-Earnings%20Releases%20And%20Operating%20Results/feedTitle/GlobeNewswire%20-%20Earnings%20Releases%20And%20Operating%20Results", ["www.globenewswire.com"], "earnings"],
+].map(([id, label, url, hosts, category = "news"]) => ({ id, label, url, hosts, category, kind: "feed", topic: category === "earnings" ? "Earnings" : category === "macro" ? "Economy" : "Markets news", intervalMs: 3 * MINUTE }));
+const FEEDS = [...OFFICIAL, ...NEWS];
+// a headline that is clearly about quarterly results counts as earnings, wherever it was published
+const EARNINGS = /\b(?:earnings|quarterly results|(?:first|second|third|fourth)[- ]quarter|Q[1-4](?: (?:FY)?20\d\d)? results|EPS|guidance)\b/i;
 
 function binId(time) { return new Date(time).toISOString().replace(/\D/g, "").slice(0, 14); }
 function binTime(id) {
@@ -152,8 +182,10 @@ function parseOfficial(text, feed, now) {
     const u = rawLink && publicLink(clean(rawLink), feed.url);
     const t = Date.parse(clean(tag(row, "pubDate") || tag(row, "published") || tag(row, "updated") || tag(row, "dc:date")));
     if (!title || !u || !feed.hosts.includes(u.hostname) || !Number.isFinite(t) || t > now + 2 * SLICE || t < now - 7 * DAY) continue;
-    entries.push({ id: entryId(u), t, kind: "official", category: feed.category || "macro",
-      title, titleKind: "source", url: u.href, source: feed.label, provider: feed.label, topics: [feed.topic], country: "United States" });
+    const category = feed.category === "news" && EARNINGS.test(title) ? "earnings" : feed.category || "macro";
+    entries.push({ id: entryId(u), t, kind: feed.kind || "official", category,
+      title, titleKind: "source", url: u.href, source: feed.label, provider: feed.label, topics: [feed.topic],
+      ...(feed.kind === "feed" ? {} : { country: feed.country || "United States" }) });
   }
   return { entries, scanned: Math.min(rows.length, 100) };
 }
@@ -190,7 +222,7 @@ function createStreamSources({ fetchImpl = fetch, now = Date.now, userAgent = "M
       if (!hosts.includes(u.hostname) || u.protocol !== "https:" || u.username || u.password || u.port) throw new Error("source redirect left approved host");
       const quota = budgets.get(u.hostname) || { started: requestAt, used: 0, next: 0 };
       if (requestAt - quota.started >= MINUTE) { quota.started = requestAt; quota.used = 0; }
-      if (requestAt < quota.next || quota.used >= (u.hostname === "data.gdeltproject.org" ? 4 : 2)) throw new Error("source request deferred by rate limit");
+      if (requestAt < quota.next || quota.used >= (u.hostname === "data.gdeltproject.org" ? 4 : 6)) throw new Error("source request deferred by rate limit");
       quota.used++; budgets.set(u.hostname, quota);
       const previous = useConditional ? conditional.get(u.href) || {} : {};
       const r = await fetchImpl(u.href, {
@@ -235,10 +267,10 @@ function createStreamSources({ fetchImpl = fetch, now = Date.now, userAgent = "M
     }
     due.set(feed.id, at + feed.intervalMs);
     const out = (state, count = 0, scanned = 0, note, entries = []) => ({ entries, state: status(feed, state, at, count, scanned, note) });
-    if (feed.id === "sec" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(secUserAgent)) return out("idle", 0, 0, "EDGAR requires a contact address in the app's SEC user agent.");
+    if (feed.id.startsWith("sec") && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(secUserAgent)) return out("idle", 0, 0, "EDGAR requires a contact address in the app's SEC user agent.");
     try {
       const response = await get(feed.url, { hosts: feed.hosts, limit: MAX_FEED, accept: "application/rss+xml, application/atom+xml, application/xml, text/xml", useConditional: true,
-        ...(feed.id === "sec" ? { headers: secUserAgent } : {}) });
+        ...(feed.id.startsWith("sec") ? { headers: secUserAgent } : {}) });
       if (response.unchanged) return out("idle", 0, 0, "Published feed unchanged.");
       const text = response.body.toString("utf8");
       if (!/<(?:rss|feed|rdf:RDF)\b/i.test(text)) throw new Error("source did not return an RSS or Atom feed");
@@ -295,7 +327,7 @@ function createStreamSources({ fetchImpl = fetch, now = Date.now, userAgent = "M
     running = true;
     try {
       const at = now();
-      const [world, ...others] = await Promise.all([readGdelt(cursor?.gdeltBin, at), ...OFFICIAL.map((source) => readOfficial(source, at))]);
+      const [world, ...others] = await Promise.all([readGdelt(cursor?.gdeltBin, at), ...FEEDS.map((source) => readOfficial(source, at))]);
       const entries = [...new Map([...others.flatMap((x) => x.entries), ...world.entries].map((e) => [e.id, e])).values()]
         .sort((a, b) => b.t - a.t || a.id.localeCompare(b.id));
       return { entries, cursor: { gdeltBin: world.bin }, sources: [world.state, ...others.map((x) => x.state)] };
