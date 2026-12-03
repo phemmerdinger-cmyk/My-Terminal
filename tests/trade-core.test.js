@@ -110,3 +110,12 @@ test("candleAt finds the 5-minute and daily candle a fill belongs to", () => {
   const c = [{ time: 1000 }, { time: 1300 }, { time: 1600 }];
   assert.equal(T.candleAt(c, 1450, "5m"), 1300); assert.equal(T.candleAt(c, 2000, "5m"), null);
 });
+
+test("foreign charts convert to US$ bar by bar at each bar's own exchange rate", () => {
+  const c = [{ time: 100, open: 1000, high: 1100, low: 900, close: 1000, volume: 5 }, { time: 200, open: 1000, high: 1000, low: 1000, close: 1000 }];
+  const fx = [{ time: 90, close: 0.8 }, { time: 190, close: 0.5 }]; // GBP per US$
+  const u = T.usdCandles(c, fx, 100); // pence → pounds → dollars
+  close(u[0].close, 12.5); close(u[0].high, 13.75); assert.equal(u[0].volume, 5);
+  close(u[1].close, 20, 1e-9);
+  assert.equal(T.usdCandles(c, [], 100), null, "no rate → no made-up conversion");
+});

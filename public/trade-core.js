@@ -176,6 +176,18 @@
     if (!(price > 0)) return null; const m = majorOf(currency); if (!m) return price;
     return usdPerMajor > 0 ? (price * usdPerMajor) / m.div : null;
   }
+  // Convert a foreign-currency chart to US$ bar by bar with the exchange rate of that moment (never today's rate for
+  // old bars). fx = candles of USD{CCY}=X (local units per US$), div = minor-unit divisor (GBp → 100). null when no rate.
+  function usdCandles(candles, fx, div = 1) {
+    const rates = (fx || []).filter((x) => x.close > 0).sort((a, b) => a.time - b.time);
+    if (!rates.length || !(div > 0)) return null;
+    let j = 0;
+    return candles.map((c) => {
+      while (j + 1 < rates.length && rates[j + 1].time <= c.time) j++;
+      const k = 1 / (rates[j].close * div);
+      return { ...c, open: c.open * k, high: c.high * k, low: c.low * k, close: c.close * k };
+    });
+  }
   // the paper account's own fill prices right now: last ± modeled cost per side (the data feed has no bid/ask)
   function fillPrices(last, cost) {
     if (!(last > 0) || !(cost >= 0)) return null;
@@ -189,5 +201,5 @@
     return { usd, pct: (usd / (entry * shares * mult)) * 100 };
   }
 
-  return { CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl };
+  return { CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl, usdCandles };
 });
