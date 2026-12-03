@@ -1,0 +1,46 @@
+// Trade page helpers: indicator math against hand-checked values, timeframe map, formats, order estimate.
+"use strict";
+const test = require("node:test"), assert = require("node:assert/strict");
+const T = require("../public/trade-core.js");
+const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
+
+test("SMA and EMA: warm-up nulls, then the textbook values", () => {
+  const s = T.sma([1, 2, 3, 4, 5], 3);
+  assert.deepEqual(s.slice(0, 2), [null, null]); close(s[2], 2); close(s[4], 4);
+  const e = T.ema([1, 2, 3, 4, 5], 3); // seed SMA(1,2,3)=2; k=0.5 → 3, 4
+  assert.deepEqual(e.slice(0, 2), [null, null]); close(e[2], 2); close(e[3], 3); close(e[4], 4);
+});
+
+test("RSI: 100 when it only rises, 0 when it only falls, Wilder smoothing in between", () => {
+  const up = Array.from({ length: 20 }, (_, i) => 100 + i), dn = up.slice().reverse();
+  assert.equal(T.rsi(up, 14)[19], 100); assert.equal(T.rsi(dn, 14)[19], 0);
+  assert.equal(T.rsi(up, 14)[13], null, "needs 14 changes first");
+  const r = T.rsi([10, 11, 10, 11, 10, 11], 2); // first value: avg up 0.5, avg down 0.5 → 50
+  close(r[2], 50);
+});
+
+test("VWAP resets each New York day and skips zero-volume bars", () => {
+  const d1 = Date.parse("2026-12-02T15:00:00Z") / 1000, d2 = Date.parse("2026-12-03T15:00:00Z") / 1000;
+  const c = [{ time: d1, high: 11, low: 9, close: 10, volume: 100 }, { time: d1 + 60, high: 21, low: 19, close: 20, volume: 300 },
+    { time: d1 + 120, high: 30, low: 30, close: 30, volume: 0 }, { time: d2, high: 51, low: 49, close: 50, volume: 10 }];
+  const v = T.vwap(c);
+  close(v[0], 10); close(v[1], 17.5); close(v[2], 17.5); close(v[3], 50, 1e-9);
+  assert.deepEqual(T.vwap([{ time: d1, high: 1, low: 1, close: 1, volume: 0 }]), [null]);
+});
+
+test("timeframes ask the server for supported ranges; chart lines drop warm-up values", () => {
+  for (const [k, v] of Object.entries(T.TIMEFRAMES)) assert.ok(v.range && v.interval, k);
+  assert.equal(T.TIMEFRAMES["1D"].interval, "1d");
+  const c = [{ time: 1 }, { time: 2 }, { time: 3 }];
+  assert.deepEqual(T.line(c, [null, 5, 6]), [{ time: 2, value: 5 }, { time: 3, value: 6 }]);
+});
+
+test("formats, tickers and the order estimate", () => {
+  assert.equal(T.usd(-1234.5), "−$1,234.50"); assert.equal(T.pct(1.234), "+1.23%"); assert.equal(T.pct(-0.5, 1), "−0.5%");
+  assert.equal(T.vol(1_250_000), "1.25M"); assert.equal(T.usd(NaN), "—");
+  assert.equal(T.cleanSym(" nvda go"), "NVDA"); assert.equal(T.cleanSym("^gspc"), "^GSPC"); assert.equal(T.cleanSym("b@d!"), null); assert.equal(T.cleanSym(""), null);
+  assert.deepEqual(T.estimate({ side: "BUY", mode: "shares", qty: "10", price: 100, cost: 0.00075 }), { ok: true, shares: 10, value: 1000, fees: 0.75, side: "BUY" });
+  close(T.estimate({ side: "BUY", mode: "amount", qty: 500, price: 200, cost: 0 }).shares, 2.5);
+  assert.equal(T.estimate({ side: "SELL", mode: "all", price: 50, cost: 0, held: 0 }).ok, false);
+  assert.equal(T.estimate({ side: "BUY", mode: "shares", qty: 5, price: null, cost: 0 }).ok, false);
+});

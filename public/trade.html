@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MD Trade · My Trader</title>
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/hq-favicon.svg">
+<link rel="stylesheet" href="/trade.css">
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+<div class="tr" id="tr">
+  <!-- command bar: type a ticker and press Enter, terminal style -->
+  <header class="tr-cmd">
+    <a class="tr-logo" href="/" title="Back to Market Desk"><b>MD</b><span>TRADE</span></a>
+    <form id="cmdForm" class="tr-cmdline" autocomplete="off">
+      <span class="tr-prompt">&gt;</span>
+      <input id="cmd" spellcheck="false" placeholder="TICKER ⏎" aria-label="Symbol">
+      <button class="tr-go" type="submit">GO</button>
+      <div class="tr-sugg" id="sugg" hidden></div>
+    </form>
+    <div class="tr-fkeys" id="tfBar" role="group" aria-label="Timeframe"></div>
+    <div class="tr-fkeys" id="indBar" role="group" aria-label="Indicators"></div>
+    <div class="tr-right">
+      <span class="tr-mkt" id="mkt">—</span>
+      <span class="tr-clock">NY <b id="clock">--:--:--</b></span>
+      <a class="tr-back" href="/">✕ Exit</a>
+    </div>
+  </header>
+
+  <!-- left: drawing tools -->
+  <nav class="tr-tools" id="tools" aria-label="Drawing tools">
+    <button data-tool="cross" class="on" title="Crosshair">✛</button>
+    <button data-tool="hline" title="Horizontal line: click the chart">―</button>
+    <button data-tool="trend" title="Trend line: click two points">⟋</button>
+    <button data-tool="clear" title="Remove this symbol's drawings">⌫</button>
+    <span class="tr-tools-sep"></span>
+    <button data-tool="fit" title="Fit all bars">⤢</button>
+  </nav>
+
+  <!-- center: chart -->
+  <main class="tr-chart">
+    <div class="tr-legend" id="legend"></div>
+    <div class="tr-main" id="chartMain"></div>
+    <div class="tr-sub" id="chartRsi"><span class="tr-sublab">RSI 14</span></div>
+    <div class="tr-chart-msg" id="chartMsg" hidden></div>
+  </main>
+
+  <!-- right: watchlist, quote, order ticket -->
+  <aside class="tr-side">
+    <section class="tr-panel tr-watch">
+      <h3>WATCHLIST <button id="wAdd" class="tr-mini" title="Add the chart's symbol">+ ADD</button></h3>
+      <table><thead><tr><th>SYM</th><th>LAST</th><th>CHG%</th><th></th></tr></thead><tbody id="watch"></tbody></table>
+    </section>
+    <section class="tr-panel tr-quote" id="quote"></section>
+    <section class="tr-panel tr-ticket">
+      <h3>ORDER TICKET <span class="tr-paper">PAPER</span></h3>
+      <form id="ticket" autocomplete="off">
+        <div class="tr-sides" id="sides">
+          <button type="button" data-s="BUY" class="on b">BUY</button><button type="button" data-s="SELL" class="s">SELL</button>
+          <button type="button" data-s="SHORT" class="s">SHORT</button><button type="button" data-s="COVER" class="b">COVER</button>
+        </div>
+        <div class="tr-modes" id="modes">
+          <button type="button" data-m="shares" class="on">SHARES</button><button type="button" data-m="amount">DOLLARS</button><button type="button" data-m="all">ALL</button>
+        </div>
+        <label class="tr-field"><span>SYMBOL</span><input id="tSym" spellcheck="false"></label>
+        <label class="tr-field" id="qtyWrap"><span id="qtyLab">QTY</span><input id="tQty" inputmode="decimal"></label>
+        <div class="tr-est" id="est"></div>
+        <button class="tr-submit" id="tGo" type="submit">REVIEW</button>
+        <div class="tr-msg" id="tMsg"></div>
+      </form>
+    </section>
+  </aside>
+
+  <!-- bottom: account panel -->
+  <section class="tr-bottom">
+    <div class="tr-tabs" id="tabs">
+      <button data-t="pos" class="on">POSITIONS</button><button data-t="ord">ORDERS</button><button data-t="hist">HISTORY</button><button data-t="acct">ACCOUNT</button>
+    </div>
+    <div class="tr-tab" id="tab"></div>
+  </section>
+
+  <!-- status bar -->
+  <footer class="tr-status" id="status">Loading your account…</footer>
+</div>
+<script src="/desk-store.js"></script>
+<script src="/trade-core.js"></script>
+<script src="/trade.js"></script>
+</body>
+</html>

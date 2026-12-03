@@ -54,12 +54,12 @@
 
   // ---------------------------------------------------------------- data
   async function loadBots() {
-    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health"];
+    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor"];
     const res = await Promise.allSettled(names.map((n) => get("/api/" + n)));
     // a request that fails (e.g. while the public server restarts after an update) keeps the last good answer
-    const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys"], prev = D.raw || {};
+    const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor"], prev = D.raw || {};
     const v = (i) => (res[i].status === "fulfilled" ? res[i].value : prev[keys[i]] || null);
-    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8) };
+    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9) };
     const bad = res.filter((r) => r.status === "rejected");
     $("errBox").innerHTML = bad.length === names.length ? `<div class="err">Bot HQ can't reach the bots (${h(bad[0].reason && bad[0].reason.message)}). Keep Market Desk running, or sign in.</div>` : "";
     D.bots = [C.fromMain("swing", D.raw.swing), C.fromMain("day", D.raw.day), C.fromMain("quant", D.raw.quant), ...C.fromLab(D.raw.lab)].filter(Boolean);
@@ -360,6 +360,8 @@
       if (a.id === "quant") ((raw.latest && raw.latest.ranked) || []).filter((x) => x.picked).forEach((x) => list.has(x.s) || list.set(x.s, "picked by factors"));
       const extra = a.id === "quant" && raw.latest ? `<div class="note">Regime: ${h(raw.latest.regime)}${raw.latest.regimeNote ? " · " + h(raw.latest.regimeNote) : ""}</div>` : a.id === "swing" && raw.lastScan ? `<div class="note">${h(b.detail || "")}${(raw.lastScan.lessons || []).length ? ` · lessons applied: ${raw.lastScan.lessons.map((l) => l.tag).join(", ")}` : ""}</div>` : "";
       body = `<div class="card" style="margin-top:12px"><div class="ch">Its research <em>· what it holds, plans and is weighing, with the spider's findings on each</em></div><div class="cb">${researchRows([...list.entries()].slice(0, 16))}${extra}</div></div><div id="bpDetail" style="margin-top:12px"></div>`;
+    } else if (morePage(a) != null) {
+      body = morePage(a);
     } else if (a.id === "coach") {
       body = coachBody();
     } else if (a.id === "lab") {
@@ -371,6 +373,7 @@
     }
     el.innerHTML = head + body;
     $("bpBack").onclick = () => show("room");
+    if (a.id === "hof") loadDr(); else if (a.id === "premarket") loadPm(); else if (a.id === "fixer") loadGh();
     if (a.b && $("bpDetail")) { botDetail(a.b, $("bpDetail"), () => botPage()); const dup = $("bpDetail").querySelector(".head"); if (dup) dup.closest(".card").remove(); }
   }
 
@@ -551,17 +554,87 @@
       { id: "spider", name: "SPIDER", role: "researcher · SEC filings, news, earnings, macro", x: 0, z: 0, busy: !!sp.running,
         now: sp.running ? sp.running.label : "Idle", why: sp.running ? sp.running.note || sp.running.phase || "" : "Waiting for its next scheduled job",
         found: (sp.recent || [])[0] ? `${sp.recent[0].label}${sp.recent[0].summary ? " — " + sp.recent[0].summary : ""}` : "—", next: (sp.queue || [])[0] ? sp.queue[0].label : "Nothing queued", jobs: sp.recent || [] },
-      botAgent("swing", "SWING BOT", "trader · RSI(2) pullbacks in 45 large caps, holds up to 10", -3.2, -2.6, "Decides at the opening bell on completed daily closes; 8% stop checked every minute."),
-      botAgent("day", "DAY TRADER", "trader · 5-minute opening range breakout on SPY, QQQ, IWM, DIA", 3.2, -2.6, "Trades once per ETF right after 9:35; out by the close."),
-      botAgent("quant", "QUANT", "allocator · time-series momentum across 8 asset classes", -3.2, 2.6, "Plans its rebalance after the close; fills at the next open."),
-      { id: "lab", name: `STRATEGY LAB · ${lab.length}`, role: "retired · each bot runs one strategy", x: 3.2, z: 2.6, busy: lab.some((x) => x.queued),
-        now: `${lab.reduce((a, x) => a + (x.openCount || 0), 0)} open positions · ${lab.filter((x) => x.toughness && x.toughness.status === "fail").length} paused by the toughness test`,
-        why: "Each experiment tests one idea with $30,000 of paper money.", found: lab.filter((x) => x.ret).map((x) => `${x.name}: ${pct(x.ret, 1)}`).slice(0, 3).join(" · ") || "No results yet", next: "Decides after the close, fills at the next open." },
-      { id: "risk", name: "RISK DESK", role: "guard · loss stop, drawdown lock, exposure", x: 0, z: 5, busy: !!(D.raw.desk && D.raw.desk.mode !== "armed"),
+      botAgent("swing", "SWING BOT", "trader · RSI(2) pullbacks in 45 large caps, holds up to 10", -4.2, -2.4, "Decides at the opening bell on completed daily closes; 8% stop checked every minute."),
+      botAgent("day", "DAY TRADER", "trader · 5-minute opening range breakout on SPY, QQQ, IWM, DIA", 4.2, -2.4, "Trades once per ETF right after 9:35; out by the close."),
+      botAgent("quant", "QUANT", "allocator · time-series momentum across 8 asset classes", -4.2, 2.4, "Plans its rebalance after the close; fills at the next open."),
+      ...moreAgents(),
+      { id: "risk", name: "RISK DESK", role: "guard · loss stop, drawdown lock, exposure", x: 0, z: 4.6, busy: !!(D.raw.desk && D.raw.desk.mode !== "armed"),
         now: D.raw.desk ? `${D.raw.desk.mode}: ${D.raw.desk.reason || ""}` : "—", why: "One shared risk budget for every bot.",
         found: D.raw.desk && D.raw.desk.state ? `Daily loss ${money(D.raw.desk.state.dailyLoss)} · drawdown ${money(D.raw.desk.state.drawdown)}` : "—", next: "Approves or shrinks every new entry." },
       coachAgent(),
     ];
+  }
+  // Every other bot on Market Desk and Bot HQ (My Trader is the owner, not a bot, so it stays out of the room)
+  function moreAgents() {
+    const dr = D.raw.doctor, hf = dr && dr.headOfFinance, pm = D.pm, b = D.raw.brief, sp = D.spider || {};
+    const preds = predDb(), graded = preds.filter((e) => e.final && e.priceAt), right = graded.filter((e) => predOk(e)).length;
+    const scout = (sp.recent || []).filter((j) => j.type === "strategy_scout" || /strateg/i.test(j.label || ""));
+    const gh = D.gh || {}, openIss = (gh.issues || []).filter((i) => i.state === "open");
+    const gap = pm && pm.report ? [...(pm.report.up || []), ...(pm.report.down || [])].sort((x, y) => Math.abs(y.gapPct) - Math.abs(x.gapPct))[0] : null;
+    return [
+      { id: "hof", name: "HEAD OF FINANCE", role: "manager · reviews every bot, fixes what breaks, escalates the rest", x: 4.2, z: 2.4, busy: !!(hf && hf.status && hf.status.level !== "ok"),
+        now: hf && hf.status ? hf.status.text : "Waiting for its first review", why: "Every 10 minutes on weekdays it checks that each bot is doing its job, fixes problems itself (up to 3 tries), hands real code bugs to the code fixer, and leaves safety calls to you.",
+        found: hf && hf.log && hf.log[0] ? hf.log[0].text : "Nothing has needed fixing yet.", next: "Next review within 10 minutes (Mon–Fri 6:00 AM–5:00 PM ET)." },
+      { id: "premarket", name: "PRE-MARKET DESK", role: "scout · gaps before the open and after the close", x: -4.2, z: -4.8, busy: !!(pm && pm.phase && pm.phase !== "off"),
+        now: pm ? (pm.phase === "off" ? "Off until 6:00 AM ET" : pm.phase === "pre" ? "Scanning pre-market trades" : "Scanning after-hours trades") : "—",
+        why: "Watches real pre-market and after-hours trades, warns when a bot's holding gaps, and keeps the swing bot out of big gappers right after the open.",
+        found: gap ? `Biggest gap: ${gap.sym} ${gap.gapPct >= 0 ? "+" : ""}${gap.gapPct.toFixed(1)}%` : "No big gaps in its last scan.", next: "Every 5 minutes, 6:00–9:30 AM and 4:00–5:00 PM ET." },
+      { id: "brief", name: "MORNING BRIEF", role: "writer · your overnight report", x: 4.2, z: -4.8, busy: false,
+        now: b ? `${(b.overnight || []).length} overnight items · ${(b.flags || []).length} risk flags` : "—", why: "Writes your morning report: what came in overnight, what each bot plans for the open, and the risk flags.",
+        found: b && b.overnight && b.overnight[0] ? b.overnight[0].headline : "Nothing new since the close.", next: "Ready every weekday morning; it updates as the spider and the bots run." },
+      { id: "predictor", name: "CLAUDE PREDICTOR", role: "analyst · two-week stock calls you ask for", x: -4.2, z: 4.8, busy: false,
+        now: preds.length ? `${preds.length} predictions saved · ${graded.length} graded` : "No predictions saved on this device yet",
+        why: "When you ask, Claude makes a bullish / neutral / bearish two-week call on a stock from live prices, a year of history and the latest headlines. Each call is locked, then graded against the real close two weeks later.",
+        found: graded.length ? `${Math.round((right / graded.length) * 100)}% right after two weeks (${right} of ${graded.length})` : "No call is two weeks old yet.", next: "Only runs when you ask (behind your Claude password and daily budget)." },
+      { id: "research", name: "RESEARCH ASSISTANT", role: "analyst · answers your market questions", x: 4.2, z: 4.8, busy: false,
+        now: "Ready for questions in AI Lab → Research Assistant", why: "Answers questions about stocks, your portfolio and the market in plain English, using the site's live data. It uses the free Gemini tier on the server (Claude only behind your password).",
+        found: "Your conversations stay in the AI Lab tab.", next: "Only runs when you ask." },
+      { id: "scout", name: "STRATEGY SCOUT", role: "researcher · new quant and hedge-fund strategy research", x: -2.1, z: 0.2, busy: scout.some((j) => j.status === "running"),
+        now: scout[0] ? `Last run ${when(scout[0].started)}` : "Waiting for its next run", why: "A Spider job that reads new quant-finance and hedge-fund research feeds and saves strategy ideas worth backtesting in the Quant Lab.",
+        found: scout[0] && scout[0].summary ? scout[0].summary : "No scout report yet.", next: "About twice a day, when the Spider is on duty." },
+      { id: "fixer", name: "CODE FIXER", role: "engineer · fixes the code bugs the Head of Finance files", x: 2.1, z: 0.2, busy: openIss.length > 0,
+        now: D.gh ? (openIss.length ? `${openIss.length} bug${openIss.length > 1 ? "s" : ""} waiting` : "No open bugs") : "Checking GitHub…",
+        why: "A scheduled Claude Code job in the cloud (on your Claude plan, never inside the website). It reads the bug reports the Head of Finance files on GitHub, fixes the code with a test, and pushes only when every test passes.",
+        found: gh.fixes && gh.fixes[0] ? `Last fix: ${gh.fixes[0].msg}` : "No fixes needed yet.", next: "Weekdays at 10:30 AM, 1:30 PM and 4:30 PM ET." },
+    ];
+  }
+  // Claude Predictor's saved calls live in this browser (Market Desk saves them under "predDB")
+  function predDb() { try { const v = JSON.parse(localStorage.getItem("predDB") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
+  const predMove = (e) => (e.final && e.priceAt ? (e.final.close / e.priceAt - 1) * 100 : null);
+  const predOk = (e) => { const m = predMove(e); return m != null && (m > 2 ? "Bullish" : m < -2 ? "Bearish" : "Neutral") === e.stance; };
+  // the code fixer works on GitHub: its open/closed bug reports and its fix commits (public repo, read without a token)
+  async function loadGh() {
+    if (D.ghAt && Date.now() - D.ghAt < 5 * 60e3) return; D.ghAt = Date.now();
+    try { D.gh = await get("/api/doctor/github"); } catch { D.gh = D.gh || { issues: [], fixes: [], err: true }; }
+    if (D.view === "bot" && D.botId === "fixer") botPage();
+  }
+  function aboutCard(a) {
+    return `<div class="card" style="margin-top:12px"><div class="ch">About</div><div class="cb">
+      <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">WHAT IT IS</span><div>${h(a.why)}</div></div>
+      <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">DOING NOW</span><div>${h(a.now)}</div></div>
+      <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">LATEST RESULT</span><div>${h(a.found)}</div></div>
+      <div class="row" style="display:block"><span class="dim mono" style="font-size:10px;letter-spacing:.14em">RUNS NEXT</span><div>${h(a.next)}</div></div></div></div>`;
+  }
+  // pages for the six new agents
+  function morePage(a) {
+    const card = (title, inner) => `<div class="card" style="margin-top:12px"><div class="ch">${title}</div><div class="cb">${inner}</div></div>`;
+    if (a.id === "hof") return aboutCard(a) + `<div id="drBox">${drHtml()}</div>`;
+    if (a.id === "premarket") return aboutCard(a) + `<div id="pmBox">${pmHtml()}</div>`;
+    if (a.id === "brief") { const b = D.raw.brief;
+      return aboutCard(a) + (b ? card("Today's brief", `<div class="dim mono" style="font-size:10px;letter-spacing:.14em">WHAT CAME IN OVERNIGHT</div>${(b.overnight || []).slice(0, 10).map((d) => `<div class="row"><span>${h(d.headline)}</span></div>`).join("") || '<div class="note">Nothing new since the close.</div>'}
+        <div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">PLANS FOR THE OPEN</div>${(b.plans || []).map((p) => `<div class="row"><span>${h(p.bot)}</span><span class="muted">${p.orders.length ? p.orders.slice(0, 6).map((o) => `${h(o.side)} ${h(o.sym)}`).join(", ") : h(p.empty)}</span></div>`).join("")}
+        <div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">RISK FLAGS</div>${(b.flags || []).map((x) => `<div class="row"><span class="${x.level === "high" ? "down" : x.level === "med" ? "or" : ""}">${h(x.text)}</span></div>`).join("") || '<div class="note">None this morning.</div>'}`) : card("Today's brief", '<div class="empty">Not ready yet.</div>')); }
+    if (a.id === "predictor") { const p = predDb().slice().sort((x, y) => y.generated - x.generated).slice(0, 30);
+      return aboutCard(a) + card("Its calls <em>· newest first · saved in this browser</em>", p.length ? `<table class="tbl" style="width:100%"><tr><th style="text-align:left">Stock</th><th>Call</th><th>Made</th><th>Price then</th><th>Result</th></tr>${p.map((e) => { const m = predMove(e);
+        return `<tr><td><b>${h(e.symbol)}</b></td><td class="${e.stance === "Bullish" ? "up" : e.stance === "Bearish" ? "down" : ""}">${h(e.stance || "—")}</td><td class="mono">${h(when(e.generated))}</td><td class="mono">${e.priceAt ? "$" + (+e.priceAt).toFixed(2) : "—"}</td><td class="mono">${m == null ? '<span class="dim">open</span>' : `<span class="${predOk(e) ? "up" : "down"}">${predOk(e) ? "right" : "wrong"}</span> ${m >= 0 ? "+" : ""}${m.toFixed(1)}%`}</td></tr>`; }).join("")}</table>` : '<div class="empty">No predictions saved in this browser. Ask for one in Market Desk → AI Lab → Claude Predictor.</div>'); }
+    if (a.id === "research") return aboutCard(a) + card("How to use it", '<div class="note">Open Market Desk → AI Lab → Research Assistant and ask anything: "why is NVDA down today?", "compare MSFT and GOOGL margins", "what do my bots hold?". Answers use the site\'s live quotes, news and filings.</div><div style="margin-top:8px"><a class="btn" href="/" target="_blank" rel="noopener">Open Market Desk</a></div>');
+    if (a.id === "scout") { const sp = D.spider || {}, jobs = (sp.recent || []).filter((j) => j.type === "strategy_scout" || /strateg/i.test(j.label || "")).slice(0, 12);
+      return aboutCard(a) + card("Its runs", jobs.length ? jobs.map((j) => `<div class="row" style="display:block"><span class="mono dim">${h(when(j.started))}</span> ${h(j.label)}${j.summary ? `<div class="note">${h(j.summary)}</div>` : ""}</div>`).join("") : '<div class="empty">No strategy-scout run in the Spider\'s recent jobs.</div>'); }
+    if (a.id === "fixer") { const g = D.gh;
+      return aboutCard(a) + (!g ? card("Its work", '<div class="empty">Loading from GitHub…</div>') : card("Bug reports it works on <em>· from the Head of Finance</em>", (g.issues || []).length ? g.issues.map((i) => `<div class="row"><span><span class="tag ${i.state === "open" ? "warn" : "ok"}">${i.state === "open" ? "OPEN" : "FIXED"}</span> <a href="${h(i.url)}" target="_blank" rel="noopener">#${i.n}</a> ${h(i.title.replace(/^\[doctor\] /, ""))}</span><span class="mono dim">${h(when(i.closed || i.at))}</span></div>`).join("") : '<div class="note">No bug reports filed yet. That means the Head of Finance hasn\'t found anything it couldn\'t fix itself.</div>')
+        + card("Fixes it pushed", (g.fixes || []).length ? g.fixes.map((c) => `<div class="row"><span><a href="${h(c.url)}" target="_blank" rel="noopener" class="mono">${h(c.sha)}</a> ${h(c.msg)}</span><span class="mono dim">${h(when(c.at))}</span></div>`).join("") : '<div class="note">No fixes needed yet.</div>')
+        + `<div class="note" style="margin-top:8px">Manage its schedule at <a href="https://claude.ai/code/routines" target="_blank" rel="noopener">claude.ai/code/routines</a>.${g.err ? " GitHub couldn't be reached just now." : ""}</div>`); }
+    return null;
   }
   function coachAgent() {
     const k = D.coach, held = k ? k.charts.filter((c) => c.ok && /held/.test(c.role)) : [];
@@ -799,6 +872,6 @@
   $("homeBtn").onclick = () => { G.open = false; show("globe"); };
   $("toGlobe").onclick = () => show("globe");
   const start = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["globe", "overview", "lab", "research", "strategies", "rules", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("globe");
-  loadBots(); loadSpider(); loadCoach(); setInterval(loadCoach, 10 * 60_000); setInterval(loadBots, 30_000); setInterval(loadSpider, 5_000);
+  loadBots(); loadSpider(); loadCoach(); loadPm(); loadGh(); setInterval(loadCoach, 10 * 60_000); setInterval(loadBots, 30_000); setInterval(loadSpider, 5_000);
   requestAnimationFrame(frame);
 })();

@@ -3597,6 +3597,19 @@ const ghToken = () => process.env.GITHUB_TOKEN || GH_STORED.token;
     const j = raw ? JSON.parse(raw) : null; if (j && j.token) Object.assign(GH_STORED, { token: j.token, at: j.at || null });
   } catch {}
 })();
+// The code fixer's work for Bot HQ: doctor bug reports and its "Fix doctor issue" commits (cached 5 min; the page's
+// security policy keeps the browser from calling GitHub itself).
+let GH_ACT = { at: 0, v: null };
+async function ghActivity() {
+  if (GH_ACT.v && Date.now() - GH_ACT.at < 5 * 60e3) return GH_ACT.v;
+  const repo = process.env.GITHUB_REPO || "phemmerdinger-cmyk/My-Terminal", tok = ghToken();
+  const H = { Accept: "application/vnd.github+json", "User-Agent": "market-desk-hq", ...(tok ? { Authorization: "Bearer " + tok } : {}) };
+  const J = async (p) => { const r = await fetch("https://api.github.com/repos/" + repo + p, { headers: H, signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error("GitHub " + r.status); return r.json(); };
+  const [issues, commits] = await Promise.all([J("/issues?labels=doctor&state=all&per_page=20"), J("/commits?per_page=60")]);
+  const v = { issues: (Array.isArray(issues) ? issues : []).filter((i) => !i.pull_request).map((i) => ({ n: i.number, title: i.title, state: i.state, url: i.html_url, at: Date.parse(i.created_at), closed: i.closed_at ? Date.parse(i.closed_at) : null })),
+    fixes: (Array.isArray(commits) ? commits : []).filter((c) => /^Fix doctor issue/i.test(c.commit.message)).map((c) => ({ sha: c.sha.slice(0, 7), msg: c.commit.message.split(String.fromCharCode(10))[0], at: Date.parse(c.commit.author.date), url: c.html_url })) };
+  GH_ACT = { at: Date.now(), v }; return v;
+}
 async function ghSave(token) {
   const repo = process.env.GITHUB_REPO || "phemmerdinger-cmyk/My-Terminal";
   const H = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "market-desk-doctor" };
@@ -5154,6 +5167,7 @@ async function handle(req, res) {
         try { await ghSave(token); } catch (e) { return send(res, 400, { error: String(e.message || e).slice(0, 200) }); }
         return send(res, 200, { ok: true, github: drView().github });
       }
+      if (u.pathname === "/api/doctor/github" && req.method === "GET") { try { return send(res, 200, await ghActivity()); } catch (e) { return send(res, 502, { error: String(e.message || e).slice(0, 160) }); } }
       if (u.pathname === "/api/doctor" && req.method === "GET") { if (u.searchParams.get("run") === "1") await drTick(true); return send(res, 200, drView()); }
       if (u.pathname === "/api/doctor/report" && req.method === "POST") { // errors from the owner's browser (owner-only; size-capped)
         let b = null; try { b = await readBody(req, 4000); } catch {} const list = Array.isArray(b && b.reports) ? b.reports.slice(0, 10) : [];
@@ -5295,8 +5309,9 @@ async function handle(req, res) {
         if (!owner) return go("/login");
         page = "index.html";
       }
+      if (u.pathname === "/trade") { if (!owner) return go("/login"); page = "trade.html"; } // My Trader, full screen (owner only)
       const file = path.normalize(path.join(PUBLIC, page || u.pathname));
-      if (!file.startsWith(PUBLIC + path.sep) || (!page && (file === path.join(PUBLIC, "index.html") || file === path.join(PUBLIC, "hq.html")))) return send(res, 404, "Not found", "text/plain");
+      if (!file.startsWith(PUBLIC + path.sep) || (!page && (file === path.join(PUBLIC, "index.html") || file === path.join(PUBLIC, "hq.html") || file === path.join(PUBLIC, "trade.html")))) return send(res, 404, "Not found", "text/plain");
       return serveFile(req, res, file);
     } catch (e) {
       send(res, 500, { error: String(e.message || e) });

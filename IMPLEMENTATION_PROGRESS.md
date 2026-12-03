@@ -3,6 +3,11 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### MD Trade full-screen page + every bot in Bot HQ (2026-12-02)
+- `/trade` (owner-only, served like `/hq`; `/trade.html` itself is blocked): full-screen My Trader. TradingView layout (drawing tools left, chart center with candles/volume/SMA20/SMA50/EMA9/VWAP and an RSI pane, watchlist + quote + order ticket right, positions/orders/history/account below) with terminal styling (amber command line `TICKER ⏎` with search suggestions, function-key bars, status bar). EXT toggle for pre/after-hours candles (off by default, so stray extended-hours prints don't squash the chart). Orders use the same `/api/mytrader/order` and `/cancel` with REVIEW → PLACE; nothing is simulated in the page. Watchlist, timeframe, indicators and drawings are saved in MDDesk `prefs.trade`. Pure helpers in `public/trade-core.js` (tests: `tests/trade-core.test.js`). The AI Lab "My Trader" button now opens `/trade`.
+- Bot HQ agent room: every bot except My Trader. Added Head of Finance (its card), Pre-Market Desk (its card), Morning Brief, Claude Predictor (saved calls from this browser's `predDB`, graded the same way as Prediction Accuracy), Research Assistant, Strategy Scout (Spider `strategy_scout` runs) and Code Fixer (doctor issues + "Fix doctor issue" commits via owner-only `/api/doctor/github`, cached 5 min, since the page's CSP only allows same-origin requests). The retired Strategy Lab seat is gone. Each opens a page with What it is / Doing now / Latest result / Runs next plus its own data.
+- Checked in headless Edge against a local server: both pages render with no script errors. 451/451 tests.
+
 ### Header: DATA status badge removed (2026-12-02)
 - The `#diBtn` "DATA · Current · last close" button overlapped the ticker line on narrow headers; removed from `public/index.html`. `health.js` already skips its poll when the button is missing. Data status stays in Markets → Data Health.
 

@@ -3852,7 +3852,7 @@ async function apLoadView(){
   if(BOTS.sel==="me"){ const a=document.activeElement; if(window.mtRender&&!(a&&a.closest&&a.closest("#mtForm"))) mtRender(d); else if(!window.mtRender) $("apBox").innerHTML='<div class="ap-empty"><span class="spin"></span> Loading…</div>'; }
   else if(BOTS.sel==="day") dtRender(d); else if(BOTS.sel==="quant") qtRender(d); else apRender(d);
 }
-$("apSwitch").onclick=e=>{const b=e.target.closest("[data-bot]"); if(!b) return; BOTS.sel=b.dataset.bot; try{localStorage.setItem("md_bot",BOTS.sel);}catch{} botSwitch(); botNotepad(); const d=BOTS.d[BOTS.sel]; if(d){ if(BOTS.sel==="me"){ if(window.mtRender) mtRender(d); } else if(BOTS.sel==="day") dtRender(d); else if(BOTS.sel==="quant") qtRender(d); else apRender(d); } else apLoadView(); };
+$("apSwitch").onclick=e=>{const b=e.target.closest("[data-bot]"); if(!b) return; if(b.dataset.bot==="me"&&!VIEW){ location.href="/trade"; return; } /* My Trader opens the full-screen trading page */ BOTS.sel=b.dataset.bot; try{localStorage.setItem("md_bot",BOTS.sel);}catch{} botSwitch(); botNotepad(); const d=BOTS.d[BOTS.sel]; if(d){ if(BOTS.sel==="me"){ if(window.mtRender) mtRender(d); } else if(BOTS.sel==="day") dtRender(d); else if(BOTS.sel==="quant") qtRender(d); else apRender(d); } else apLoadView(); };
 setInterval(()=>{ if(S.tab==="aitrade"&&!document.hidden) apLoadView(); },60_000);
 /* ---------- live money: a tiny snapshot every ~2.5 s, numbers updated in place (no re-render, no layout shift) ---------- */
 var LIVE={d:null,fail:0,timer:null,hist:{swing:[],day:[]},shown:{}};
