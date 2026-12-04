@@ -259,6 +259,18 @@ h2.h{font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:upper
 .inline-form .field{flex:0 1 140px}
 .inline-form select{background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:7px 10px}
 .del{background:none;border:0;color:var(--dim);cursor:pointer;font-size:14px}
+.sell-btn{background:none;border:1px solid var(--line2);border-radius:5px;color:var(--orange);cursor:pointer;font-size:11px;padding:2px 8px;margin-right:4px}
+.sell-btn:hover{border-color:var(--orange)}
+.sell-dlg{margin:auto;max-width:min(460px,92vw);background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:12px;padding:16px 18px}
+.sell-dlg::backdrop{background:rgba(0,0,0,.65)}
+.sell-dlg label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
+.sell-dlg .field{width:100%;box-sizing:border-box}
+.sell-row{display:flex;gap:6px;align-items:center}
+.sell-sum{margin:12px 0;border-top:1px solid var(--line);padding-top:8px;font-size:13px}
+.sell-sum div{display:flex;justify-content:space-between;padding:3px 0}
+.sell-sum div b{font-family:var(--mono,monospace)}
+.sell-err{color:var(--down);font-size:12px;min-height:16px}
+.sell-acts{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 .del:hover{color:var(--down)}
 .trig{color:var(--amber)}
 .two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
@@ -1655,6 +1667,28 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del,html.viewonly
             <div class="disc no-vo" style="margin:-4px 0 12px"><a href="#" id="hCostToggle" style="text-decoration:underline">Bought at a different price?</a> If you leave it out, today's price is used.</div>
             <div class="tbl-wrap"><table id="holdTable"></table></div>
           </div>
+          <div class="pf-card no-vo" id="salesCard">
+            <h2 class="h">Sales &amp; Massachusetts tax</h2>
+            <div class="kpis" id="salesKpis" style="margin-bottom:10px"></div>
+            <div class="inline-form" style="align-items:center"><label for="maOther" style="font-size:12px;color:var(--dim)">Your other MA taxable income this year (optional, only for the 4% surtax)</label>
+              <input class="field" id="maOther" type="number" min="0" step="any" placeholder="$0" style="flex-basis:150px"></div>
+            <div class="tbl-wrap"><table id="salesTable"></table></div>
+            <div class="disc" id="salesNote"></div>
+          </div>
+          <dialog class="sell-dlg" id="sellDlg">
+            <h2 class="h" style="margin:0 0 4px" id="sellTitle">Sell</h2>
+            <div style="font-size:12px;color:var(--dim)" id="sellHave"></div>
+            <label for="sellQty">Shares to sell</label>
+            <div class="sell-row"><input class="field" id="sellQty" type="number" min="0" step="any"><button class="btn ghost" type="button" id="sellAll">All</button></div>
+            <label for="sellPx">Sale price per share</label>
+            <input class="field" id="sellPx" type="number" min="0" step="any">
+            <div style="font-size:11px;color:var(--dim);margin-top:3px" id="sellPxNote"></div>
+            <label for="sellBought">Date you bought (sets short- or long-term)</label>
+            <input class="field" id="sellBought" type="date">
+            <div class="sell-sum" id="sellSum"></div>
+            <div class="sell-err" id="sellErr"></div>
+            <div class="sell-acts"><button class="btn ghost" type="button" id="sellCancel">Cancel</button><button class="btn" type="button" id="sellGo">Sell</button></div>
+          </dialog>
           <div class="pf-card no-vo">
             <h2 class="h">Price alerts</h2>
             <form class="inline-form" id="alertForm">
@@ -1869,6 +1903,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del,html.viewonly
 <div class="cmd" id="cmd" hidden><div class="cmd-box"><input id="cmdInput" placeholder="Any ticker or name: AAPL, ES=F, EURUSD=X, BTC-USD, ^TNX, Toyota…" autocomplete="off" spellcheck="false"><div class="cmd-list" id="cmdList"></div></div></div>
 
 <script src="/portfolio-preview-core.js"></script>
+<script src="/sell-tax-core.js"></script>
 <script src="/lazy-core.js"></script>
 <script src="/quote-stream-core.js"></script>
 <script src="/doctor-client.js"></script>
@@ -2550,8 +2585,9 @@ function renderPortfolio(){
   $("holdTable").innerHTML=S.port.length?`<thead><tr><th>Symbol</th><th>Invested</th><th>Value now</th><th>Today</th><th>Total gain</th><th>Weight</th><th></th></tr></thead><tbody>${
     rows.map((r,i)=>{const g=r.v!=null?Math.round((r.v-r.c)*100)/100+0:null; return `<tr data-quote="${esc(r.symbol)}"><td class="sym-cell" title="${num(r.shares,4)} shares bought at $${fmt(r.cost)}">${esc(r.symbol)}</td><td>$${fmt(r.c)}</td><td>${r.v!=null?"$"+fmt(r.v):"—"}${(()=>{const e=extOf(r.q); return e?`<div class="xh" title="${esc(e.label)}: value at the extended-hours price">${e.short} $${fmt(e.price*r.shares)}${e.change!=null?` <span class="${cls(e.change)}">${e.change>=0?"+":"−"}$${fmt(Math.abs(e.change*r.shares))}</span>`:""}</div>`:"";})()}</td>
       <td class="${cls(r.d)}">${r.d!=null?(r.d>=0?"+":"−")+"$"+fmt(Math.abs(r.d)):"—"}</td><td class="${cls(g)}">${g!=null?(g>=0?"+":"−")+"$"+fmt(Math.abs(g))+` (${pct(r.c?g/r.c*100:0)})`:"—"}</td>
-      <td>${r.v&&val?(r.v/val*100).toFixed(1)+"%":"—"}</td><td><button class="del" data-delhold="${i}" title="Remove">✕</button></td></tr>`;}).join("")}</tbody>`
+      <td>${r.v&&val?(r.v/val*100).toFixed(1)+"%":"—"}</td><td style="white-space:nowrap"><button class="sell-btn no-vo" data-sellhold="${i}" title="Sell some or all shares and keep the profit">Sell</button><button class="del" data-delhold="${i}" title="Remove (not a sale)">✕</button></td></tr>`;}).join("")}</tbody>`
     :`<tbody><tr><td style="text-align:left;color:var(--muted);font-family:var(--sans);padding:20px">Add a ticker and how much you invested to start tracking this portfolio.</td></tr></tbody>`;
+  renderSales();
   $("alertTable").innerHTML=S.alerts.length?`<thead><tr><th>Symbol</th><th>Condition</th><th>Now</th><th>Status</th><th></th></tr></thead><tbody>${
     S.alerts.map(a=>{const q=S.quotes[a.symbol]; return `<tr><td class="sym-cell">${esc(a.symbol)}</td><td>${a.dir==="above"?"≥":"≤"} ${fmt(a.price)}</td><td>${q&&!q.error?fmt(q.price):"—"}</td>
       <td class="${a.hit?"trig":""}" style="font-family:var(--sans)">${a.hit?"Triggered "+etTime(a.hit):"Watching"}</td><td><button class="del" data-delalert="${a.id}" title="Remove">✕</button></td></tr>`;}).join("")}</tbody>`
@@ -2630,6 +2666,65 @@ $("holdForm").onsubmit=async e=>{
     ["hSym","hAmt","hCost"].forEach(id=>$(id).value=""); $("hCost").hidden=true;
   }catch(error){ toast(error.message||"Could not preview the portfolio update."); }
   finally{ holdingPreviewBusy=false; }
+};
+
+/* ---------- selling shares + Massachusetts tax estimate (logic in sell-tax-core.js) ---------- */
+S.maOther=store.get("maOther",0);
+const sUsd=n=>n==null||isNaN(n)?"—":(n<0?"−$":"$")+fmt(Math.abs(n));
+function renderSales(){
+  if(!$("salesTable")) return;
+  const p=activePortfolio(), sales=(p&&p.sales)||[], cash=+(p&&p.cash)||0, y=MDSellTax.taxYear(Date.now());
+  const t=MDSellTax.maTax(sales,y,{otherIncome:S.maOther});
+  if(document.activeElement!==$("maOther")) $("maOther").value=S.maOther||"";
+  $("salesKpis").innerHTML=[
+    ["Cash from sales",sUsd(cash),"kept in this portfolio"],
+    [`Realized gain ${y}`,`<span class="${cls(t.realized)}">${sUsd(t.realized)}</span>`,`${t.count} sale${t.count===1?"":"s"} · short ${sUsd(t.shortGain)} · long ${sUsd(t.longGain)}`],
+    [`Est. MA tax ${y}`,sUsd(t.total),`8.5% short ${sUsd(t.taxShort)} · 5% long ${sUsd(t.taxLong)}${t.surtax?" · 4% surtax "+sUsd(t.surtax):""}`],
+    ["Profit after MA tax",`<span class="${cls(t.afterTax)}">${sUsd(t.afterTax)}</span>`,"before federal tax"],
+  ].map(([k,v,s])=>`<div class="kpi"><span>${k}</span><b>${v}</b><small style="color:var(--dim)">${s}</small></div>`).join("");
+  $("salesTable").innerHTML=sales.length?`<thead><tr><th>Sold</th><th>Symbol</th><th>Shares</th><th>Price</th><th>Proceeds</th><th>Gain</th><th>Term</th></tr></thead><tbody>${
+    sales.slice().sort((a,b)=>b.soldAt-a.soldAt).map(x=>`<tr><td>${MDSellTax.nyDate(x.soldAt)}</td><td class="sym-cell">${esc(x.symbol)}</td><td>${fmt(x.shares,4)}</td><td>${fmt(x.price)}</td><td>${sUsd(x.proceeds)}</td><td class="${cls(x.gain)}">${sUsd(x.gain)}</td><td title="Bought ${x.boughtAt?MDSellTax.nyDate(x.boughtAt):"date unknown"}">${x.term==="long"?"Long":"Short"}</td></tr>`).join("")}</tbody>`
+    :`<tbody><tr><td style="text-align:left;color:var(--muted);font-family:var(--sans);padding:14px">No sales yet. Press <b>Sell</b> on a holding to sell some or all of it; the money stays here as cash.</td></tr></tbody>`;
+  $("salesNote").innerHTML=`Estimate only, not tax advice. Massachusetts taxes short-term gains (held 1 year or less) at 8.5% and long-term gains at 5%, plus 4% on income above ${fmt(t.threshold,0)}${t.thresholdKnown?"":" (last published threshold)"}. Losses offset gains in the same year${t.carryLoss<0?`; ${sUsd(-t.carryLoss)} of net loss is left over (carryforward not modeled)`:""}. Federal tax is not included. Holding period uses the purchase date you give when selling.`;
+}
+$("maOther").addEventListener("change",()=>{ S.maOther=Math.max(0,+$("maOther").value||0); store.set("maOther",S.maOther); renderSales(); });
+let sellIdx=-1, sellSnap=null;
+function sellInput(){
+  const p=activePortfolio(), h=p&&p.holdings[sellIdx]; if(!h) return null;
+  const b=$("sellBought").value, boughtAt=b?Date.parse(b+"T12:00:00-05:00"):undefined;
+  return MDSellTax.previewSale(p,{index:sellIdx,shares:+$("sellQty").value,price:+$("sellPx").value,boughtAt});
+}
+function sellPreview(){
+  const r=sellInput(); $("sellErr").textContent=""; $("sellGo").disabled=!r||!r.ok;
+  if(!r||!r.ok){ $("sellSum").innerHTML=""; if(r&&($("sellQty").value||$("sellPx").value)) $("sellErr").textContent=r.error; return; }
+  const p=activePortfolio(), i=MDSellTax.saleTaxImpact(p.sales||[],r.sale,{otherIncome:S.maOther}), x=r.sale;
+  $("sellSum").innerHTML=[["You receive",sUsd(x.proceeds)],["Cost of these shares",sUsd(x.basis)],["Gain / loss",`<span class="${cls(x.gain)}">${sUsd(x.gain)}</span>`],
+    ["Holding period",x.term==="long"?"Long-term (over 1 year) · 5%":"Short-term (1 year or less) · 8.5%"],
+    ["Est. Massachusetts tax",sUsd(i.tax)],["Profit after MA tax",`<span class="${cls(i.afterTax)}">${sUsd(i.afterTax)}</span>`]]
+    .map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")+(r.unknownDate?'<div style="color:var(--dim)">No purchase date: treated as short-term.</div>':"");
+}
+function openSell(i){
+  const p=activePortfolio(), h=p&&p.holdings[i]; if(!h) return;
+  sellIdx=i; sellSnap=JSON.stringify(p.holdings);
+  const q=S.quotes[h.symbol], px=q&&!q.error&&q.price>0?q.price:null;
+  $("sellTitle").textContent="Sell "+h.symbol;
+  $("sellHave").textContent=`You have ${fmt(h.shares,4)} shares, bought at ${fmt(h.cost)} average.`;
+  $("sellQty").value=""; $("sellPx").value=px!=null?px:"";
+  $("sellPxNote").textContent=px!=null?`Latest market price${q.marketTime?" ("+new Date(q.marketTime).toLocaleString()+")":""}. Change it to the price you actually got.`:"Market price unavailable: enter the price you sold at.";
+  $("sellBought").value=h.added?MDSellTax.nyDate(h.added):"";
+  sellPreview(); $("sellDlg").showModal(); $("sellQty").focus();
+}
+["sellQty","sellPx","sellBought"].forEach(id=>$(id).addEventListener("input",sellPreview));
+$("sellAll").onclick=()=>{ const h=activePortfolio()?.holdings[sellIdx]; if(h){ $("sellQty").value=h.shares; sellPreview(); } };
+$("sellCancel").onclick=()=>$("sellDlg").close();
+$("sellGo").onclick=()=>{
+  const p=activePortfolio(); if(VIEW||!p) return;
+  if(JSON.stringify(p.holdings)!==sellSnap){ $("sellDlg").close(); return toast("The portfolio changed. Open Sell again."); }
+  const r=sellInput(); if(!r||!r.ok) return sellPreview();
+  p.holdings=r.holdings; p.cash=r.cash; p.sales=[...(p.sales||[]),r.sale]; S.port=p.holdings;
+  savePorts(); $("sellDlg").close();
+  toast(`Sold ${fmt(r.sale.shares,4)} ${r.sale.symbol} for ${sUsd(r.sale.proceeds)} (${r.sale.gain>=0?"gain":"loss"} ${sUsd(Math.abs(r.sale.gain))}).`);
+  if(S.tab==="portfolio") renderPortfolio(); loadQuotes();
 };
 
 /* ---------- multiple portfolios ---------- */
@@ -4234,6 +4329,7 @@ function selectSym(s){
 }
 document.addEventListener("click",e=>{
   const rm=e.target.closest("[data-rm]"); if(rm){ e.stopPropagation(); S.wl=S.wl.filter(s=>s!==rm.dataset.rm); store.set("wl",S.wl); if(S.view===rm.dataset.rm)S.view="all"; renderToolbar(); renderWL(); renderFeed(); renderTape(); if(S.tab==="data")renderData(); if(S.tab==="research"&&S.rq.sub==="compare")renderMinis(); return; }
+  const sh=e.target.closest("[data-sellhold]"); if(sh){ e.stopPropagation(); if(!VIEW) openSell(+sh.dataset.sellhold); return; }
   const dh=e.target.closest("[data-delhold]"); if(dh){
     if(VIEW) return;
     const target=activePortfolio(), before=JSON.stringify(target?.holdings);
