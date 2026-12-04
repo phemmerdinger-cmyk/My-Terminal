@@ -36,6 +36,8 @@
       <button type="button" data-bot="day" aria-label="Watch Day Trader" aria-controls="botPanel botWatchlist botAccount" aria-expanded="false" title="Watch Day Trader">DAY</button>
       <button type="button" data-bot="quant" aria-label="Watch Quant Trader" aria-controls="botPanel botWatchlist botAccount" aria-expanded="false" title="Watch Quant Trader">QNT</button>
     </div>
+    <div class="rail-lab" aria-hidden="true">DATA</div>
+    <div class="rail-grp"><button type="button" id="rhBtn" aria-haspopup="dialog" title="Overnight US stock prices from your Robinhood account (8 PM–4 AM ET)">RH</button></div>
     <a class="rail-exit" href="/" title="Back to Market Desk">⇦</a>
   </nav>
 
@@ -76,6 +78,17 @@
     <div class="bot-heading"><h2 id="botWatchTitle">Bot watchlist</h2></div>
     <div class="mtable" id="botWatchRows"></div>
   </section>
+
+  <dialog class="rh-dlg" id="rhDlg" aria-labelledby="rhTitle">
+    <h2 id="rhTitle">Overnight prices from Robinhood</h2>
+    <p class="rh-state" id="rhState">Checking…</p>
+    <p>From 8 PM to 4 AM ET the free feed has no US stock prices. Robinhood's 24 Hour Market does. Connect your Robinhood login and the server reads those prices (read-only: it only calls Robinhood's quotes page, never places Robinhood orders). My Trader's paper orders then fill overnight at those prices.</p>
+    <ol class="rh-how"><li>Sign in at robinhood.com in Chrome or Edge.</li><li>Press F12 → Application → Local storage → https://robinhood.com.</li><li>Click the key <code>web:auth_state</code> and copy its whole value.</li><li>Paste it below and press Connect.</li></ol>
+    <p class="rh-warn">This login can also see your Robinhood account, so it is kept only on your server, never shown again, and you can disconnect any time. Robinhood has no official stock-data API, so this may stop working without notice.</p>
+    <textarea id="rhLogin" rows="4" spellcheck="false" autocomplete="off" placeholder='{"access_token":"…","refresh_token":"…"}' aria-label="Robinhood web:auth_state value"></textarea>
+    <p class="rh-msg" id="rhMsg" role="status"></p>
+    <div class="rh-btns"><button type="button" class="tbtn" id="rhClose">Close</button><button type="button" class="tbtn" id="rhOff">Disconnect</button><button type="button" class="tbtn on" id="rhGo">Connect</button></div>
+  </dialog>
 
   <aside class="card bot-panel" id="botPanel" aria-labelledby="botTitle" hidden>
     <div class="bot-heading">

@@ -68,6 +68,11 @@
   const fq = (sym, v) => (foreign(sym) ? fus(v) : fpx(sym, v));
   const curTag = (sym) => { const c = curOf(sym); return c && !isFx(sym) ? ` <span class="dim" style="font-size:9.5px;font-weight:500" title="Shown in US$, converted from ${esc(c)} at the live rate">US$</span>` : ""; };
 
+  // 8 PM–4 AM ET: the server adds the Robinhood 24 Hour Market print to US stock quotes (owner's login); the paper
+  // account fills at it while it is fresh, so the ticket prices from it too
+  const livePx = (q) => (q && q.overnight && q.overnight.fresh && q.overnight.price > 0 ? q.overnight.price : q && q.price);
+  const nightTxt = (q) => { const o = q && q.overnight; if (!o) return ""; const t = new Date(o.marketTime).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+    return `<span class="amb" title="Robinhood 24 Hour Market, last trade ${t} ET${o.fresh ? "" : " (no trade in the last 15 minutes)"}">OVERNIGHT ${fpx(chartSymbol(), o.price)}${o.changePct != null ? ` (${T.pct(o.changePct)})` : ""} · ${t} ET</span>`; };
   // ---- clock + market status
   const nyFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   setInterval(() => { $("clock").textContent = nyFmt.format(new Date()) + " ET"; }, 1000);
@@ -75,6 +80,7 @@
     const q = S.quotes[chartSymbol()], el = $("mstat"); let code = null, label = "—";
     try { const st = I.marketStatus(inst(chartSymbol()), Date.now(), q && q.periods); code = st.code; label = st.label; } catch {}
     if (!code || code === "UNKNOWN") { const open = S.acct && S.acct.marketOpen; code = open ? "OPEN" : "CLOSED"; label = open ? "Open" : "Closed"; }
+    if (q && q.overnight && !(code === "OPEN" || code === "LIVE")) { el.textContent = "● Overnight (Robinhood)" + (q.overnight.fresh ? "" : " · quiet"); el.className = "mstat night"; return; }
     const open = code === "OPEN" || code === "LIVE"; el.textContent = "● " + (open ? "Open" : String(label || code).replace(/^./, (c) => c.toUpperCase()).toLowerCase().replace(/^./, (c) => c.toUpperCase())); el.className = "mstat " + (open ? "open" : "closed");
   }
 
@@ -128,7 +134,7 @@
     const lines = []; if (S.ind.sma9) lines.push([INDN.sma9, at(T.sma(cl, 9)), "#4aa3ff"]); if (S.ind.sma20) lines.push([INDN.sma20, at(T.sma(cl, 20)), "#ffb340"]); if (S.ind.sma50) lines.push([INDN.sma50, at(T.sma(cl, 50)), "#e46cff"]);
     if (S.ind.ema9) lines.push([INDN.ema9, at(T.ema(cl, 9)), "#21c3c3"]); if (S.ind.vwap && intraday()) lines.push([INDN.vwap, at(T.vwap(bars)), "#d9d9d9"]); if (S.ind.vol && bar) lines.push(["Vol", T.vol(bar.volume), "#8b8b8b"]);
     $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}${loadedChart?.usd ? ` · US$ (from ${esc(loadedChart.usd)})` : loadedChart?.local ? ` · ${esc(loadedChart.local)}: US$ rate unavailable` : ""}</span>`
-      + (bar ? `<span><i>O</i>${f(bar.open)}</span><span><i>H</i>${f(bar.high)}</span><span><i>L</i>${f(bar.low)}</span><span><i>C</i><b class="${cls(ch)}">${f(bar.close)}</b></span>${ch != null ? `<span class="${cls(ch)}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))} (${T.pct(chp)})</span>` : ""}${bar.ext ? `<span class="amb">${bar.ext === "pre" ? "PRE" : "POST"}</span>` : ""}` : "") + `</div>`
+      + (bar ? `<span><i>O</i>${f(bar.open)}</span><span><i>H</i>${f(bar.high)}</span><span><i>L</i>${f(bar.low)}</span><span><i>C</i><b class="${cls(ch)}">${f(bar.close)}</b></span>${ch != null ? `<span class="${cls(ch)}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))} (${T.pct(chp)})</span>` : ""}${bar.ext ? `<span class="amb">${bar.ext === "pre" ? "PRE" : "POST"}</span>` : ""}` : "") + (!c ? nightTxt(q) : "") + `</div>`
       + (lines.length ? `<div class="l2">${lines.map(([n, v, col]) => `<span>${n} <b style="color:${col}">${v}</b></span>`).join("")}</div>` : "");
   }
   main.subscribeCrosshairMove((p) => legend(p && p.time ? S.candles.find((c) => c.time === p.time) || null : null));
@@ -312,7 +318,7 @@
   function renderCats() { $("mCat").innerHTML = cats().map((c) => `<option ${c === S.cat ? "selected" : ""}>${esc(c)}</option>`).join(""); }
   function renderMarkets() {
     const syms = listSyms(), c = cost();
-    $("mRows").innerHTML = syms.length ? syms.map((s) => { const q = S.quotes[s], ok = q && !q.error && q.price > 0, idx = viewOnly(s), fp = ok && !idx ? T.fillPrices(q.price, c) : null;
+    $("mRows").innerHTML = syms.length ? syms.map((s) => { const q = S.quotes[s], ok = q && !q.error && q.price > 0, idx = viewOnly(s), fp = ok && !idx ? T.fillPrices(livePx(q), c) : null;
       return `<tr data-s="${esc(s)}" class="${s === S.sym ? "on" : ""}" title="${esc((q && q.name) || s)}"><td><span class="ins">${badge(s)}${esc(disp(s))}${curTag(s)}</span></td>
         <td class="down">${fp ? fu(s, fp.sell) : idx ? '<span class="dim">view</span>' : "—"}</td><td class="up">${fp ? fu(s, fp.buy) : idx ? '<span class="dim">only</span>' : "—"}</td>
         <td class="dim">${fp ? fu(s, fp.spread) : "—"}</td><td>${ok ? fu(s, q.dayHigh) : "—"}</td><td class="${ok ? cls(q.changePct) : "dim"}">${ok && q.changePct != null ? T.pct(q.changePct) : "—"}</td></tr>`; }).join("")
@@ -334,7 +340,7 @@
     if (rates.length) { try { const j = await api(`/api/quotes?symbols=${encodeURIComponent(rates.join(","))}`); Object.assign(S.quotes, j.quotes); } catch {} }
     if (watchedBot) { renderStatus(); legend(null); return; }
     renderMarkets(); renderStatus(); legend(null); if (!S.edit) renderEst(); else renderEditVals();
-    { const q = S.quotes[S.sym], fp = q && q.price > 0 ? T.fillPrices(q.price, cost()) : null; // live Sell / Buy on the ticket, without redrawing what you're typing
+    { const q = S.quotes[S.sym], fp = q && q.price > 0 ? T.fillPrices(livePx(q), cost()) : null; // live Sell / Buy on the ticket, without redrawing what you're typing
       const sb = document.querySelector("#pOrder .side.sell b"), bb = document.querySelector("#pOrder .side.buy b"); if (fp && sb && bb) { sb.textContent = fu(S.sym, fp.sell); bb.textContent = fu(S.sym, fp.buy); } }
   }
 
@@ -640,6 +646,24 @@
     else if (!changedChart && newFill && latest.sym === chartSymbol()) loadChart(false);
     updateBotChart();
   }
+
+  // Robinhood overnight-price login (owner-only /api/robinhood; the server keeps the login and never returns it)
+  async function rhRefreshState() {
+    try { const r = await api("/api/robinhood"); $("rhState").innerHTML = r.connected ? `<b>Connected</b>${r.lastOk ? ` · last overnight read ${detailTime(r.lastOk)}` : ""}${r.lastError ? ` · <span class="down">${esc(r.lastError)}</span>` : ""}${r.overnightNow ? " · overnight session now" : " · outside 8 PM–4 AM ET"}` : "Not connected.";
+      $("rhOff").hidden = !r.connected; $("rhBtn").classList.toggle("on", !!r.connected); }
+    catch (e) { $("rhState").textContent = e.message; }
+  }
+  $("rhBtn").onclick = () => { $("rhMsg").textContent = ""; $("rhLogin").value = ""; $("rhDlg").showModal(); rhRefreshState(); };
+  $("rhClose").onclick = () => $("rhDlg").close();
+  $("rhGo").onclick = async () => {
+    const login = $("rhLogin").value.trim(); if (!login) { $("rhMsg").innerHTML = '<span class="down">Paste the web:auth_state value first.</span>'; return; }
+    $("rhGo").disabled = true; $("rhMsg").textContent = "Checking with Robinhood…";
+    try { await post("/api/robinhood", { login }); $("rhLogin").value = ""; $("rhMsg").innerHTML = '<span class="up">Connected. Overnight prices appear from 8 PM ET.</span>'; loadQuotes(); }
+    catch (e) { $("rhMsg").innerHTML = `<span class="down">${esc(e.message)}</span>`; }
+    $("rhGo").disabled = false; rhRefreshState();
+  };
+  $("rhOff").onclick = async () => { try { await post("/api/robinhood", { disconnect: true }); $("rhMsg").textContent = "Disconnected; the login was deleted from the server."; } catch (e) { $("rhMsg").innerHTML = `<span class="down">${esc(e.message)}</span>`; } rhRefreshState(); };
+  api("/api/robinhood").then((r) => $("rhBtn").classList.toggle("on", !!r.connected)).catch(() => {});
 
   // Strategy menu: the strategy this trader runs now, and the others it can run (server: strategy-menu-core.js).
   const stratState = { busy: false, msg: "" };

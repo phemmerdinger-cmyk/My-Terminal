@@ -267,3 +267,13 @@ body:has(>.td.bot-workspace:not(.full)){height:auto;overflow:visible}
 .strat-grid .strat-box{cursor:pointer}.strat-grid .strat-box:hover:not(:disabled){border-color:var(--orange)}.strat-grid .strat-box:disabled{opacity:.6;cursor:default}
 .strat-grid .strat-box:focus-visible{outline:2px solid var(--orange);outline-offset:1px}
 .strat-msg{margin:0;font-size:12px;min-height:0}
+
+/* overnight (Robinhood 24 Hour Market) */
+.mstat.night{color:var(--amber)}
+.rh-dlg{margin:auto;max-width:min(520px,92vw);max-height:90vh;overflow:auto;box-sizing:border-box;background:var(--card);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:16px 18px;font-size:13px;line-height:1.5}
+.rh-dlg::backdrop{background:#000b}.rh-dlg h2{margin:0 0 6px;font-size:15px;color:var(--orange)}
+.rh-dlg p{margin:6px 0}.rh-how{margin:6px 0;padding-left:20px;color:var(--dim)}.rh-how code{color:var(--text)}
+.rh-warn{color:var(--amber);font-size:12px}.rh-state b{color:var(--orange)}
+.rh-dlg textarea{width:100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:6px;font:12px var(--mono);resize:vertical}
+.rh-dlg textarea:focus{outline:none;border-color:var(--orange)}
+.rh-btns{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}.rh-msg{min-height:0}

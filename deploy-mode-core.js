@@ -22,7 +22,7 @@ const MIN_TOKEN = 32;
 // THE WEB, system health (reports on the bots), device sync and the owner's desk store.
 const REMOTE_EXACT = new Set([
   "/api/autopilot", "/api/autopilot/restore", "/api/daytrader", "/api/daytrader/restore",
-  "/api/quanttrader", "/api/quanttrader/run", "/api/why", "/api/brief", "/api/coach", "/api/coach/chat", "/api/premarket", "/api/doctor", "/api/doctor/report", "/api/ai/ask", "/api/mytrader", "/api/mytrader/order", "/api/mytrader/cancel", "/api/trade/strategy", "/api/desk-risk", "/api/desk-risk/review",
+  "/api/quanttrader", "/api/quanttrader/run", "/api/why", "/api/brief", "/api/coach", "/api/coach/chat", "/api/premarket", "/api/doctor", "/api/doctor/report", "/api/ai/ask", "/api/mytrader", "/api/mytrader/order", "/api/mytrader/cancel", "/api/trade/strategy", "/api/robinhood", "/api/desk-risk", "/api/desk-risk/review",
   "/api/strategy-lab", "/api/strategy-lab/borrow", "/api/day-volume", "/api/system/health",
   "/api/trade/bot/run", "/api/trade/bot/live",
   "/api/pub/botslive", "/api/pub/archive", "/api/pub/leaderboard", "/api/pub/putcall", "/api/pub/strategies",

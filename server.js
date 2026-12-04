@@ -608,14 +608,82 @@ async function yahooQuote(sym) {
   }
 }
 
-async function getQuotes(symbols) {
+async function getQuotes(symbols, { overnight = true } = {}) {
   const out = await Promise.allSettled(symbols.map(quote));
-  return {
+  const res = {
     updated: Date.now(),
     quotes: Object.fromEntries(
       symbols.map((s, i) => [s, out[i].status === "fulfilled" ? out[i].value : { symbol: s, error: true }])
     ),
   };
+  if (overnight) await rhAttach(res.quotes).catch(() => {}); // 8 PM–4 AM ET: Robinhood 24 Hour Market prints (owner's login)
+  return res;
+}
+
+// ---------------------------------------------------------------- overnight prices (robinhood-core.js), read-only
+// The owner pastes their Robinhood login once on Trade Desk; the server keeps it (Upstash when set, else a private file),
+// never sends it back, refreshes it before it expires, and only ever calls Robinhood's quotes endpoint with it.
+const RH = require("./robinhood-core.js");
+const RH_KEY = "pft:secret:robinhood-login", RH_FILE = path.join(require("os").tmpdir(), "md-robinhood-login.json");
+const RH_LOGIN = { access: null, refresh: null, expiresAt: null, at: null, lastOk: null, lastError: null, loaded: false };
+const RH_Q = new Map(); // sym → { t, v } (15 s)
+async function rhLoad() {
+  if (RH_LOGIN.loaded) return; RH_LOGIN.loaded = true;
+  try {
+    let raw = UP_URL && UP_TOKEN ? await upCmd(["GET", RH_KEY]) : null;
+    if (!raw) { try { raw = fs.readFileSync(RH_FILE, "utf8"); } catch {} }
+    const j = raw ? JSON.parse(raw) : null; if (j && (j.access || j.refresh)) Object.assign(RH_LOGIN, { access: j.access || null, refresh: j.refresh || null, expiresAt: j.expiresAt || null, at: j.at || null });
+  } catch {}
+}
+async function rhStore() {
+  const body = JSON.stringify({ access: RH_LOGIN.access, refresh: RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt, at: RH_LOGIN.at });
+  if (UP_URL && UP_TOKEN) { await upCmd(["SET", RH_KEY, body]); return; }
+  fs.writeFileSync(RH_FILE, body, { mode: 0o600 });
+}
+async function rhRefresh() {
+  if (!RH_LOGIN.refresh) throw new Error("Robinhood login expired; paste it again on Trade Desk.");
+  const r = await fetch(`${RH.API}/oauth2/token/`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: RH.refreshForm(RH_LOGIN.refresh), signal: AbortSignal.timeout(10_000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(`Robinhood would not renew the login (HTTP ${r.status}); paste it again on Trade Desk.`);
+  Object.assign(RH_LOGIN, { access: j.access_token, refresh: j.refresh_token || RH_LOGIN.refresh, expiresAt: Date.now() + (Number(j.expires_in) || 86400) * 1000 });
+  await rhStore().catch(() => {});
+}
+async function rhGet(url, retry = true) {
+  if (RH.needsRefresh(RH_LOGIN)) await rhRefresh();
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${RH_LOGIN.access}`, Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+  if (r.status === 401 && retry && RH_LOGIN.refresh) { await rhRefresh(); return rhGet(url, false); }
+  if (r.status === 401) throw new Error("Robinhood login expired; paste it again on Trade Desk.");
+  if (!r.ok) throw new Error(`Robinhood quotes HTTP ${r.status}`);
+  return r.json();
+}
+// fresh Robinhood prints for US stocks/ETFs (batched, 15 s cache)
+async function rhQuotes(syms) {
+  const now = Date.now(), need = syms.filter((s) => !(RH_Q.get(s) && now - RH_Q.get(s).t < 15_000));
+  for (let i = 0; i < need.length; i += RH.BATCH) {
+    const url = RH.quoteUrl(need.slice(i, i + RH.BATCH)); if (!url) continue;
+    try { const got = RH.parseQuotes(await rhGet(url)); RH_LOGIN.lastOk = Date.now(); RH_LOGIN.lastError = null; for (const s of need.slice(i, i + RH.BATCH)) RH_Q.set(s, { t: now, v: got[s] || null }); }
+    catch (e) { RH_LOGIN.lastError = String(e.message || e).slice(0, 160); throw e; }
+  }
+  if (RH_Q.size > 2000) RH_Q.delete(RH_Q.keys().next().value);
+  return Object.fromEntries(syms.map((s) => [s, (RH_Q.get(s) || {}).v || null]));
+}
+const rhEligible = (s, q) => q && !q.error && /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !s.includes("=") && (q.currency || "USD") === "USD" &&
+  ["equity", "etf"].includes(INST.assetClassOf(s, q.instrumentType)) && !/\.[A-Z]{1,2}$/.test(s); // US-listed only (no .L, .T …)
+async function rhAttach(quotes, now = Date.now()) {
+  await rhLoad(); if (!(RH_LOGIN.access || RH_LOGIN.refresh) || !RH.inOvernight(now)) return;
+  const syms = Object.keys(quotes).filter((s) => rhEligible(s, quotes[s])); if (!syms.length) return;
+  const rh = await rhQuotes(syms);
+  for (const s of syms) { const o = RH.overnightOf(rh[s], { now, refClose: quotes[s].price }); if (o) quotes[s] = { ...quotes[s], overnight: o }; }
+}
+function rhStatus() {
+  return { connected: !!(RH_LOGIN.access || RH_LOGIN.refresh), since: RH_LOGIN.at, renews: !!RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt,
+    lastOk: RH_LOGIN.lastOk, lastError: RH_LOGIN.lastError, overnightNow: RH.inOvernight() };
+}
+async function rhConnect(raw) {
+  const login = RH.parseLogin(raw); if (!login) return { ok: false, error: "That doesn't look like a Robinhood login. Paste the web:auth_state value (or the access token)." };
+  const keep = { ...RH_LOGIN }; Object.assign(RH_LOGIN, login, { at: Date.now(), loaded: true });
+  try { RH_Q.clear(); await rhGet(RH.quoteUrl(["SPY"])); await rhStore(); return { ok: true, robinhood: rhStatus() }; }
+  catch (e) { Object.assign(RH_LOGIN, keep); return { ok: false, error: String(e.message || e).slice(0, 200) }; }
 }
 
 // ---------------------------------------------------------------- history (candles)
@@ -2770,11 +2838,18 @@ async function mtUsd(qmap) {
   for (const [k, q] of Object.entries(qmap || {})) { const c = q && !q.error && q.instrumentType !== "CURRENCY" ? MYT.quoteCcy(q.currency) : null; out[k] = c ? MYT.toUsd(q, await mtFxRate(c.ccy)) : q; }
   return out;
 }
+// 8 PM–4 AM ET: a US stock with a fresh Robinhood 24 Hour Market print trades (paper) at that print, so My Trader runs
+// around the clock for the stocks Robinhood trades overnight. Pre-market and after-hours still wait for the open.
+function mtNight(qmap) {
+  const out = {};
+  for (const [k, q] of Object.entries(qmap || {})) { const o = q && q.overnight; out[k] = o && o.fresh && o.price > 0 ? { ...q, price: o.price, marketTime: o.marketTime, delayMin: 0, nightSession: true } : q; }
+  return out;
+}
 function mtOpenFn(m, quotes = {}) {
   return (sym) => {
     const q = quotes[sym], inst = INST.normalize({ symbol: sym, quoteType: q && q.instrumentType, exchDisp: q && q.exchange, currency: q && q.currency });
     const usSession = inst.marketHours.session === "us_equity" || inst.marketHours.session === "us_option";
-    if (usSession) return !!m.open;
+    if (usSession) return !!m.open || !!(q && q.nightSession && inst.marketHours.session === "us_equity");
     const c = INST.marketStatus(inst, Date.now(), q && q.periods).code;
     return c === "OPEN" || c === "LIVE";
   };
@@ -2784,7 +2859,7 @@ async function mtTick() {
     const st = await mtLoad(), race = await racePeek();
     if (!st.firstTrade && !st.pending.length && !st.race && !race) return;
     const m = await apMarketOpen(), syms = [...new Set([...Object.keys(st.positions), ...st.pending.map((o) => o.sym)])];
-    const q = await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes);
+    const q = mtNight(await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes));
     const joined = race && MYT.joinRace(st, race, { day: etParts(new Date(race.at)).day, value: MYT.value(st, Object.fromEntries(Object.keys(st.positions).filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price]))).value });
     if (joined) st.lastSaved = 0; // save right away
     const done = MYT.work(st, q, { now: Date.now(), open: mtOpenFn(m, q) });
@@ -2804,7 +2879,7 @@ if (DEPLOY.runJobs && /^https:\/\//.test(SELF_URL) && !process.env.AP_TEST) {
 if (DEPLOY.runJobs) setTimeout(() => { mtTick().catch((e) => diagErr("my", e)); setInterval(() => mtTick().catch((e) => diagErr("my", e)), 60e3); }, process.env.AP_TEST ? 4000 : 50_000);
 async function mtView() {
   const st = await mtLoad(), syms = Object.keys(st.positions);
-  let q = {}; try { q = await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes); } catch {}
+  let q = {}; try { q = mtNight(await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes)); } catch {}
   const v = MYT.value(st, Object.fromEntries(syms.filter((s) => q[s] && q[s].price > 0).map((s) => [s, q[s].price])));
   const m = await apMarketOpen().catch(() => ({ open: false }));
   const pxMap = {};
@@ -2823,9 +2898,9 @@ async function mtView() {
 async function mtOrder(body) {
   return mtLocked(async () => {
     const st = await mtLoad(), sym = String(body && body.sym || "").trim().toUpperCase(), m = await apMarketOpen();
-    let fq = null, qs = {}; if (TICKER_RE.test(sym)) { try { const q0 = await quote(sym);
+    let fq = null, qs = {}; if (TICKER_RE.test(sym)) { try { const q0 = (await getQuotes([sym])).quotes[sym]; if (!q0 || q0.error) throw new Error("no quote");
       if (!MYT.fxTradable(INST.normalize({ symbol: sym, quoteType: q0.instrumentType, currency: q0.currency }), q0)) return { ok: false, error: `${sym.replace("=X", "")} is quoted in ${q0.currency}, so this US-dollar paper account can't value it correctly. Trade forex pairs quoted in dollars instead (EURUSD, GBPUSD, AUDUSD, NZDUSD, JPYUSD, CHFUSD, CADUSD…).` };
-      const q = (await mtUsd({ [sym]: q0 }))[sym]; qs[sym] = q; if (q.price > 0) fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0 }; } catch {} }
+      const q = mtNight(await mtUsd({ [sym]: q0 }))[sym]; qs[sym] = q; if (q.price > 0) fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0 }; } catch {} }
     const r = MYT.place(st, body || {}, { now: Date.now(), open: mtOpenFn(m, qs), quote: fq });
     if (r.ok) { if (r.filled) { try { await mtMark(st, (await getQuotes([...Object.keys(st.positions), "^GSPC"])).quotes); } catch {} } await mtStore.set("book", st); LB.t = 0; }
     return r;
@@ -5390,6 +5465,13 @@ async function handle(req, res) {
         if (tradeBotLiveView && req.method !== "GET") return send(res, 405, { error: "Use GET to view paper bot activity." }, "application/json", { Allow: "GET" });
         if (act === "proxy") return proxyToPublic(req, res, u);
         if (tradeBotRun) return runTradeBot(res, u.searchParams.get("id"));
+        if (u.pathname === "/api/robinhood") { // owner-only (not in PUBLIC_API): overnight-price login status / connect / disconnect
+          if (req.method === "GET") { await rhLoad(); return send(res, 200, rhStatus()); }
+          if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 403, { error: "Open Trade Desk to connect Robinhood." });
+          const b = await readBody(req, 22_000).catch(() => null);
+          if (b && b.disconnect) { Object.assign(RH_LOGIN, { access: null, refresh: null, expiresAt: null, at: null, lastOk: null, lastError: null }); RH_Q.clear(); if (UP_URL && UP_TOKEN) await upCmd(["DEL", RH_KEY]).catch(() => {}); try { fs.unlinkSync(RH_FILE); } catch {} return send(res, 200, { ok: true, robinhood: rhStatus() }); }
+          const r = await rhConnect(b && b.login); return send(res, r.ok ? 200 : 400, r);
+        }
         if (u.pathname === "/api/trade/strategy") { // owner-only (not in PUBLIC_API): switch a trader's strategy
           if (req.method !== "POST") return send(res, 405, { error: "Use POST to switch a strategy." }, "application/json", { Allow: "POST" });
           if (["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 403, { error: "Open Trade Desk to switch a strategy." });
@@ -5524,7 +5606,7 @@ async function handle(req, res) {
         let doc = null; try { doc = await readBody(req); } catch {}
         return send(res, 200, apRestore(doc));
       }
-      if (u.pathname === "/api/quotes") return send(res, 200, await getQuotes(parseList(u.searchParams.get("symbols"), 160)));
+      if (u.pathname === "/api/quotes") return send(res, 200, await getQuotes(parseList(u.searchParams.get("symbols"), 160), { overnight: isOwner(req) })); // Robinhood prints only for the owner
       if (u.pathname === "/api/sp500") return send(res, 200, await sp500Snapshot());
       if (u.pathname === "/api/history") {
         const [s] = parseList(u.searchParams.get("symbol"), 1);
