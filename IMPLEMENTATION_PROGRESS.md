@@ -4,6 +4,10 @@ Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phas
 
 ## Done
 - Doctor (2026-12-04): a single 502/503/504 seen by the browser (the server restarting after a push redeploys it) no longer files a GitHub issue; gateway errors are filed only when they repeat 3+ times in an hour (`doctor-core.checkClient`, tested). Closes #84–#86.
+### Overnight candles from Robinhood, minute by minute (2026-12-03)
+- 8 PM–4 AM ET the owner's intraday charts (Trade Desk and any `/api/history` chart, owner only) get overnight bars marked `ext:"night"` (legend: NIGHT · RH). Sources: 1-minute bars built from Robinhood last-trade prints the server samples every 20 s (`rhSample`: SPY, QQQ and every symbol the owner looked at in the last 2 h), plus Robinhood's own 5-minute 24-hour-market bars on 5m+ charts when its historicals endpoint answers (refusals pause it 30 min). Bars are kept 30 h.
+- Pure logic `robinhood-core.addPrint / parseHistoricals / mergeNight` (tested). Trade Desk reloads the chart every 30 s overnight (45 s by day). `/api/robinhood` status adds `watching`, `nightBars`, `rhBarsOff`.
+
 ### Portfolio: sell shares + Massachusetts tax estimate (2026-12-03)
 - Each holding has a **Sell** button: pick shares (or All), the sale price (prefilled with the latest quote; blank with "unavailable" if there is none) and the purchase date. The preview shows proceeds, gain/loss, short- vs long-term, the estimated MA tax and profit after MA tax.
 - Selling keeps the money: proceeds go to `portfolio.cash`, the sale is recorded in `portfolio.sales` (synced with the portfolio), and the rest of the holding keeps its cost basis.

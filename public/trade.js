@@ -70,6 +70,10 @@
 
   // 8 PM–4 AM ET: the server adds the Robinhood 24 Hour Market print to US stock quotes (owner's login); the paper
   // account fills at it while it is fresh, so the ticket prices from it too
+  // overnight session (8 PM–4 AM ET, Sun night–Fri morning): the chart refreshes about once a minute for new Robinhood bars
+  let lastAuto = 0;
+  const nightNow = () => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", weekday: "short", hour: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value])), h = +p.hour;
+    return h >= 20 ? ["Sun", "Mon", "Tue", "Wed", "Thu"].includes(p.weekday) : h < 4 ? ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(p.weekday) : false; };
   const livePx = (q) => (q && q.overnight && q.overnight.fresh && q.overnight.price > 0 ? q.overnight.price : q && q.price);
   const nightTxt = (q) => { const o = q && q.overnight; if (!o) return ""; const t = new Date(o.marketTime).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
     return `<span class="amb" title="Robinhood 24 Hour Market, last trade ${t} ET${o.fresh ? "" : " (no trade in the last 15 minutes)"}">OVERNIGHT ${fpx(chartSymbol(), o.price)}${o.changePct != null ? ` (${T.pct(o.changePct)})` : ""} · ${t} ET</span>`; };
@@ -134,7 +138,7 @@
     const lines = []; if (S.ind.sma9) lines.push([INDN.sma9, at(T.sma(cl, 9)), "#4aa3ff"]); if (S.ind.sma20) lines.push([INDN.sma20, at(T.sma(cl, 20)), "#ffb340"]); if (S.ind.sma50) lines.push([INDN.sma50, at(T.sma(cl, 50)), "#e46cff"]);
     if (S.ind.ema9) lines.push([INDN.ema9, at(T.ema(cl, 9)), "#21c3c3"]); if (S.ind.vwap && intraday()) lines.push([INDN.vwap, at(T.vwap(bars)), "#d9d9d9"]); if (S.ind.vol && bar) lines.push(["Vol", T.vol(bar.volume), "#8b8b8b"]);
     $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}${loadedChart?.usd ? ` · US$ (from ${esc(loadedChart.usd)})` : loadedChart?.local ? ` · ${esc(loadedChart.local)}: US$ rate unavailable` : ""}</span>`
-      + (bar ? `<span><i>O</i>${f(bar.open)}</span><span><i>H</i>${f(bar.high)}</span><span><i>L</i>${f(bar.low)}</span><span><i>C</i><b class="${cls(ch)}">${f(bar.close)}</b></span>${ch != null ? `<span class="${cls(ch)}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))} (${T.pct(chp)})</span>` : ""}${bar.ext ? `<span class="amb">${bar.ext === "pre" ? "PRE" : "POST"}</span>` : ""}` : "") + (!c ? nightTxt(q) : "") + `</div>`
+      + (bar ? `<span><i>O</i>${f(bar.open)}</span><span><i>H</i>${f(bar.high)}</span><span><i>L</i>${f(bar.low)}</span><span><i>C</i><b class="${cls(ch)}">${f(bar.close)}</b></span>${ch != null ? `<span class="${cls(ch)}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))} (${T.pct(chp)})</span>` : ""}${bar.ext ? `<span class="amb">${bar.ext === "pre" ? "PRE" : bar.ext === "night" ? "NIGHT · RH" : "POST"}</span>` : ""}` : "") + (!c ? nightTxt(q) : "") + `</div>`
       + (lines.length ? `<div class="l2">${lines.map(([n, v, col]) => `<span>${n} <b style="color:${col}">${v}</b></span>`).join("")}</div>` : "");
   }
   main.subscribeCrosshairMove((p) => legend(p && p.time ? S.candles.find((c) => c.time === p.time) || null : null));
@@ -857,5 +861,5 @@
   setInterval(() => { if (!document.hidden) loadQuotes(); }, 15_000);
   setInterval(() => { if (!document.hidden && watchedBot?.data) loadChart(false); }, 5_000); // live price on the trader's open trades
   setInterval(() => { if (!document.hidden && !watchedBot) loadAcct().then(() => { if (S.edit) renderEditVals(); }); }, 15_000);
-  setInterval(() => { if (!document.hidden && !watchedBot && intraday()) loadChart(false); }, 45_000);
+  setInterval(() => { if (!document.hidden && !watchedBot && intraday() && Date.now() - lastAuto >= (nightNow() ? 30_000 : 45_000)) { lastAuto = Date.now(); loadChart(false); } }, 15_000); // overnight: new Robinhood minute bars twice a minute
 })();
