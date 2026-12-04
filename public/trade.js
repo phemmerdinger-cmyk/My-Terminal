@@ -619,6 +619,7 @@
       $("botRuleList").innerHTML = [...rules, ...(d.global?.rules || [])].map((rule) => `<li>${esc(rule)}</li>`).join("");
     }
 
+    renderStratMenu(bot, d);
     renderBotActivity(bot);
     renderBotWatchlist(bot, d);
     const events = (d.events || []).slice(0, 8).map((e) => `<li>${detailTime(e.t)}<b>${esc(e.title)}</b>${e.sym ? ` · ${tickerButton(e.sym)}` : ""}${e.why ? `<p>${esc(e.why)}</p>` : ""}</li>`).join("");
@@ -639,6 +640,26 @@
     else if (!changedChart && newFill && latest.sym === chartSymbol()) loadChart(false);
     updateBotChart();
   }
+
+  // Strategy menu: the strategy this trader runs now, and the others it can run (server: strategy-menu-core.js).
+  const stratState = { busy: false, msg: "" };
+  function renderStratMenu(bot, d) {
+    const m = d.menu; $("botMenu").hidden = !m;
+    if (!m) return;
+    const cur = m.options.find((o) => o.active), when = m.since ? ` · since ${detailTime(m.since)}` : " · original strategy";
+    const box = (o, tag) => `<${tag} class="strat-box"${tag === "button" ? ` type="button" data-strat="${esc(o.key)}"${stratState.busy ? " disabled" : ""}` : ""}><b>${tag === "div" ? "▶ " : ""}${esc(o.name)}</b><small>${esc(o.source)}${tag === "div" ? when : ""}</small><span>${esc(o.summary)}</span>${tag === "div" ? `<ul>${o.rules.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}</${tag}>`;
+    const html = (cur ? box(cur, "div") : "") + "|" + m.options.filter((o) => !o.active).map((o) => box(o, "button")).join("");
+    if (bot.stratHtml !== html) { const [a, b] = html.split("|"); $("stratNow").innerHTML = a; $("stratOpts").innerHTML = b; bot.stratHtml = html; }
+    $("stratMsg").innerHTML = stratState.msg;
+  }
+  $("stratOpts").addEventListener("click", async (event) => {
+    const b = event.target.closest("[data-strat]"); if (!b || !watchedBot || stratState.busy) return;
+    const bot = watchedBot, name = b.querySelector("b").textContent;
+    stratState.busy = true; stratState.msg = '<span class="dim">Switching…</span>'; if (bot.data) renderStratMenu(bot, bot.data);
+    try { await post("/api/trade/strategy", { bot: bot.id, key: b.dataset.strat }); stratState.msg = `<span class="up">Now running ${esc(name)}.</span>`; }
+    catch (err) { stratState.msg = `<span class="down">${esc(err.message || "Couldn't switch")}</span>`; }
+    stratState.busy = false; bot.stratHtml = null; bot.loading = false; await loadBotActivity(bot);
+  });
 
   // Live log: every step the trader reports and every fill, newest first, like watching their screen.
   function logLive(bot, d, prior) {

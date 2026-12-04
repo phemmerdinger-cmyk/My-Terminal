@@ -255,3 +255,15 @@ body:has(>.td.bot-workspace:not(.full)){height:auto;overflow:visible}
 #indPop label i{flex:none;margin-top:4px}
 #indPop .ind-txt b{display:block;font-weight:600;color:var(--text)}
 #indPop .ind-txt small{display:block;color:var(--dim);font-size:11px}
+
+/* trader strategy menu (Trade Desk → SWG / DAY / QNT) */
+.bot-menu{margin:8px 0 10px;display:flex;flex-direction:column;gap:6px}
+.bot-menu h3{margin:0;font-size:11px;letter-spacing:.12em;color:var(--dim)}
+.strat-h{margin:4px 0 0;font-size:11px;font-weight:600;color:var(--dim)}.strat-h small{font-weight:400;color:var(--dim2)}
+.strat-box{display:flex;flex-direction:column;gap:3px;text-align:left;width:100%;padding:8px 10px;border-radius:7px;border:1px solid var(--line2);background:var(--card2);color:var(--text);font:inherit;font-size:12px;line-height:1.4}
+.strat-box b{font-size:13px}.strat-box small{color:var(--dim);font-size:11px}.strat-box ul{margin:2px 0 0;padding-left:16px;color:var(--dim)}
+.strat-now .strat-box{border-color:var(--orange);background:var(--sel)}.strat-now .strat-box b{color:var(--orange)}
+.strat-grid{display:grid;grid-template-columns:1fr;gap:6px}
+.strat-grid .strat-box{cursor:pointer}.strat-grid .strat-box:hover:not(:disabled){border-color:var(--orange)}.strat-grid .strat-box:disabled{opacity:.6;cursor:default}
+.strat-grid .strat-box:focus-visible{outline:2px solid var(--orange);outline-offset:1px}
+.strat-msg{margin:0;font-size:12px;min-height:0}

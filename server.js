@@ -1820,6 +1820,26 @@ const STRATS = {
     changes: ["v5: reset to one strategy — time-series momentum on SPY, EFA, EEM, VNQ, IEF, TLT, GLD, DBC", "Signal: 12-month return minus the T-bill (BIL) return over the same 12 months; hold only while positive", "Size: inverse 60-day volatility, each asset ≤ 25%; scaled to a 10% annual volatility target, never levered; the rest in T-bills", "Removed: regime-based equity split, factor ranking of single stocks, risk parity, Zweig put/call tilt and the Fin 370 ratio score (regime still shown, never used)"],
     params: { fundWeight: 0, cost: 0.0005, minTrade: 0.015, maxW: 0.25, lookback: 252, volWindow: 60, volTarget: 0.10 } },
 };
+// ---- Trade Desk strategy menu (strategy-menu-core.js): the owner picks which published rule set each trader runs.
+// Switching keeps the account; the new strategy's rules manage what is already held. Saved like the paper books.
+const SM = require("./strategy-menu-core.js");
+let PICKS = SM.normalize(null), picksLoaded = false;
+let picksStoreV = null; const picksStore = () => (picksStoreV = picksStoreV || paperStore("strategy-picks-v1", { url: UP_URL, token: UP_TOKEN }));
+async function picksLoad() { if (picksLoaded) return PICKS; try { PICKS = SM.normalize(await picksStore().get("picks")); picksLoaded = true; } catch (e) { diagErr("swing", e); } return PICKS; }
+const stratKey = (bot) => PICKS[bot].key;
+// the strategy as the rest of the site describes it: the published default from STRATS, or the picked menu entry
+function stratOf(bot) {
+  const k = stratKey(bot); if (k === SM.DEFAULTS[bot]) return STRATS[bot];
+  const m = SM.find(bot, k); return { id: k, version: 1, trader: STRATS[bot].trader, since: PICKS[bot].since ? new Date(PICKS[bot].since).toISOString().slice(0, 10) : null, hypothesis: `${m.name} (${m.source}): ${m.summary}`, changes: m.rules, params: STRATS[bot].params };
+}
+async function picksSet(bot, key) {
+  await picksLoad(); const r = SM.pick(PICKS, bot, key); if (!r.ok) return r;
+  if (r.changed) { await picksStore().set("picks", r.picks); PICKS = r.picks; const m = SM.find(bot, key);
+    tradeBotActivity.update(bot, "idle", `Strategy switched to ${m.name}`, `The owner switched this trader to ${m.name}. Open positions now follow its exit rules; new entries use its signals.`, { event: true });
+    if (bot === "swing") apBase.clear(); if (bot === "quant" && qtLoaded && !qtBusy) await qtCommit({ ...QT, pending: null, lastDay: null }).catch((e) => diagErr("quant", e)); } // re-plan with the new rules at the next review
+  return { ok: true, changed: r.changed, menu: SM.view(PICKS)[bot] };
+}
+setImmediate(() => picksLoad().catch(() => {})); // after the module (paperStore, diagErr) has finished loading
 const ARCH_KEY = (bot) => `pft:archive:v1:${bot}`, ARCH_FILE = (bot) => path.join(require("os").tmpdir(), `archive-v1-${bot}.jsonl`);
 async function upCmd(cmd) {
   if (!(UP_URL && UP_TOKEN)) return null;
@@ -2171,7 +2191,7 @@ async function apBaseFor(sym, day) {
   const rets = cl.slice(-127).map((c, i, a) => (i ? Math.log(c / a[i - 1]) : 0)).slice(1), mu = rets.reduce((a, b) => a + b, 0) / rets.length;
   const vol = Math.sqrt(rets.reduce((a, b) => a + (b - mu) ** 2, 0) / rets.length) * Math.sqrt(252);
   const out = { day, name: h.name, vol, last: cl[cl.length - 1], m50: sma(cl, 50), m200: sma(cl, Math.min(200, cl.length)), past: cl[Math.max(0, cl.length - 64)], re: apMatcher(sym, h.name),
-    m5: sma(cl, 5), rsi2: XB.rsi(cl, 2), full200: cl.length >= 200 }; // v5 swing strategy inputs (finalized daily closes only)
+    m5: sma(cl, 5), rsi2: XB.rsi(cl, 2), full200: cl.length >= 200, ...SM.swingInputs(cl, XB.rsi) }; // swing strategy inputs (finalized daily closes only)
   apBase.set(sym, out); if (apBase.size > 400) apBase.delete(apBase.keys().next().value);
   return out;
 }
@@ -2419,6 +2439,7 @@ function apDecideLegacy(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
 //   size     : 10 equal slots (10% each); decisions only at the opening scan, so every signal uses completed days
 const SW = STRATS.swing.params;
 async function apScore(live) {
+  await picksLoad();
   const t = etParts(), syms = [...new Set([...AP_FALLBACK, ...Object.keys(AP.positions)])], out = [];
   for (const sym of syms) {
     try { const fresh = !apBase.has(sym) || apBase.get(sym).day !== t.day; out.push({ sym, ...(await apBaseFor(sym, t.day)) }); if (fresh) await new Promise((r) => setTimeout(r, 200)); } catch {}
@@ -2429,11 +2450,11 @@ async function apScore(live) {
     x.px = qq && !qq.error && qq.price ? qq.price : x.last; x.day = qq && !qq.error ? qq.changePct || 0 : 0;
     x.stale = live && !PAPER.usableQuote(qq, Date.now());
     x.mom = x.past ? x.last / x.past - 1 : 0; x.trend = x.last > x.m200 ? 1 : 0;
-    x.setup = x.full200 && x.rsi2 != null && x.last > x.m200 && x.rsi2 < SW.rsiBuy;
-    x.exitSignal = x.m5 != null && x.last > x.m5;
-    // rank: setups first, lowest RSI(2) first; score shown on the page = 1 − RSI/100
-    x.score = x.rsi2 == null ? 0 : (x.setup ? 1 : 0) + (1 - x.rsi2 / 100);
-    Object.assign(x, { adj: null, news: 0, headlines: [], earn: null, health: null, spider: null, ratios: null, check: null, lesson: null, earnNext: null, sleeve: "rsi2" });
+    // the picked menu strategy (rsi2 / double7 / cumrsi) decides the setup, the exit signal and the rank
+    x.sig = SM.swingSignal(stratKey("swing"), x);
+    x.setup = x.sig.setup; x.exitSignal = x.sig.exitSignal;
+    x.score = (x.setup ? 1 : 0) + x.sig.rank; // setups first, deepest first
+    Object.assign(x, { adj: null, news: 0, headlines: [], earn: null, health: null, spider: null, ratios: null, check: null, lesson: null, earnNext: null, sleeve: stratKey("swing") });
   }
   out.sort((a, b) => b.score - a.score); out.forEach((x, i) => { x.rank = i + 1; x.srank = i + 1; apPx[x.sym] = x.px; apScoreOf[x.sym] = x.score; });
   apLastList = { t: Date.now(), by: new Map(out.map((x) => [x.sym, x])), n: out.length };
@@ -2458,7 +2479,7 @@ function apDecide(st, sc, opening) {
     const x = by[sym]; if (!x || x.stale) continue;
     if (p.owner) continue; // the owner asked for this one: only the stop applies until they say sell
     const held = apSessionsHeld(p.at || now, now);
-    if (x.exitSignal) apTrade(st, "SELL", sym, p.shares, x.px, `RSI(2) exit: closed back above its 5-day average (${x.last.toFixed(2)} > ${x.m5.toFixed(2)})`);
+    if (x.exitSignal) apTrade(st, "SELL", sym, p.shares, x.px, x.sig.exitWhy);
     else if (held >= SW.maxSessions) apTrade(st, "SELL", sym, p.shares, x.px, `Time exit: ${held} trading days held without a bounce`);
   }
   // 2) entries into empty slots, deepest pullback first
@@ -2468,8 +2489,7 @@ function apDecide(st, sc, opening) {
     if (!x.setup || x.stale || st.positions[x.sym] || x.px < 5) continue;
     if (CO.paused(OWNER, "swing") || CO.blocked(OWNER, "swing", x.sym)) continue;
     const amt = Math.min(target * CO.sizeFactor(OWNER, "swing"), CO.maxTrade(OWNER, "swing"), st.cash - 5); if (amt < 50) break;
-    apTrade(st, "BUY", x.sym, amt / PAPER.paperFill("BUY", x.px, AP_COST), x.px,
-      `RSI(2) pullback: 2-day RSI ${x.rsi2.toFixed(1)} (< ${SW.rsiBuy}) while above its 200-day average (${x.last.toFixed(2)} > ${x.m200.toFixed(2)})`, x.name, "rsi2");
+    apTrade(st, "BUY", x.sym, amt / PAPER.paperFill("BUY", x.px, AP_COST), x.px, x.sig.why, x.name, stratKey("swing"));
   }
 }
 const apStops = () => [STRATS.swing.params.stop, 1]; // v5: fixed 8% stop-loss; the trailing stop is off (1 = never)
@@ -3406,6 +3426,7 @@ async function dtTick() {
     }
     dtHalted();
     if (!DT.tally) DT.tally = dtTally();
+    await picksLoad();
     const uni = m.open ? [...ORBC.ORB.universe] : []; // v6: opening range breakout on index ETFs only
     const syms = [...new Set([...Object.keys(DT.positions), ...Object.keys(DT.entries), ...uni, ...Object.keys(DT.pend), ...volumeSymbols])];
     tradeBotActivity.update("day", "working", settling ? "Checking final bars" : "Reading completed minute bars", settling
@@ -3463,8 +3484,8 @@ async function dtTick() {
     for (const [sym, { bars, last }] of latest) {
       dtPx[sym] = last.c;
       if (!m.open || DT.entries[sym] || DT.positions[sym] || DT.day.orb[sym] || !uni.includes(sym)) continue;
-      const idea = ORBC.findOpeningRangeBreakout(sym, bars, { day: t.day, now: Date.now(), close, maxLagSec: DT_PARAMS.maxBarLagSec,
-        costPerSide: DT_COST, shortBorrow: DT_FEE_SHORT });
+      const idea = SM.dayIdea(stratKey("day"), sym, bars, { day: t.day, now: Date.now(), close, maxLagSec: DT_PARAMS.maxBarLagSec,
+        costPerSide: DT_COST, shortBorrow: DT_FEE_SHORT }); // the picked menu strategy: orb5 / orb15 / vwap
       if (!idea) continue;
       DT.day.orb[sym] = idea.dir;
       setups.push({ sym, last, idea, kind: "orb" });
@@ -3531,7 +3552,7 @@ async function dtTick() {
         DT.day.queued = (DT.day.queued || 0) + 1;
         tradeBotActivity.update("day", "queued", `Paper ${idea.dir === "short" ? "short" : "buy"} queued`, idea.why, { sym, event: true });
       }
-    } else if (!setups.length && m.open && t.min >= DTC.OPEN + ORBC.ORB.rangeMinutes && t.min < DTC.OPEN + ORBC.ORB.rangeMinutes + ORBC.ORB.lateMinutes + 1) {
+    } else if (!setups.length && m.open && t.min >= DTC.OPEN + SM.decideAfter(stratKey("day")) && t.min < DTC.OPEN + SM.decideAfter(stratKey("day")) + SM.DAY.lateMinutes + 1) {
       tradeBotActivity.update("day", "idle", "No new opening-range entries this check", `The bot had usable recent bars for ${uni.filter((sym) => latest.has(sym)).length} of ${uni.length} tracked ETFs. No new eligible setup reached the order checks.`, { event: true });
     }
     BOTDIAG.day.model = { n: DT.brain.n, steps: DT.brain.steps };
@@ -4021,7 +4042,8 @@ async function qtPlan(t, close) {
   // regime changes are confirmed first: 3 trading days in a row, or sooner toward safety when the analyst's own market research agrees
   let spiderStress = null; try { const ms = SPIDER ? SPIDER.marketStress() : null; spiderStress = ms && ms.on ? ms.note : null; } catch {}
   let conf = null;
-  const D = QTC.decide(A.px, { putcall: pcBrief(), fund: fund.score, fundWeight: STRATS.quant.params.fundWeight,
+  await picksLoad(); const qMode = stratKey("quant");
+  const D = QTC.decide(A.px, { mode: qMode, putcall: pcBrief(), fund: fund.score, fundWeight: STRATS.quant.params.fundWeight,
     regimeLabel: (raw) => (conf = TEAM.confirmRegime(QT.regimeState, raw, t.day, { spiderStress })).label });
   // owner instructions: an avoided symbol's weight goes to cash (T-bills); a paused Quant keeps what it holds
   await ownerReady;
@@ -4032,7 +4054,8 @@ async function qtPlan(t, close) {
   const orders = CO.paused(OWNER, "quant") ? [] : QTC.orders(D.w, holdings, prices, value);
   const executeDay = QTC.nextTradingDay(t.day, NYSE_HOLIDAYS);
   if (etParts().day >= executeDay) throw new Error("Decision missed its overnight planning window");
-  const why = `Trend following: ${D.uptrends} of ${D.assets} assets beat T-bills over 12 months · ${Math.round(D.split * 100)}% invested, rest in T-bills · vol ${(D.vol * 100).toFixed(1)}% (target 10%)`;
+  const qLead = qMode === "parity" ? `Risk parity: all ${D.assets} assets at inverse-volatility weights` : qMode === "dual" ? `Dual momentum: holds ${Object.keys(D.w).filter((s) => s !== QTC.QT_CASH).join(", ") || "only T-bills"} (top 3 by 12-month return that beat T-bills)` : `Trend following: ${D.uptrends} of ${D.assets} assets beat T-bills over 12 months`;
+  const why = `${qLead} · ${Math.round(D.split * 100)}% invested, rest in T-bills · vol ${(D.vol * 100).toFixed(1)}% (target 10%)`;
   const now = Date.now(), pending = orders.length ? { signalDay: t.day, executeDay, at: now, orders: orders.map((order) => ({ ...order, referencePrice: prices[order.sym] })), why } : null;
   const decision = { t: now, d: t.day, fundCovered: Object.keys(fund.score).length, regime: D.regime, rawRegime: D.rawRegime, regimeNote: conf ? conf.note : null, spiderStress, score: D.score, ind: D.ind, split: D.split, vol: D.vol, exVol: D.exVol, scale: D.scale, enb: D.enb, ranked: D.ranked, target: D.w, trades: 0 };
   const equity = QT.firstTrade ? [...QT.equity.filter((p) => p.d !== t.day), { t: now, d: t.day, v: +value.toFixed(2), s: spx }].slice(-1500) : QT.equity;
@@ -4121,9 +4144,9 @@ async function viewTradeBotLive(res, bot) {
     shares: order.approval?.shares ?? null, t: order.decisionAt, fillAt: order.fillAt * 1000, why: order.idea?.why || null })) :
     (book.pending?.orders || []).map((order) => ({ sym: order.sym, side: order.side, shares: order.shares, t: book.pending.at,
       fillAt: book.pending.fillAt ? book.pending.fillAt * 1000 : null, executeDay: book.pending.executeDay || null, why: order.why || book.pending.why || null }));
-  const orbStart = DTC.OPEN + ORBC.ORB.rangeMinutes;
+  const orbStart = DTC.OPEN + SM.decideAfter(stratKey("day"));
   const activity = tradeBotLive.currentActivity(bot, { at, busy: runner.busy(), logged: log.current, duty: onDuty(), session,
-    entryStart: orbStart, entryEnd: orbStart + ORBC.ORB.lateMinutes + 1, quantPlanAt: session.close + 25, quantOpenEnd: QT_OPEN_CUTOFF,
+    entryStart: orbStart, entryEnd: orbStart + SM.DAY.lateMinutes + 1, quantPlanAt: session.close + 25, quantOpenEnd: QT_OPEN_CUTOFF,
     quantExecuteDay: book.pending?.executeDay, quantPlannedToday: book.lastDay === session.day, pendingCount: pending.length, openCount: positions.length,
     dayHalted: book.day?.d === session.day && book.day?.halted, marketBlocked });
   const value = positions.reduce((sum, p) => sum + (p.dir === "short" ? -1 : 1) * p.shares * (p.price ?? p.entry), book.cash);
@@ -4138,7 +4161,8 @@ async function viewTradeBotLive(res, bot) {
   const latestFill = liveFills[0];
   const focusSymbol = livePending[0]?.sym || recentlyFocused || (latestFill && at - latestFill.t < 15 * 60_000 ? latestFill.sym : null) ||
     positions[0]?.sym || world?.positions[0]?.sym || watchlist.find((item) => item.active)?.sym || latestFill?.sym || watchlist[0]?.sym || null; // what it holds before what it scans
-  return send(res, 200, { bot, asOf: at, bookAsOf: book.updated || null, strategy: { ...STRATS[bot], active: book.strategy || null },
+  await picksLoad();
+  return send(res, 200, { bot, asOf: at, bookAsOf: book.updated || null, strategy: { ...stratOf(bot), active: book.strategy || null }, menu: SM.view(PICKS)[bot],
     marketOpen: session.open && (bot === "quant" || !marketBlocked), workerOnline: DEPLOY.runJobs, cash: book.cash, value,
     activity: world?.reviewing ? world.activity : !session.open && world?.activity ? world.activity : activity,
     events: merge(log.events, world?.events).sort((a, b) => b.t - a.t).slice(0, 20),
@@ -5366,6 +5390,12 @@ async function handle(req, res) {
         if (tradeBotLiveView && req.method !== "GET") return send(res, 405, { error: "Use GET to view paper bot activity." }, "application/json", { Allow: "GET" });
         if (act === "proxy") return proxyToPublic(req, res, u);
         if (tradeBotRun) return runTradeBot(res, u.searchParams.get("id"));
+        if (u.pathname === "/api/trade/strategy") { // owner-only (not in PUBLIC_API): switch a trader's strategy
+          if (req.method !== "POST") return send(res, 405, { error: "Use POST to switch a strategy." }, "application/json", { Allow: "POST" });
+          if (["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 403, { error: "Open Trade Desk to switch a strategy." });
+          const b = await readBody(req, 2000).catch(() => null); const r = await picksSet(String(b && b.bot || ""), String(b && b.key || ""));
+          return send(res, r.ok ? 200 : 400, r);
+        }
         if (tradeBotLiveView) return await viewTradeBotLive(res, u.searchParams.get("id"));
         if (u.pathname === "/api/login" && req.method === "POST") {
           let pw = ""; try { pw = (await readBody(req)).password; } catch {}
