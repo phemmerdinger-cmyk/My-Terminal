@@ -131,7 +131,10 @@
   function checkClient(reports, { now }) {
     const by = {};
     for (const r of reports || []) if (now - r.t < 60 * MIN) { const k = (r.kind + ":" + String(r.msg).slice(0, 90)); (by[k] = by[k] || []).push(r); }
-    return Object.values(by).map((l) => { const r = l[l.length - 1];
+    // A lone 502/503/504 is the gateway answering while the server restarts (every push to main redeploys it), not a
+    // code bug. Report gateway errors only when they repeat (3+ in the hour), like checkServer's 5xx rule.
+    const gateway = (r) => r.kind === "api" && /^50[234]\b/.test(String(r.msg));
+    return Object.values(by).filter((l) => !gateway(l[l.length - 1]) || l.length >= 3).map((l) => { const r = l[l.length - 1];
       return f(`client:${r.kind}:${String(r.msg).replace(/\W+/g, "-").slice(0, 60)}`, "bug", "browser", "code",
         `${r.kind === "js" ? "Page error" : "Request failed"} on ${r.page || "?"}: ${String(r.msg).slice(0, 160)}${l.length > 1 ? ` (×${l.length})` : ""}`,
         { msg: String(r.msg).slice(0, 400), where: String(r.where || "").slice(0, 200), page: r.page || null, count: l.length }); });

@@ -3,6 +3,7 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+- Doctor (2026-12-04): a single 502/503/504 seen by the browser (the server restarting after a push redeploys it) no longer files a GitHub issue; gateway errors are filed only when they repeat 3+ times in an hour (`doctor-core.checkClient`, tested). Closes #84–#86.
 ### Portfolio: sell shares + Massachusetts tax estimate (2026-12-03)
 - Each holding has a **Sell** button: pick shares (or All), the sale price (prefilled with the latest quote; blank with "unavailable" if there is none) and the purchase date. The preview shows proceeds, gain/loss, short- vs long-term, the estimated MA tax and profit after MA tax.
 - Selling keeps the money: proceeds go to `portfolio.cash`, the sale is recorded in `portfolio.sales` (synced with the portfolio), and the rest of the holding keeps its cost basis.

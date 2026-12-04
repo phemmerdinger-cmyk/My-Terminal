@@ -58,6 +58,17 @@ test("browser errors group by message; issues have stable titles", () => {
   assert.deepEqual(D.checkAi({ on: true, lastError: "503" }).map((x) => D.healFor(x).action), ["repick-ai-model"]);
 });
 
+test("client checks: a one-off 502/503/504 (server restarting after a deploy) is not filed; repeats and real errors are", () => {
+  const T = (m) => Date.parse("2026-12-04T04:00:00Z") + m * 60e3, now = T(30);
+  const api = (msg, m) => ({ t: T(m), kind: "api", msg, page: "desk#portfolio" });
+  // issues #84-#86: one 502 each from /api/news, /api/quotes, /api/sync right after a push redeployed the site
+  assert.deepEqual(D.checkClient([api("502 from /api/sync", 19), api("502 from /api/news", 19), api("503 from /api/quotes", 19)], { now }), []);
+  const rep = D.checkClient([api("502 from /api/sync", 10), api("502 from /api/sync", 15), api("502 from /api/sync", 20)], { now });
+  assert.equal(rep.length, 1); assert.match(rep[0].text, /×3/);
+  assert.equal(D.checkClient([api("500 from /api/sync", 19)], { now }).length, 1); // app errors still filed on first sight
+  assert.equal(D.checkClient([api("404 from /api/x", 19)], { now }).length, 1);
+});
+
 test("intent checks: a bot that runs but doesn't do its job is reported, with the owner's expectations", () => {
   const now = Date.parse("2026-12-01T18:30:00Z"), day = 864e5; // Tue 1:30 PM ET
   const base = { now, phase: "regular", today: "2026-12-01", etMin: 13 * 60 + 30 };
