@@ -51,8 +51,13 @@ function decide(px, opts = {}) {
   }).filter((x) => isFinite(x.excess) && x.vol > 0);
   if (!raw.length) throw new Error("no asset has enough history for the trend signal");
   const budget = capped(Object.fromEntries(raw.map((x) => [x.s, 1 / x.vol])), Math.max(QT_MAX_W, 1 / raw.length));
+  // opts.mode (Trade Desk strategy menu, strategy-menu-core.js): "tsmom" (default), "dual" (top 3 by 12-month return
+  // that beat T-bills, equal weight) or "parity" (every asset at its inverse-volatility budget, no trend filter)
+  const mode = opts.mode || "tsmom";
   let w = {};
-  for (const x of raw) if (x.trend) w[x.s] = budget[x.s];
+  if (mode === "parity") for (const x of raw) w[x.s] = budget[x.s];
+  else if (mode === "dual") { const top = [...raw].sort((a, b) => b.m12 - a.m12).slice(0, 3).filter((x) => x.trend); for (const x of top) w[x.s] = 1 / 3; }
+  else for (const x of raw) if (x.trend) w[x.s] = budget[x.s];
   // ---- volatility target on the held book (ex-ante, 60-day covariance), never levered above 100%
   const syms = Object.keys(w);
   let exVol = 0, scale = 1, enb = 0, C = null;
@@ -69,7 +74,7 @@ function decide(px, opts = {}) {
   const ranked = [...raw].sort((a, b) => b.excess - a.excess);
   return { w, regime: label, rawRegime, pcTilt: 0, score: reg.score, ind: reg.ind, split: invested, exVol, vol: exVol * scale, scale, enb,
     uptrends: raw.filter((x) => x.trend).length, assets: raw.length, rf,
-    ranked: ranked.map((x) => ({ s: x.s, score: +x.excess.toFixed(4), fund: null, m12: +x.m12.toFixed(4), m3: +x.m3.toFixed(4), vol: +x.vol.toFixed(4), trend: x.trend, picked: x.trend, budget: +budget[x.s].toFixed(4) })) };
+    ranked: ranked.map((x) => ({ s: x.s, score: +x.excess.toFixed(4), fund: null, m12: +x.m12.toFixed(4), m3: +x.m3.toFixed(4), vol: +x.vol.toFixed(4), trend: x.trend, picked: !!w[x.s], budget: +budget[x.s].toFixed(4) })) };
 }
 
 // Turn target weights into orders against current holdings ({ SYM: shares }) at prices ({ SYM: price }).

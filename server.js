@@ -608,14 +608,82 @@ async function yahooQuote(sym) {
   }
 }
 
-async function getQuotes(symbols) {
+async function getQuotes(symbols, { overnight = true } = {}) {
   const out = await Promise.allSettled(symbols.map(quote));
-  return {
+  const res = {
     updated: Date.now(),
     quotes: Object.fromEntries(
       symbols.map((s, i) => [s, out[i].status === "fulfilled" ? out[i].value : { symbol: s, error: true }])
     ),
   };
+  if (overnight) await rhAttach(res.quotes).catch(() => {}); // 8 PM–4 AM ET: Robinhood 24 Hour Market prints (owner's login)
+  return res;
+}
+
+// ---------------------------------------------------------------- overnight prices (robinhood-core.js), read-only
+// The owner pastes their Robinhood login once on Trade Desk; the server keeps it (Upstash when set, else a private file),
+// never sends it back, refreshes it before it expires, and only ever calls Robinhood's quotes endpoint with it.
+const RH = require("./robinhood-core.js");
+const RH_KEY = "pft:secret:robinhood-login", RH_FILE = path.join(require("os").tmpdir(), "md-robinhood-login.json");
+const RH_LOGIN = { access: null, refresh: null, expiresAt: null, at: null, lastOk: null, lastError: null, loaded: false };
+const RH_Q = new Map(); // sym → { t, v } (15 s)
+async function rhLoad() {
+  if (RH_LOGIN.loaded) return; RH_LOGIN.loaded = true;
+  try {
+    let raw = UP_URL && UP_TOKEN ? await upCmd(["GET", RH_KEY]) : null;
+    if (!raw) { try { raw = fs.readFileSync(RH_FILE, "utf8"); } catch {} }
+    const j = raw ? JSON.parse(raw) : null; if (j && (j.access || j.refresh)) Object.assign(RH_LOGIN, { access: j.access || null, refresh: j.refresh || null, expiresAt: j.expiresAt || null, at: j.at || null });
+  } catch {}
+}
+async function rhStore() {
+  const body = JSON.stringify({ access: RH_LOGIN.access, refresh: RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt, at: RH_LOGIN.at });
+  if (UP_URL && UP_TOKEN) { await upCmd(["SET", RH_KEY, body]); return; }
+  fs.writeFileSync(RH_FILE, body, { mode: 0o600 });
+}
+async function rhRefresh() {
+  if (!RH_LOGIN.refresh) throw new Error("Robinhood login expired; paste it again on Trade Desk.");
+  const r = await fetch(`${RH.API}/oauth2/token/`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: RH.refreshForm(RH_LOGIN.refresh), signal: AbortSignal.timeout(10_000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(`Robinhood would not renew the login (HTTP ${r.status}); paste it again on Trade Desk.`);
+  Object.assign(RH_LOGIN, { access: j.access_token, refresh: j.refresh_token || RH_LOGIN.refresh, expiresAt: Date.now() + (Number(j.expires_in) || 86400) * 1000 });
+  await rhStore().catch(() => {});
+}
+async function rhGet(url, retry = true) {
+  if (RH.needsRefresh(RH_LOGIN)) await rhRefresh();
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${RH_LOGIN.access}`, Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+  if (r.status === 401 && retry && RH_LOGIN.refresh) { await rhRefresh(); return rhGet(url, false); }
+  if (r.status === 401) throw new Error("Robinhood login expired; paste it again on Trade Desk.");
+  if (!r.ok) throw new Error(`Robinhood quotes HTTP ${r.status}`);
+  return r.json();
+}
+// fresh Robinhood prints for US stocks/ETFs (batched, 15 s cache)
+async function rhQuotes(syms) {
+  const now = Date.now(), need = syms.filter((s) => !(RH_Q.get(s) && now - RH_Q.get(s).t < 15_000));
+  for (let i = 0; i < need.length; i += RH.BATCH) {
+    const url = RH.quoteUrl(need.slice(i, i + RH.BATCH)); if (!url) continue;
+    try { const got = RH.parseQuotes(await rhGet(url)); RH_LOGIN.lastOk = Date.now(); RH_LOGIN.lastError = null; for (const s of need.slice(i, i + RH.BATCH)) RH_Q.set(s, { t: now, v: got[s] || null }); }
+    catch (e) { RH_LOGIN.lastError = String(e.message || e).slice(0, 160); throw e; }
+  }
+  if (RH_Q.size > 2000) RH_Q.delete(RH_Q.keys().next().value);
+  return Object.fromEntries(syms.map((s) => [s, (RH_Q.get(s) || {}).v || null]));
+}
+const rhEligible = (s, q) => q && !q.error && /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !s.includes("=") && (q.currency || "USD") === "USD" &&
+  ["equity", "etf"].includes(INST.assetClassOf(s, q.instrumentType)) && !/\.[A-Z]{1,2}$/.test(s); // US-listed only (no .L, .T …)
+async function rhAttach(quotes, now = Date.now()) {
+  await rhLoad(); if (!(RH_LOGIN.access || RH_LOGIN.refresh) || !RH.inOvernight(now)) return;
+  const syms = Object.keys(quotes).filter((s) => rhEligible(s, quotes[s])); if (!syms.length) return;
+  const rh = await rhQuotes(syms);
+  for (const s of syms) { const o = RH.overnightOf(rh[s], { now, refClose: quotes[s].price }); if (o) quotes[s] = { ...quotes[s], overnight: o }; }
+}
+function rhStatus() {
+  return { connected: !!(RH_LOGIN.access || RH_LOGIN.refresh), since: RH_LOGIN.at, renews: !!RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt,
+    lastOk: RH_LOGIN.lastOk, lastError: RH_LOGIN.lastError, overnightNow: RH.inOvernight() };
+}
+async function rhConnect(raw) {
+  const login = RH.parseLogin(raw); if (!login) return { ok: false, error: "That doesn't look like a Robinhood login. Paste the web:auth_state value (or the access token)." };
+  const keep = { ...RH_LOGIN }; Object.assign(RH_LOGIN, login, { at: Date.now(), loaded: true });
+  try { RH_Q.clear(); await rhGet(RH.quoteUrl(["SPY"])); await rhStore(); return { ok: true, robinhood: rhStatus() }; }
+  catch (e) { Object.assign(RH_LOGIN, keep); return { ok: false, error: String(e.message || e).slice(0, 200) }; }
 }
 
 // ---------------------------------------------------------------- history (candles)
@@ -1707,6 +1775,26 @@ const STRATS = {
     changes: ["v5: reset to one strategy — time-series momentum on SPY, EFA, EEM, VNQ, IEF, TLT, GLD, DBC", "Signal: 12-month return minus the T-bill (BIL) return over the same 12 months; hold only while positive", "Size: inverse 60-day volatility, each asset ≤ 25%; scaled to a 10% annual volatility target, never levered; the rest in T-bills", "Removed: regime-based equity split, factor ranking of single stocks, risk parity, Zweig put/call tilt and the Fin 370 ratio score (regime still shown, never used)"],
     params: { fundWeight: 0, cost: 0.0005, minTrade: 0.015, maxW: 0.25, lookback: 252, volWindow: 60, volTarget: 0.10 } },
 };
+// ---- Trade Desk strategy menu (strategy-menu-core.js): the owner picks which published rule set each trader runs.
+// Switching keeps the account; the new strategy's rules manage what is already held. Saved like the paper books.
+const SM = require("./strategy-menu-core.js");
+let PICKS = SM.normalize(null), picksLoaded = false;
+let picksStoreV = null; const picksStore = () => (picksStoreV = picksStoreV || paperStore("strategy-picks-v1", { url: UP_URL, token: UP_TOKEN }));
+async function picksLoad() { if (picksLoaded) return PICKS; try { PICKS = SM.normalize(await picksStore().get("picks")); picksLoaded = true; } catch (e) { diagErr("swing", e); } return PICKS; }
+const stratKey = (bot) => PICKS[bot].key;
+// the strategy as the rest of the site describes it: the published default from STRATS, or the picked menu entry
+function stratOf(bot) {
+  const k = stratKey(bot); if (k === SM.DEFAULTS[bot]) return STRATS[bot];
+  const m = SM.find(bot, k); return { id: k, version: 1, trader: STRATS[bot].trader, since: PICKS[bot].since ? new Date(PICKS[bot].since).toISOString().slice(0, 10) : null, hypothesis: `${m.name} (${m.source}): ${m.summary}`, changes: m.rules, params: STRATS[bot].params };
+}
+async function picksSet(bot, key) {
+  await picksLoad(); const r = SM.pick(PICKS, bot, key); if (!r.ok) return r;
+  if (r.changed) { await picksStore().set("picks", r.picks); PICKS = r.picks; const m = SM.find(bot, key);
+    tradeBotActivity.update(bot, "idle", `Strategy switched to ${m.name}`, `The owner switched this trader to ${m.name}. Open positions now follow its exit rules; new entries use its signals.`, { event: true });
+    if (bot === "swing") apBase.clear(); if (bot === "quant" && qtLoaded && !qtBusy) await qtCommit({ ...QT, pending: null, lastDay: null }).catch((e) => diagErr("quant", e)); } // re-plan with the new rules at the next review
+  return { ok: true, changed: r.changed, menu: SM.view(PICKS)[bot] };
+}
+setImmediate(() => picksLoad().catch(() => {})); // after the module (paperStore, diagErr) has finished loading
 const ARCH_KEY = (bot) => `pft:archive:v1:${bot}`, ARCH_FILE = (bot) => path.join(require("os").tmpdir(), `archive-v1-${bot}.jsonl`);
 async function upCmd(cmd) {
   if (!(UP_URL && UP_TOKEN)) return null;
@@ -2058,7 +2146,7 @@ async function apBaseFor(sym, day) {
   const rets = cl.slice(-127).map((c, i, a) => (i ? Math.log(c / a[i - 1]) : 0)).slice(1), mu = rets.reduce((a, b) => a + b, 0) / rets.length;
   const vol = Math.sqrt(rets.reduce((a, b) => a + (b - mu) ** 2, 0) / rets.length) * Math.sqrt(252);
   const out = { day, name: h.name, vol, last: cl[cl.length - 1], m50: sma(cl, 50), m200: sma(cl, Math.min(200, cl.length)), past: cl[Math.max(0, cl.length - 64)], re: apMatcher(sym, h.name),
-    m5: sma(cl, 5), rsi2: XB.rsi(cl, 2), full200: cl.length >= 200 }; // v5 swing strategy inputs (finalized daily closes only)
+    m5: sma(cl, 5), rsi2: XB.rsi(cl, 2), full200: cl.length >= 200, ...SM.swingInputs(cl, XB.rsi) }; // swing strategy inputs (finalized daily closes only)
   apBase.set(sym, out); if (apBase.size > 400) apBase.delete(apBase.keys().next().value);
   return out;
 }
@@ -2306,6 +2394,7 @@ function apDecideLegacy(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
 //   size     : 10 equal slots (10% each); decisions only at the opening scan, so every signal uses completed days
 const SW = STRATS.swing.params;
 async function apScore(live) {
+  await picksLoad();
   const t = etParts(), syms = [...new Set([...AP_FALLBACK, ...Object.keys(AP.positions)])], out = [];
   for (const sym of syms) {
     try { const fresh = !apBase.has(sym) || apBase.get(sym).day !== t.day; out.push({ sym, ...(await apBaseFor(sym, t.day)) }); if (fresh) await new Promise((r) => setTimeout(r, 200)); } catch {}
@@ -2316,11 +2405,11 @@ async function apScore(live) {
     x.px = qq && !qq.error && qq.price ? qq.price : x.last; x.day = qq && !qq.error ? qq.changePct || 0 : 0;
     x.stale = live && !PAPER.usableQuote(qq, Date.now());
     x.mom = x.past ? x.last / x.past - 1 : 0; x.trend = x.last > x.m200 ? 1 : 0;
-    x.setup = x.full200 && x.rsi2 != null && x.last > x.m200 && x.rsi2 < SW.rsiBuy;
-    x.exitSignal = x.m5 != null && x.last > x.m5;
-    // rank: setups first, lowest RSI(2) first; score shown on the page = 1 − RSI/100
-    x.score = x.rsi2 == null ? 0 : (x.setup ? 1 : 0) + (1 - x.rsi2 / 100);
-    Object.assign(x, { adj: null, news: 0, headlines: [], earn: null, health: null, spider: null, ratios: null, check: null, lesson: null, earnNext: null, sleeve: "rsi2" });
+    // the picked menu strategy (rsi2 / double7 / cumrsi) decides the setup, the exit signal and the rank
+    x.sig = SM.swingSignal(stratKey("swing"), x);
+    x.setup = x.sig.setup; x.exitSignal = x.sig.exitSignal;
+    x.score = (x.setup ? 1 : 0) + x.sig.rank; // setups first, deepest first
+    Object.assign(x, { adj: null, news: 0, headlines: [], earn: null, health: null, spider: null, ratios: null, check: null, lesson: null, earnNext: null, sleeve: stratKey("swing") });
   }
   out.sort((a, b) => b.score - a.score); out.forEach((x, i) => { x.rank = i + 1; x.srank = i + 1; apPx[x.sym] = x.px; apScoreOf[x.sym] = x.score; });
   apLastList = { t: Date.now(), by: new Map(out.map((x) => [x.sym, x])), n: out.length };
@@ -2345,7 +2434,7 @@ function apDecide(st, sc, opening) {
     const x = by[sym]; if (!x || x.stale) continue;
     if (p.owner) continue; // the owner asked for this one: only the stop applies until they say sell
     const held = apSessionsHeld(p.at || now, now);
-    if (x.exitSignal) apTrade(st, "SELL", sym, p.shares, x.px, `RSI(2) exit: closed back above its 5-day average (${x.last.toFixed(2)} > ${x.m5.toFixed(2)})`);
+    if (x.exitSignal) apTrade(st, "SELL", sym, p.shares, x.px, x.sig.exitWhy);
     else if (held >= SW.maxSessions) apTrade(st, "SELL", sym, p.shares, x.px, `Time exit: ${held} trading days held without a bounce`);
   }
   // 2) entries into empty slots, deepest pullback first
@@ -2355,8 +2444,7 @@ function apDecide(st, sc, opening) {
     if (!x.setup || x.stale || st.positions[x.sym] || x.px < 5) continue;
     if (CO.paused(OWNER, "swing") || CO.blocked(OWNER, "swing", x.sym)) continue;
     const amt = Math.min(target * CO.sizeFactor(OWNER, "swing"), CO.maxTrade(OWNER, "swing"), st.cash - 5); if (amt < 50) break;
-    apTrade(st, "BUY", x.sym, amt / PAPER.paperFill("BUY", x.px, AP_COST), x.px,
-      `RSI(2) pullback: 2-day RSI ${x.rsi2.toFixed(1)} (< ${SW.rsiBuy}) while above its 200-day average (${x.last.toFixed(2)} > ${x.m200.toFixed(2)})`, x.name, "rsi2");
+    apTrade(st, "BUY", x.sym, amt / PAPER.paperFill("BUY", x.px, AP_COST), x.px, x.sig.why, x.name, stratKey("swing"));
   }
 }
 const apStops = () => [STRATS.swing.params.stop, 1]; // v5: fixed 8% stop-loss; the trailing stop is off (1 = never)
@@ -2637,11 +2725,18 @@ async function mtUsd(qmap) {
   for (const [k, q] of Object.entries(qmap || {})) { const c = q && !q.error && q.instrumentType !== "CURRENCY" ? MYT.quoteCcy(q.currency) : null; out[k] = c ? MYT.toUsd(q, await mtFxRate(c.ccy)) : q; }
   return out;
 }
+// 8 PM–4 AM ET: a US stock with a fresh Robinhood 24 Hour Market print trades (paper) at that print, so My Trader runs
+// around the clock for the stocks Robinhood trades overnight. Pre-market and after-hours still wait for the open.
+function mtNight(qmap) {
+  const out = {};
+  for (const [k, q] of Object.entries(qmap || {})) { const o = q && q.overnight; out[k] = o && o.fresh && o.price > 0 ? { ...q, price: o.price, marketTime: o.marketTime, delayMin: 0, nightSession: true } : q; }
+  return out;
+}
 function mtOpenFn(m, quotes = {}) {
   return (sym) => {
     const q = quotes[sym], inst = INST.normalize({ symbol: sym, quoteType: q && q.instrumentType, exchDisp: q && q.exchange, currency: q && q.currency });
     const usSession = inst.marketHours.session === "us_equity" || inst.marketHours.session === "us_option";
-    if (usSession) return !!m.open;
+    if (usSession) return !!m.open || !!(q && q.nightSession && inst.marketHours.session === "us_equity");
     const c = INST.marketStatus(inst, Date.now(), q && q.periods).code;
     return c === "OPEN" || c === "LIVE";
   };
@@ -2651,7 +2746,7 @@ async function mtTick() {
     const st = await mtLoad(), race = await racePeek();
     if (!st.firstTrade && !st.pending.length && !st.race && !race) return;
     const m = await apMarketOpen(), syms = [...new Set([...Object.keys(st.positions), ...st.pending.map((o) => o.sym)])];
-    const q = await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes);
+    const q = mtNight(await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes));
     const joined = race && MYT.joinRace(st, race, { day: etParts(new Date(race.at)).day, value: MYT.value(st, Object.fromEntries(Object.keys(st.positions).filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price]))).value });
     if (joined) st.lastSaved = 0; // save right away
     const done = MYT.work(st, q, { now: Date.now(), open: mtOpenFn(m, q) });
@@ -2671,7 +2766,7 @@ if (DEPLOY.runJobs && /^https:\/\//.test(SELF_URL) && !process.env.AP_TEST) {
 if (DEPLOY.runJobs) setTimeout(() => { mtTick().catch((e) => diagErr("my", e)); setInterval(() => mtTick().catch((e) => diagErr("my", e)), 60e3); }, process.env.AP_TEST ? 4000 : 50_000);
 async function mtView() {
   const st = await mtLoad(), syms = Object.keys(st.positions);
-  let q = {}; try { q = await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes); } catch {}
+  let q = {}; try { q = mtNight(await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes)); } catch {}
   const v = MYT.value(st, Object.fromEntries(syms.filter((s) => q[s] && q[s].price > 0).map((s) => [s, q[s].price])));
   const m = await apMarketOpen().catch(() => ({ open: false }));
   const pxMap = {};
@@ -2690,9 +2785,9 @@ async function mtView() {
 async function mtOrder(body) {
   return mtLocked(async () => {
     const st = await mtLoad(), sym = String(body && body.sym || "").trim().toUpperCase(), m = await apMarketOpen();
-    let fq = null, qs = {}; if (TICKER_RE.test(sym)) { try { const q0 = await quote(sym);
+    let fq = null, qs = {}; if (TICKER_RE.test(sym)) { try { const q0 = (await getQuotes([sym])).quotes[sym]; if (!q0 || q0.error) throw new Error("no quote");
       if (!MYT.fxTradable(INST.normalize({ symbol: sym, quoteType: q0.instrumentType, currency: q0.currency }), q0)) return { ok: false, error: `${sym.replace("=X", "")} is quoted in ${q0.currency}, so this US-dollar paper account can't value it correctly. Trade forex pairs quoted in dollars instead (EURUSD, GBPUSD, AUDUSD, NZDUSD, JPYUSD, CHFUSD, CADUSD…).` };
-      const q = (await mtUsd({ [sym]: q0 }))[sym]; qs[sym] = q; if (q.price > 0) fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0 }; } catch {} }
+      const q = mtNight(await mtUsd({ [sym]: q0 }))[sym]; qs[sym] = q; if (q.price > 0) fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0 }; } catch {} }
     const r = MYT.place(st, body || {}, { now: Date.now(), open: mtOpenFn(m, qs), quote: fq });
     if (r.ok) { if (r.filled) { try { await mtMark(st, (await getQuotes([...Object.keys(st.positions), "^GSPC"])).quotes); } catch {} } await mtStore.set("book", st); LB.t = 0; }
     return r;
@@ -3292,6 +3387,7 @@ async function dtTick() {
     }
     dtHalted();
     if (!DT.tally) DT.tally = dtTally();
+    await picksLoad();
     const uni = m.open ? [...ORBC.ORB.universe] : []; // v6: opening range breakout on index ETFs only
     const syms = [...new Set([...Object.keys(DT.positions), ...Object.keys(DT.entries), ...uni, ...Object.keys(DT.pend), ...volumeSymbols])];
     tradeBotActivity.update("day", "working", settling ? "Checking final bars" : "Reading completed minute bars", settling
@@ -3349,8 +3445,8 @@ async function dtTick() {
     for (const [sym, { bars, last }] of latest) {
       dtPx[sym] = last.c;
       if (!m.open || DT.entries[sym] || DT.positions[sym] || DT.day.orb[sym] || !uni.includes(sym)) continue;
-      const idea = ORBC.findOpeningRangeBreakout(sym, bars, { day: t.day, now: Date.now(), close, maxLagSec: DT_PARAMS.maxBarLagSec,
-        costPerSide: DT_COST, shortBorrow: DT_FEE_SHORT });
+      const idea = SM.dayIdea(stratKey("day"), sym, bars, { day: t.day, now: Date.now(), close, maxLagSec: DT_PARAMS.maxBarLagSec,
+        costPerSide: DT_COST, shortBorrow: DT_FEE_SHORT }); // the picked menu strategy: orb5 / orb15 / vwap
       if (!idea) continue;
       DT.day.orb[sym] = idea.dir;
       setups.push({ sym, last, idea, kind: "orb" });
@@ -3417,7 +3513,7 @@ async function dtTick() {
         DT.day.queued = (DT.day.queued || 0) + 1;
         tradeBotActivity.update("day", "queued", `Paper ${idea.dir === "short" ? "short" : "buy"} queued`, idea.why, { sym, event: true });
       }
-    } else if (!setups.length && m.open && t.min >= DTC.OPEN + ORBC.ORB.rangeMinutes && t.min < DTC.OPEN + ORBC.ORB.rangeMinutes + ORBC.ORB.lateMinutes + 1) {
+    } else if (!setups.length && m.open && t.min >= DTC.OPEN + SM.decideAfter(stratKey("day")) && t.min < DTC.OPEN + SM.decideAfter(stratKey("day")) + SM.DAY.lateMinutes + 1) {
       tradeBotActivity.update("day", "idle", "No new opening-range entries this check", `The bot had usable recent bars for ${uni.filter((sym) => latest.has(sym)).length} of ${uni.length} tracked ETFs. No new eligible setup reached the order checks.`, { event: true });
     }
     BOTDIAG.day.model = { n: DT.brain.n, steps: DT.brain.steps };
@@ -3911,7 +4007,8 @@ async function qtPlan(t, close) {
   // regime changes are confirmed first: 3 trading days in a row, or sooner toward safety when the analyst's own market research agrees
   let spiderStress = null; try { const ms = SPIDER ? SPIDER.marketStress() : null; spiderStress = ms && ms.on ? ms.note : null; } catch {}
   let conf = null;
-  const D = QTC.decide(A.px, { putcall: pcBrief(), fund: fund.score, fundWeight: STRATS.quant.params.fundWeight,
+  await picksLoad(); const qMode = stratKey("quant");
+  const D = QTC.decide(A.px, { mode: qMode, putcall: pcBrief(), fund: fund.score, fundWeight: STRATS.quant.params.fundWeight,
     regimeLabel: (raw) => (conf = TEAM.confirmRegime(QT.regimeState, raw, t.day, { spiderStress })).label });
   // owner instructions: an avoided symbol's weight goes to cash (T-bills); a paused Quant keeps what it holds
   await ownerReady;
@@ -3922,7 +4019,8 @@ async function qtPlan(t, close) {
   const orders = CO.paused(OWNER, "quant") ? [] : QTC.orders(D.w, holdings, prices, value);
   const executeDay = QTC.nextTradingDay(t.day, NYSE_HOLIDAYS);
   if (etParts().day >= executeDay) throw new Error("Decision missed its overnight planning window");
-  const why = `Trend following: ${D.uptrends} of ${D.assets} assets beat T-bills over 12 months · ${Math.round(D.split * 100)}% invested, rest in T-bills · vol ${(D.vol * 100).toFixed(1)}% (target 10%)`;
+  const qLead = qMode === "parity" ? `Risk parity: all ${D.assets} assets at inverse-volatility weights` : qMode === "dual" ? `Dual momentum: holds ${Object.keys(D.w).filter((s) => s !== QTC.QT_CASH).join(", ") || "only T-bills"} (top 3 by 12-month return that beat T-bills)` : `Trend following: ${D.uptrends} of ${D.assets} assets beat T-bills over 12 months`;
+  const why = `${qLead} · ${Math.round(D.split * 100)}% invested, rest in T-bills · vol ${(D.vol * 100).toFixed(1)}% (target 10%)`;
   const now = Date.now(), pending = orders.length ? { signalDay: t.day, executeDay, at: now, orders: orders.map((order) => ({ ...order, referencePrice: prices[order.sym] })), why } : null;
   const decision = { t: now, d: t.day, fundCovered: Object.keys(fund.score).length, regime: D.regime, rawRegime: D.rawRegime, regimeNote: conf ? conf.note : null, spiderStress, score: D.score, ind: D.ind, split: D.split, vol: D.vol, exVol: D.exVol, scale: D.scale, enb: D.enb, ranked: D.ranked, target: D.w, trades: 0 };
   const equity = QT.firstTrade ? [...QT.equity.filter((p) => p.d !== t.day), { t: now, d: t.day, v: +value.toFixed(2), s: spx }].slice(-1500) : QT.equity;
@@ -4011,9 +4109,9 @@ async function viewTradeBotLive(res, bot) {
     shares: order.approval?.shares ?? null, t: order.decisionAt, fillAt: order.fillAt * 1000, why: order.idea?.why || null })) :
     (book.pending?.orders || []).map((order) => ({ sym: order.sym, side: order.side, shares: order.shares, t: book.pending.at,
       fillAt: book.pending.fillAt ? book.pending.fillAt * 1000 : null, executeDay: book.pending.executeDay || null, why: order.why || book.pending.why || null }));
-  const orbStart = DTC.OPEN + ORBC.ORB.rangeMinutes;
+  const orbStart = DTC.OPEN + SM.decideAfter(stratKey("day"));
   const activity = tradeBotLive.currentActivity(bot, { at, busy: runner.busy(), logged: log.current, duty: onDuty(), session,
-    entryStart: orbStart, entryEnd: orbStart + ORBC.ORB.lateMinutes + 1, quantPlanAt: session.close + 25, quantOpenEnd: QT_OPEN_CUTOFF,
+    entryStart: orbStart, entryEnd: orbStart + SM.DAY.lateMinutes + 1, quantPlanAt: session.close + 25, quantOpenEnd: QT_OPEN_CUTOFF,
     quantExecuteDay: book.pending?.executeDay, quantPlannedToday: book.lastDay === session.day, pendingCount: pending.length, openCount: positions.length,
     dayHalted: book.day?.d === session.day && book.day?.halted, marketBlocked });
   const value = positions.reduce((sum, p) => sum + (p.dir === "short" ? -1 : 1) * p.shares * (p.price ?? p.entry), book.cash);
@@ -4028,7 +4126,8 @@ async function viewTradeBotLive(res, bot) {
   const latestFill = liveFills[0];
   const focusSymbol = livePending[0]?.sym || recentlyFocused || (latestFill && at - latestFill.t < 15 * 60_000 ? latestFill.sym : null) ||
     positions[0]?.sym || world?.positions[0]?.sym || watchlist.find((item) => item.active)?.sym || latestFill?.sym || watchlist[0]?.sym || null; // what it holds before what it scans
-  return send(res, 200, { bot, asOf: at, bookAsOf: book.updated || null, strategy: { ...STRATS[bot], active: book.strategy || null },
+  await picksLoad();
+  return send(res, 200, { bot, asOf: at, bookAsOf: book.updated || null, strategy: { ...stratOf(bot), active: book.strategy || null }, menu: SM.view(PICKS)[bot],
     marketOpen: session.open && (bot === "quant" || !marketBlocked), workerOnline: DEPLOY.runJobs, cash: book.cash, value,
     activity: world?.reviewing ? world.activity : !session.open && world?.activity ? world.activity : activity,
     events: merge(log.events, world?.events).sort((a, b) => b.t - a.t).slice(0, 20),
@@ -5350,6 +5449,19 @@ async function handle(req, res) {
         if (tradeBotLiveView && req.method !== "GET") return send(res, 405, { error: "Use GET to view paper bot activity." }, "application/json", { Allow: "GET" });
         if (act === "proxy") return proxyToPublic(req, res, u);
         if (tradeBotRun) return runTradeBot(res, u.searchParams.get("id"));
+        if (u.pathname === "/api/robinhood") { // owner-only (not in PUBLIC_API): overnight-price login status / connect / disconnect
+          if (req.method === "GET") { await rhLoad(); return send(res, 200, rhStatus()); }
+          if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 403, { error: "Open Trade Desk to connect Robinhood." });
+          const b = await readBody(req, 22_000).catch(() => null);
+          if (b && b.disconnect) { Object.assign(RH_LOGIN, { access: null, refresh: null, expiresAt: null, at: null, lastOk: null, lastError: null }); RH_Q.clear(); if (UP_URL && UP_TOKEN) await upCmd(["DEL", RH_KEY]).catch(() => {}); try { fs.unlinkSync(RH_FILE); } catch {} return send(res, 200, { ok: true, robinhood: rhStatus() }); }
+          const r = await rhConnect(b && b.login); return send(res, r.ok ? 200 : 400, r);
+        }
+        if (u.pathname === "/api/trade/strategy") { // owner-only (not in PUBLIC_API): switch a trader's strategy
+          if (req.method !== "POST") return send(res, 405, { error: "Use POST to switch a strategy." }, "application/json", { Allow: "POST" });
+          if (["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 403, { error: "Open Trade Desk to switch a strategy." });
+          const b = await readBody(req, 2000).catch(() => null); const r = await picksSet(String(b && b.bot || ""), String(b && b.key || ""));
+          return send(res, r.ok ? 200 : 400, r);
+        }
         if (tradeBotLiveView) return await viewTradeBotLive(res, u.searchParams.get("id"));
         if (u.pathname === "/api/login" && req.method === "POST") {
           let pw = ""; try { pw = (await readBody(req)).password; } catch {}
@@ -5479,7 +5591,7 @@ async function handle(req, res) {
         let doc = null; try { doc = await readBody(req); } catch {}
         return send(res, 200, apRestore(doc));
       }
-      if (u.pathname === "/api/quotes") return send(res, 200, await getQuotes(parseList(u.searchParams.get("symbols"), 160)));
+      if (u.pathname === "/api/quotes") return send(res, 200, await getQuotes(parseList(u.searchParams.get("symbols"), 160), { overnight: isOwner(req) })); // Robinhood prints only for the owner
       if (u.pathname === "/api/sp500") return send(res, 200, await sp500Snapshot());
       if (u.pathname === "/api/history") {
         const [s] = parseList(u.searchParams.get("symbol"), 1);

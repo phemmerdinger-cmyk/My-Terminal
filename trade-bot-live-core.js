@@ -18,6 +18,8 @@ function createActivityLog(limit = 16) {
 function currentActivity(bot, { at, busy, logged, duty, session, entryStart, entryEnd, quantPlanAt, quantOpenEnd,
   quantExecuteDay, quantPlannedToday, pendingCount, openCount, dayHalted, marketBlocked }) {
   const show = (phase, title, why) => ({ phase, title, why, at });
+  const clock = (m) => `${((Math.floor(m / 60) + 11) % 12) + 1}:${String(m % 60).padStart(2, "0")}`; // minutes after midnight → "9:35"
+  const windowText = Number.isFinite(entryStart) && Number.isFinite(entryEnd) ? `${clock(entryStart)}–${clock(entryEnd - 1)} AM ET` : "entry";
   if (busy) return logged || show("working", "Loading paper account", "The strategy check started and is reading the bot's saved positions and orders.");
   if (!session.trading) return show("waiting", "Market closed", "The U.S. stock market is closed today. Paper trading resumes on the next eligible session.");
   if (!duty) return show("waiting", "Outside bot work hours", "The bots' regular schedule runs weekdays from 6 AM to 5 PM ET. Pending orders still follow their strategy's execution window.");
@@ -40,14 +42,14 @@ function currentActivity(bot, { at, busy, logged, duty, session, entryStart, ent
   if (bot === "day" && dayHalted) return show("blocked", "Daily loss limit reached", "The entry limit has paused new trades for this session. Any existing positions still follow their exit rules.");
   if (recent && recent.phase !== "idle") return recent;
   if (pendingCount) return show("queued", "Paper orders waiting", bot === "day"
-    ? "Approved opening-range entries wait for their scheduled fresh minute bar."
+    ? "Approved entries wait for their scheduled fresh minute bar."
     : "Queued orders wait for fresh quotes observed after the strategy decision.");
-  if (bot === "day" && session.min < entryStart) return show("waiting", "Watching the opening range", "The strategy needs all five 9:30–9:34 AM ET bars before it can look for a setup.");
+  if (bot === "day" && session.min < entryStart) return show("waiting", "Watching the open", `The strategy needs all the 9:30–${clock(entryStart - 1)} AM ET bars before it can look for a setup.`);
   if (bot === "day" && session.min >= entryEnd) return show("idle", openCount ? "Monitoring open positions" : "Entry window ended",
-    "The 9:35–9:37 AM ET opening-range entry window has ended. Any open positions still follow their stop, target, and close rules.");
+    `The ${windowText} entry window has ended. Any open positions still follow their stop, target, and close rules.`);
   if (recent) return recent;
   return show("idle", "Waiting for the next check", bot === "day"
-    ? "The bot checks completed opening-range bars for a valid setup."
+    ? "The bot checks completed minute bars for a valid setup."
     : "The bot monitors stops and uses finalized daily prices to make entry and exit decisions at the opening review.");
 }
 

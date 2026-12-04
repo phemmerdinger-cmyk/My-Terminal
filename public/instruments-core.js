@@ -268,21 +268,28 @@
     const ok = (x) => x && Number.isFinite(x.price) && x.price > 0;
     const pre = ok(q.preMarket) ? Object.assign({}, q.preMarket, { session: "pre", label: "Pre-market", short: "Pre" }) : null;
     const post = ok(q.postMarket) ? Object.assign({}, q.postMarket, { session: "post", label: "After-hours", short: "After hrs" }) : null;
+    // overnight (8 PM–4 AM ET): the owner's Robinhood 24 Hour Market print, attached by the server only during that session
+    const night = ok(q.overnight) ? Object.assign({}, q.overnight, { session: "overnight", label: "Overnight", short: "Overnight" }) : null;
+    const newest = (...xs) => xs.filter(Boolean).sort((a, b) => b.marketTime - a.marketTime)[0] || null;
     const rs = q.regularSession, t = now == null ? Date.now() : now;
-    if (rs && rs.start < rs.end) return t < rs.start ? pre : t >= rs.end ? post : null;
-    return [pre, post].filter(Boolean).sort((a, b) => b.marketTime - a.marketTime)[0] || null;
+    if (rs && rs.start < rs.end) return t < rs.start ? newest(pre, night) : t >= rs.end ? newest(post, night) : null;
+    return newest(pre, post, night);
   }
   // Before today's open, show stocks the way they'll open (Robinhood-style): the main price becomes the latest real
   // pre-market trade and "today's change" is measured from yesterday's close. Yesterday's close and its day change are
   // kept as lastClose / lastCloseChange(Pct). No pre-market trade → the quote is returned unchanged. Idempotent.
   function premarketView(q, now) {
     if (!q || q.error || q.extSession) return q;
-    const rs = q.regularSession, t = now == null ? Date.now() : now, pre = q.preMarket;
+    const rs = q.regularSession, t = now == null ? Date.now() : now;
     if (!rs || !(rs.start < rs.end) || t >= rs.start) return q;
-    if (!pre || !(pre.price > 0) || !(q.price > 0) || !(pre.marketTime > 0) || pre.marketTime > t) return q;
+    const usable = (x) => x && x.price > 0 && x.marketTime > 0 && x.marketTime <= t;
+    // the latest real pre-market print (overnight prints stay on the extended line, labelled "Overnight")
+    const pre = [usable(q.preMarket) ? Object.assign({ s: "pre" }, q.preMarket) : null]
+      .filter(Boolean).sort((a, b) => b.marketTime - a.marketTime)[0];
+    if (!pre || !(q.price > 0)) return q;
     const close = q.price, change = pre.price - close;
     return Object.assign({}, q, { price: pre.price, change, changePct: (change / close) * 100, prevClose: close, marketTime: pre.marketTime,
-      extSession: "pre", lastClose: close, lastCloseChange: q.change, lastCloseChangePct: q.changePct });
+      extSession: pre.s, lastClose: close, lastCloseChange: q.change, lastCloseChangePct: q.changePct });
   }
   function extendedNowView(q, now) { return q && q.extSession === "pre" ? null : extendedNow(q, now); } // the main number already is pre-market
   return { extendedNow, premarketView, extendedNowView, CLASSES, BADGE, YIELDS, FUT, HOURS, normalize, assetClassOf, displaySymbolOf, futureSpec, futureRoot, parseOption, forexPair, cryptoPair,
