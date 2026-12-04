@@ -3,6 +3,12 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Portfolio: sell shares + Massachusetts tax estimate (2026-12-03)
+- Each holding has a **Sell** button: pick shares (or All), the sale price (prefilled with the latest quote; blank with "unavailable" if there is none) and the purchase date. The preview shows proceeds, gain/loss, short- vs long-term, the estimated MA tax and profit after MA tax.
+- Selling keeps the money: proceeds go to `portfolio.cash`, the sale is recorded in `portfolio.sales` (synced with the portfolio), and the rest of the holding keeps its cost basis.
+- New "Sales & Massachusetts tax" card: cash from sales, realized gain this year, estimated MA tax (8.5% short-term, 5% long-term, cross-netted losses, 4% surtax above the year threshold using optional other income), profit after MA tax, sales list. Labeled an estimate; federal tax not included.
+- Logic in `public/sell-tax-core.js` (tests: `tests/sell-tax-core.test.js`). Surtax thresholds: 2023 $1,000,000, 2024 $1,053,750, 2025 $1,083,150, 2026 $1,107,750; update yearly.
+
 ### Trade Desk rail cleanup (2026-12-03)
 - SCROLL toggle removed: the roomy scrolling layout is always on (`S.scroll = true`). The RH (Robinhood overnight prices) button and its DATA label show only while Robinhood is not connected (`showRh`).
 
