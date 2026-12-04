@@ -60,3 +60,42 @@ test("extended-hours line shows the overnight print after the close, newest firs
   assert.equal(I.extendedNow({ ...q, overnight: undefined }, et("2026-12-03T22:30:00")).session, "post");
   assert.equal(I.premarketView(q, et("2026-12-03T22:30:00")), q, "overnight never replaces the main price");
 });
+
+// ---- overnight candles
+const RHB = require("../robinhood-core.js");
+const etNight = Date.parse("2026-12-03T02:00:00Z"); // Wed 9:00 PM ET, overnight session
+test("prints build 1-minute bars, a repeated trade time counts once, daytime prints are ignored", () => {
+  const bars = {};
+  assert.equal(RHB.addPrint(bars, { price: 10, marketTime: etNight + 5_000 }, etNight + 6_000), true);
+  assert.equal(RHB.addPrint(bars, { price: 10, marketTime: etNight + 5_000 }, etNight + 20_000), false);
+  RHB.addPrint(bars, { price: 12, marketTime: etNight + 30_000 }, etNight + 31_000);
+  RHB.addPrint(bars, { price: 9, marketTime: etNight + 50_000 }, etNight + 51_000);
+  RHB.addPrint(bars, { price: 11, marketTime: etNight + 65_000 }, etNight + 66_000);
+  const t = etNight / 1000;
+  assert.deepEqual(bars[t], { time: t, open: 10, high: 12, low: 9, close: 9 });
+  assert.equal(bars[t + 60].close, 11);
+  const noon = Date.parse("2026-12-03T17:00:00Z");
+  assert.equal(RHB.addPrint({}, { price: 10, marketTime: noon }, noon), false);
+});
+test("historicals keep real overnight bars only", () => {
+  const j = { results: [{ historicals: [
+    { begins_at: "2026-12-03T02:00:00Z", open_price: "10", high_price: "11", low_price: "9.5", close_price: "10.5", volume: 100, interpolated: false },
+    { begins_at: "2026-12-03T02:05:00Z", open_price: "10.5", high_price: "10.5", low_price: "10.5", close_price: "10.5", volume: 0, interpolated: true },
+    { begins_at: "2026-12-03T17:00:00Z", open_price: "10", high_price: "11", low_price: "9", close_price: "10", volume: 5, interpolated: false },
+  ] }] };
+  assert.deepEqual(RHB.parseHistoricals(j), [{ time: etNight / 1000, open: 10, high: 11, low: 9.5, close: 10.5, volume: 100 }]);
+  assert.match(RHB.histUrl("AAPL"), /bounds=24_5/); assert.equal(RHB.histUrl("bad sym"), null);
+});
+test("overnight bars join the chart after the day's candles, grouped to the chart's bar length", () => {
+  const t = etNight / 1000, day = [{ time: t - 3600, open: 1, high: 1, low: 1, close: 1 }];
+  const minuteBars = [0, 60, 120, 300].map((d, i) => ({ time: t + d, open: 10 + i, high: 10 + i, low: 10 + i, close: 10 + i }));
+  const one = RHB.mergeNight(day, { minuteBars, intervalSec: 60 });
+  assert.equal(one.length, 5); assert.equal(one[1].ext, "night");
+  const five = RHB.mergeNight(day, { minuteBars, intervalSec: 300 });
+  assert.deepEqual(five.slice(1).map((b) => [b.time - t, b.open, b.close, b.high]), [[0, 10, 12, 12], [300, 13, 13, 13]]);
+  const histBars = [{ time: t, open: 20, high: 21, low: 19, close: 20.5, volume: 7 }];
+  const both = RHB.mergeNight(day, { minuteBars, histBars, intervalSec: 300 });
+  assert.equal(both[1].open, 20); assert.equal(both[2].open, 13); // Robinhood's own 5-minute bar wins its bucket
+  assert.equal(RHB.mergeNight(day, { histBars, intervalSec: 60 }), day); // a 1-minute chart never shows 5-minute bars
+  assert.equal(RHB.mergeNight([{ time: t, open: 1, high: 1, low: 1, close: 1 }], { minuteBars: minuteBars.slice(0, 1), intervalSec: 60 }).length, 1);
+});

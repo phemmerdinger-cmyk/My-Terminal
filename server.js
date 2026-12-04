@@ -661,7 +661,7 @@ async function rhQuotes(syms) {
   const now = Date.now(), need = syms.filter((s) => !(RH_Q.get(s) && now - RH_Q.get(s).t < 15_000));
   for (let i = 0; i < need.length; i += RH.BATCH) {
     const url = RH.quoteUrl(need.slice(i, i + RH.BATCH)); if (!url) continue;
-    try { const got = RH.parseQuotes(await rhGet(url)); RH_LOGIN.lastOk = Date.now(); RH_LOGIN.lastError = null; for (const s of need.slice(i, i + RH.BATCH)) RH_Q.set(s, { t: now, v: got[s] || null }); }
+    try { const got = RH.parseQuotes(await rhGet(url)); RH_LOGIN.lastOk = Date.now(); RH_LOGIN.lastError = null; for (const s of need.slice(i, i + RH.BATCH)) { RH_Q.set(s, { t: now, v: got[s] || null }); rhBar(s, got[s], now); } }
     catch (e) { RH_LOGIN.lastError = String(e.message || e).slice(0, 160); throw e; }
   }
   if (RH_Q.size > 2000) RH_Q.delete(RH_Q.keys().next().value);
@@ -672,12 +672,57 @@ const rhEligible = (s, q) => q && !q.error && /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) 
 async function rhAttach(quotes, now = Date.now()) {
   await rhLoad(); if (!(RH_LOGIN.access || RH_LOGIN.refresh) || !RH.inOvernight(now)) return;
   const syms = Object.keys(quotes).filter((s) => rhEligible(s, quotes[s])); if (!syms.length) return;
+  for (const s of syms) RH_TRACK.set(s, now);
   const rh = await rhQuotes(syms);
   for (const s of syms) { const o = RH.overnightOf(rh[s], { now, refClose: quotes[s].price }); if (o) quotes[s] = { ...quotes[s], overnight: o }; }
 }
+// ---- overnight candles (robinhood-core addPrint / mergeNight): minute bars from sampled prints + Robinhood 5-minute bars
+const RH_BARS = new Map();  // sym → { [minuteSec]: bar, _last }
+const RH_TRACK = new Map(); // sym → last time the owner looked at it (quotes or chart)
+const RH_HIST = new Map();  // sym → { t, bars } (5 min; a failed fetch is remembered for 30 min)
+let RH_HIST_OFF = 0;        // Robinhood refused historicals: stop asking for a while
+function rhBar(sym, rh, now) {
+  let b = RH_BARS.get(sym); if (!b) { b = {}; RH_BARS.set(sym, b); }
+  RH.addPrint(b, rh, now);
+  const old = Math.floor(now / 1000) - 30 * 3600; for (const k of Object.keys(b)) if (k !== "_last" && +k < old) delete b[k];
+  if (RH_BARS.size > 300) RH_BARS.delete(RH_BARS.keys().next().value);
+}
+async function rhHistBars(sym) {
+  const now = Date.now(), c = RH_HIST.get(sym);
+  if (c && now - c.t < 5 * 60_000) return c.bars;
+  if (now < RH_HIST_OFF) return [];
+  let bars = [];
+  try { bars = RH.parseHistoricals(await rhGet(RH.histUrl(sym))); }
+  catch (e) { if (!/login expired/i.test(e.message)) RH_HIST_OFF = now + 30 * 60_000; }
+  RH_HIST.set(sym, { t: now, bars }); if (RH_HIST.size > 300) RH_HIST.delete(RH_HIST.keys().next().value);
+  return bars;
+}
+// owner's chart, 8 PM–4 AM ET (and until 30 h later): add the overnight bars the free feed doesn't have
+async function rhChart(sym, h, interval) {
+  await rhLoad(); if (!(RH_LOGIN.access || RH_LOGIN.refresh) || !h || !Array.isArray(h.candles)) return h;
+  const sec = { "1m": 60, "2m": 120, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600, "1h": 3600 }[interval || h.interval];
+  if (!sec || !/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym) || /\.[A-Z]{1,2}$/.test(sym)) return h;
+  const now = Date.now(); if (RH.inOvernight(now)) RH_TRACK.set(sym, now);
+  const minuteBars = Object.entries(RH_BARS.get(sym) || {}).filter(([k]) => k !== "_last").map(([, v]) => v).sort((a, b) => a.time - b.time);
+  const histBars = RH.inOvernight(now) && sec >= 300 ? await rhHistBars(sym).catch(() => []) : (RH_HIST.get(sym) || {}).bars || [];
+  if (!minuteBars.length && !histBars.length) return h;
+  const candles = RH.mergeNight(h.candles, { minuteBars, histBars, intervalSec: sec });
+  return candles === h.candles ? h : { ...h, candles, overnight: { source: "Robinhood 24 Hour Market", sampledEverySec: 20 } };
+}
+// overnight: keep sampling prints for what the owner watched in the last 2 hours (and SPY/QQQ), so bars keep coming
+// every minute even between page refreshes. Robinhood quotes only; nothing else is called.
+async function rhSample() {
+  const now = Date.now(); if (!RH.inOvernight(now)) return;
+  await rhLoad(); if (!(RH_LOGIN.access || RH_LOGIN.refresh)) return;
+  for (const [s, t] of RH_TRACK) if (now - t > 2 * 3600e3) RH_TRACK.delete(s);
+  const syms = [...new Set(["SPY", "QQQ", ...RH_TRACK.keys()])].slice(0, 150);
+  await rhQuotes(syms).catch(() => {});
+}
+if (!process.env.AP_TEST) setInterval(() => { rhSample().catch(() => {}); }, 20_000).unref();
 function rhStatus() {
   return { connected: !!(RH_LOGIN.access || RH_LOGIN.refresh), since: RH_LOGIN.at, renews: !!RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt,
-    lastOk: RH_LOGIN.lastOk, lastError: RH_LOGIN.lastError, overnightNow: RH.inOvernight() };
+    lastOk: RH_LOGIN.lastOk, lastError: RH_LOGIN.lastError, overnightNow: RH.inOvernight(), watching: RH_TRACK.size,
+    nightBars: [...RH_BARS.values()].reduce((a, b) => a + Object.keys(b).length - (b._last != null ? 1 : 0), 0), rhBarsOff: Date.now() < RH_HIST_OFF };
 }
 async function rhConnect(raw) {
   const login = RH.parseLogin(raw); if (!login) return { ok: false, error: "That doesn't look like a Robinhood login. Paste the web:auth_state value (or the access token)." };
@@ -5596,7 +5641,9 @@ async function handle(req, res) {
       if (u.pathname === "/api/history") {
         const [s] = parseList(u.searchParams.get("symbol"), 1);
         if (!s) return send(res, 400, { error: "symbol required" });
-        return send(res, 200, await history(s, u.searchParams.get("range"), u.searchParams.get("interval"), u.searchParams.get("ext") === "1"));
+        const ext = u.searchParams.get("ext") === "1", h = await history(s, u.searchParams.get("range"), u.searchParams.get("interval"), ext);
+        // the owner's intraday charts also get overnight bars (8 PM–4 AM ET) from Robinhood; never for visitors
+        return send(res, 200, isOwner(req) ? await rhChart(s, h, u.searchParams.get("interval")).catch(() => h) : h);
       }
       if (u.pathname === "/api/unlock" && req.method === "POST") {
         let pw = ""; try { pw = (await readBody(req)).password; } catch {}

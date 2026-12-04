@@ -80,4 +80,51 @@ function refreshForm(refresh, deviceToken) {
 }
 const needsRefresh = (login, now = Date.now()) => !!(login && login.refresh && login.expiresAt && login.expiresAt - now < 30 * 60_000);
 
-module.exports = { API, CLIENT_ID, BATCH, FRESH_MS, inOvernight, overnightStart, quoteUrl, parseQuotes, overnightOf, parseLogin, refreshForm, needsRefresh };
+// ---- overnight candles: the free feed has no bars 8 PM–4 AM ET, so the server builds 1-minute bars from Robinhood
+// last-trade prints it samples (every ~20 s) and, when Robinhood serves them, its own 5-minute 24-hour-market bars.
+// bars: { [minuteSec]: {time,open,high,low,close} }. A print only counts once (same trade time = no new trade).
+function addPrint(bars, rh, now = Date.now()) {
+  if (!bars || !rh || !(rh.price > 0) || !Number.isFinite(rh.marketTime)) return false;
+  const start = overnightStart(now); if (start == null || rh.marketTime < start || rh.marketTime > now + 60_000) return false;
+  if (bars._last === rh.marketTime) return false;
+  bars._last = rh.marketTime;
+  const t = Math.floor(rh.marketTime / 60_000) * 60, b = bars[t], p = rh.price;
+  if (!b) bars[t] = { time: t, open: p, high: p, low: p, close: p };
+  else { b.high = Math.max(b.high, p); b.low = Math.min(b.low, p); b.close = p; }
+  return true;
+}
+// Robinhood historicals JSON → bars inside overnight sessions (synthetic "interpolated" bars dropped)
+function parseHistoricals(json) {
+  const r = json && Array.isArray(json.results) ? json.results[0] : json, rows = r && Array.isArray(r.historicals) ? r.historicals : [];
+  const out = [];
+  for (const h of rows) {
+    if (!h || h.interpolated) continue;
+    const t = time(h.begins_at), o = num(h.open_price), hi = num(h.high_price), lo = num(h.low_price), c = num(h.close_price);
+    if (t == null || [o, hi, lo, c].some((x) => x == null) || !inOvernight(t)) continue;
+    out.push({ time: Math.floor(t / 1000), open: o, high: hi, low: lo, close: c, volume: Number(h.volume) || 0 });
+  }
+  return out;
+}
+const histUrl = (sym) => (SYM.test(sym) ? `${API}/marketdata/historicals/?symbols=${encodeURIComponent(sym)}&interval=5minute&span=day&bounds=24_5` : null);
+// Add overnight bars to a chart: group them into the chart's bar length, skip any time the chart already has,
+// mark them ext:"night". On 5-minute and longer charts Robinhood's own bars win; sampled minute bars fill after them.
+function mergeNight(candles, { minuteBars = [], histBars = [], intervalSec = 60 } = {}) {
+  const have = new Set(candles.map((c) => c.time)), last = candles.length ? candles[candles.length - 1].time : 0;
+  const bucket = (t) => Math.floor(t / intervalSec) * intervalSec, out = new Map();
+  const put = (b, src) => {
+    const t = bucket(b.time); if (have.has(t) || t < last - 86400) return;
+    const o = out.get(t);
+    if (!o) { out.set(t, { time: t, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0, ext: "night", src, f: b.time, l: b.time }); return; }
+    if (o.src !== src) return;
+    o.high = Math.max(o.high, b.high); o.low = Math.min(o.low, b.low); o.volume += b.volume || 0;
+    if (b.time < o.f) { o.open = b.open; o.f = b.time; }
+    if (b.time >= o.l) { o.close = b.close; o.l = b.time; }
+  };
+  if (intervalSec >= 300) for (const b of histBars) put(b, "rh5"); // a 1-minute chart only uses true 1-minute bars
+  const fromHist = new Set(out.keys());
+  for (const b of minuteBars) if (!fromHist.has(bucket(b.time))) put(b, "rh1");
+  const night = [...out.values()].map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume, ext: "night" }));
+  return night.length ? [...candles, ...night].sort((a, b) => a.time - b.time) : candles;
+}
+
+module.exports = { addPrint, parseHistoricals, histUrl, mergeNight, API, CLIENT_ID, BATCH, FRESH_MS, inOvernight, overnightStart, quoteUrl, parseQuotes, overnightOf, parseLogin, refreshForm, needsRefresh };
