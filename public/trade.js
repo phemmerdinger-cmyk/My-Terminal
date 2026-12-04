@@ -36,7 +36,7 @@
   let watchedBot = null;
   const chartSymbol = () => watchedBot?.symbol || S.sym;
   if (!T.TIMEFRAMES[S.tf]) S.tf = "5m";
-  if (!S.roomyV2) { S.scroll = true; S.roomyV2 = true; } // the page scrolls by default now; the SCROLL button turns it off
+  S.scroll = true; // the page always scrolls (owner's choice: the SCROLL toggle was removed 2026-12-03)
   const save = () => store.set({ sym: S.sym, tf: S.tf, ctype: S.ctype, scale: S.scale, cat: S.cat, fav: S.fav, panels: S.panels, scroll: S.scroll, roomyV2: S.roomyV2, ind: S.ind, draw: S.draw, watch: S.watch });
 
   async function api(path, opts) {
@@ -268,13 +268,11 @@
   function applyScrollLayout() {
     const desk = $("td"), enabled = S.scroll === true;
     desk.classList.toggle("roomy", enabled);
-    $("scrollMode").setAttribute("aria-pressed", String(enabled));
     const chartScroll = !enabled || desk.classList.contains("full");
     const controls = { handleScroll: { mouseWheel: chartScroll, vertTouchDrag: chartScroll }, handleScale: { mouseWheel: chartScroll } };
     main.applyOptions(controls);
     sub.applyOptions(controls);
   }
-  $("scrollMode").onclick = () => { S.scroll = !S.scroll; applyScrollLayout(); save(); };
 
   // ---- panels on / off
   function applyPanels() {
@@ -650,7 +648,7 @@
   // Robinhood overnight-price login (owner-only /api/robinhood; the server keeps the login and never returns it)
   async function rhRefreshState() {
     try { const r = await api("/api/robinhood"); $("rhState").innerHTML = r.connected ? `<b>Connected</b>${r.lastOk ? ` · last overnight read ${detailTime(r.lastOk)}` : ""}${r.lastError ? ` · <span class="down">${esc(r.lastError)}</span>` : ""}${r.overnightNow ? " · overnight session now" : " · outside 8 PM–4 AM ET"}` : "Not connected.";
-      $("rhOff").hidden = !r.connected; $("rhBtn").classList.toggle("on", !!r.connected); }
+      $("rhOff").hidden = !r.connected; showRh(!r.connected); }
     catch (e) { $("rhState").textContent = e.message; }
   }
   $("rhBtn").onclick = () => { $("rhMsg").textContent = ""; $("rhLogin").value = ""; $("rhDlg").showModal(); rhRefreshState(); };
@@ -663,7 +661,9 @@
     $("rhGo").disabled = false; rhRefreshState();
   };
   $("rhOff").onclick = async () => { try { await post("/api/robinhood", { disconnect: true }); $("rhMsg").textContent = "Disconnected; the login was deleted from the server."; } catch (e) { $("rhMsg").innerHTML = `<span class="down">${esc(e.message)}</span>`; } rhRefreshState(); };
-  api("/api/robinhood").then((r) => $("rhBtn").classList.toggle("on", !!r.connected)).catch(() => {});
+  // the RH button only shows while Robinhood isn't connected (owner's choice); the dialog stays open until closed
+  function showRh(on) { $("rhLab").hidden = !on; $("rhGrp").hidden = !on; }
+  api("/api/robinhood").then((r) => showRh(!r.connected)).catch(() => {});
 
   // Strategy menu: the strategy this trader runs now, and the others it can run (server: strategy-menu-core.js).
   const stratState = { busy: false, msg: "" };

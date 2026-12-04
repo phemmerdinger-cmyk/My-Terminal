@@ -28,7 +28,6 @@
       <button data-panel="markets" class="on" title="Markets">☰</button>
       <button data-panel="order" class="on" title="Order / position">⇅</button>
       <button data-panel="account" class="on" title="Account">▤</button>
-      <button type="button" id="scrollMode" aria-label="Scroll layout" aria-pressed="false" title="Toggle the expanded scrolling layout">SCROLL</button>
     </div>
     <div class="rail-lab" aria-hidden="true">BOTS</div>
     <div class="rail-grp bots-rail" id="paperBots" role="group" aria-label="Paper trading bots">
@@ -36,8 +35,8 @@
       <button type="button" data-bot="day" aria-label="Watch Day Trader" aria-controls="botPanel botWatchlist botAccount" aria-expanded="false" title="Watch Day Trader">DAY</button>
       <button type="button" data-bot="quant" aria-label="Watch Quant Trader" aria-controls="botPanel botWatchlist botAccount" aria-expanded="false" title="Watch Quant Trader">QNT</button>
     </div>
-    <div class="rail-lab" aria-hidden="true">DATA</div>
-    <div class="rail-grp"><button type="button" id="rhBtn" aria-haspopup="dialog" title="Overnight US stock prices from your Robinhood account (8 PM–4 AM ET)">RH</button></div>
+    <div class="rail-lab" id="rhLab" aria-hidden="true" hidden>DATA</div>
+    <div class="rail-grp" id="rhGrp" hidden><button type="button" id="rhBtn" aria-haspopup="dialog" title="Overnight US stock prices from your Robinhood account (8 PM–4 AM ET)">RH</button></div>
     <a class="rail-exit" href="/" title="Back to Market Desk">⇦</a>
   </nav>
 

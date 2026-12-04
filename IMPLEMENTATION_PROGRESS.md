@@ -3,6 +3,9 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Trade Desk rail cleanup (2026-12-03)
+- SCROLL toggle removed: the roomy scrolling layout is always on (`S.scroll = true`). The RH (Robinhood overnight prices) button and its DATA label show only while Robinhood is not connected (`showRh`).
+
 ### Overnight US stock prices from Robinhood (2026-12-03)
 - 8 PM–4 AM ET (Sun night–Fri morning) the free feed has no US stock prices. `robinhood-core.js` (tested) + server: the owner pastes their robinhood.com `web:auth_state` once in Trade Desk → RH (rail, DATA). The server keeps it (Upstash `pft:secret:robinhood-login`, else a 0600 temp file), never returns it, renews it with the refresh token, and only calls `/marketdata/quotes/?bounds=24_5` (read-only; no Robinhood orders ever). Unofficial API: may break.
 - `getQuotes` attaches `q.overnight` (price, time, change from the regular close, `fresh` = traded in the last 15 min) to US stocks/ETFs during the overnight session; `/api/quotes` only for the owner. `MDInstruments.extendedNow` shows it as "Overnight" (newest of after-hours/pre-market/overnight); the main price is never replaced. Trade Desk: "● Overnight (Robinhood)" status, OVERNIGHT legend chip, ticket prices from the fresh print.
