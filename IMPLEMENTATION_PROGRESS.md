@@ -3,6 +3,7 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+- Doctor fix (2026-12-07): `/api/pub/events` no longer crashes (502 "reading 'cik'") for symbols that aren't SEC filers; it answers "Not an SEC filer" with no events (`sec-events-core.js`, tested). Fixes #87.
 - Doctor (2026-12-04): a single 502/503/504 seen by the browser (the server restarting after a push redeploys it) no longer files a GitHub issue; gateway errors are filed only when they repeat 3+ times in an hour (`doctor-core.checkClient`, tested). Closes #84–#86.
 ### Overnight candles from Robinhood, minute by minute (2026-12-03)
 - 8 PM–4 AM ET the owner's intraday charts (Trade Desk and any `/api/history` chart, owner only) get overnight bars marked `ext:"night"` (legend: NIGHT · RH). Sources: 1-minute bars built from Robinhood last-trade prints the server samples every 20 s (`rhSample`: SPY, QQQ and every symbol the owner looked at in the last 2 h), plus Robinhood's own 5-minute 24-hour-market bars on 5m+ charts when its historicals endpoint answers (refusals pause it 30 min). Bars are kept 30 h.

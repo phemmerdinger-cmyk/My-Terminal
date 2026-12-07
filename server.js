@@ -5541,9 +5541,8 @@ async function handle(req, res) {
       if (u.pathname === "/api/pub/macro") return send(res, 200, await macroData());
       if (u.pathname === "/api/pub/events") { // earnings-release dates (8-K Item 2.02) with SEC acceptance times, for event studies
         const [sym] = parseList(u.searchParams.get("symbol"), 1); if (!sym) return send(res, 400, { error: "symbol required" });
-        try { const id = await secCik(sym), r = (await secSubs(id.cik)).filings.recent, ev = [];
-          for (let i = 0; i < r.form.length; i++) if ((r.form[i] === "8-K" || r.form[i] === "6-K") && /2\.02/.test(r.items[i] || "")) ev.push({ accepted: r.acceptanceDateTime[i] || null, filed: r.filingDate[i], url: edgarUrl(id.cik, r.accessionNumber[i], r.primaryDocument[i]) });
-          return send(res, 200, { symbol: sym, name: id.name, source: "SEC EDGAR submissions (8-K Item 2.02: results of operations)", events: ev.slice(0, 40) });
+        try { const id = await secCik(sym); // null = not an SEC filer (issue #87)
+          return send(res, 200, require("./sec-events-core.js").earningsEvents(sym, id, id ? (await secSubs(id.cik)).filings.recent : null));
         } catch (e) { return send(res, 502, { error: String(e.message || e) }); }
       }
       if (u.pathname === "/api/pub/filings") {
