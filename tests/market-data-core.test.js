@@ -87,3 +87,20 @@ test("the live-price stream opens without a Finnhub key (crypto comes from Coinb
     assert.match(first, /event: hello/); await r.cancel();
   } finally { srv.kill(); }
 });
+
+test("1D chart: last 24 h on a weekday, the previous session too after a weekend (issue #89)", () => {
+  // 1-minute bars 4:00 AM–8:00 PM ET each trading day (ET = UTC-5 in December)
+  const day = (iso) => { const t0 = Date.parse(iso + "T09:00:00Z") / 1000, out = []; for (let m = 0; m < 16 * 60; m++) out.push({ time: t0 + m * 60, close: 1 }); return out; };
+  const fri = day("2026-12-04"), mon = day("2026-12-07").slice(0, 9); // Monday so far: 4:00–4:08 AM
+  const spanH = (c) => (c[c.length - 1].time - c[0].time) / 3600;
+  // Monday 4:08 AM ET: the last 24 h are almost empty → keep Friday's whole session as well
+  const monNow = Date.parse("2026-12-07T09:08:30Z") / 1000, a = M.last24h([...fri, ...mon], monNow);
+  assert.equal(a[0].time, fri[0].time); assert.ok(spanH(a) >= 18); assert.equal(a[a.length - 1].time, mon[mon.length - 1].time);
+  // Tuesday 9:00 AM ET: plain last 24 h (nothing older than Monday 9:00)
+  const monFull = day("2026-12-07"), tue = day("2026-12-08").slice(0, 5 * 60), tueNow = Date.parse("2026-12-08T14:00:00Z") / 1000;
+  const b = M.last24h([...fri, ...monFull, ...tue], tueNow);
+  assert.ok(b[0].time >= tueNow - 86400); assert.ok(spanH(b) >= 23);
+  // nothing in the last 24 h at all → the newest 390 bars; no bars → empty
+  assert.equal(M.last24h(fri, monNow + 5 * 86400).length, 390);
+  assert.deepEqual(M.last24h([], monNow), []);
+});

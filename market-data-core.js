@@ -129,4 +129,15 @@ function tradingPeriods(meta) {
   return out.regular ? out : null;
 }
 
-module.exports = { createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredLatest, fredQuote, optionChain, tradingPeriods };
+// ---- the owner's 1D chart = the last 24 hours of bars. After a weekend or holiday those hours hold almost nothing
+// (Monday 4:08 AM ET = 8 minutes of pre-market), so when the window starts more than a normal overnight gap (8 h)
+// before its first bar, the previous session's bars (the run of bars before the gap) are kept too (issue #89).
+function last24h(candles, nowSec, { dayGapSec = 4 * 3600, overnightSec = 8 * 3600 } = {}) {
+  const c = candles || []; if (!c.length) return [];
+  const from = nowSec - 86400; let k = c.findIndex((x) => x.time >= from);
+  if (k < 0) return c.slice(-390);
+  if (k > 0 && c[k].time - from > overnightSec) { k--; while (k > 0 && c[k].time - c[k - 1].time < dayGapSec) k--; }
+  return c.slice(k);
+}
+
+module.exports = { last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredLatest, fredQuote, optionChain, tradingPeriods };
