@@ -4,7 +4,7 @@
 
 ## About this project
 
-I'm a finance student at Bryant University, and I built this terminal to follow the markets in one place instead of jumping between Yahoo Finance, CNBC and the WSJ. It also gave me a way to practice what I'm learning in class: the **Portfolio** tab doesn't just track gains. It measures a portfolio's **annualized return, volatility, Sharpe ratio, beta against the S&P 500 and maximum drawdown** over the past year, for the whole portfolio and for each holding. It also uses AI (Claude) to explore how AI can support investment research.
+I'm a finance student at Bryant University, and I built this terminal to follow the markets in one place instead of jumping between Yahoo Finance, CNBC and the WSJ. It also gave me a way to practice what I'm learning in class: the **Portfolio** tab doesn't just track gains. It measures a portfolio's **annualized return, volatility, Sharpe ratio, beta against the S&P 500 and maximum drawdown** over the past year, for the whole portfolio and for each holding.
 
 Built with Node.js and plain JavaScript (no frameworks), using public Yahoo Finance price data and news RSS feeds, and hosted on Render.
 
@@ -29,7 +29,7 @@ No build step and **no dependencies**. All you need is Node.js 22 or newer.
 | **🕸 THE WEB** (runs in the background; its findings appear under Research → Market Intelligence and Market Charts) | An autonomous research Spider that runs on the server (no open tab needed): it researches your holdings, watchlist and the broader market on a schedule, remembers what it finds, writes a daily briefing (pre-market, intraday, after-market), shows a live activity feed, a discovery feed, source-linked financial research and a rules-based Research Assistant with citations, and shares research with AI Trader. Rules-based and free. |
 | **Bot HQ** (owner only) | Shows the twelve desks' recurring work, from market checks and portfolio research to risk review and the Doctor issue queue. |
 
-**Ask Claude** is on every page and sees what you're looking at. **☁ Sync** keeps portfolios, watchlists and alerts the same on every device. Press **⌘K** (or **/**) anywhere to search. Install it on your phone with "Add to Home Screen".
+**☁ Sync** keeps portfolios, watchlists and alerts the same on every device. Press **⌘K** (or **/**) anywhere to search. Install it on your phone with "Add to Home Screen".
 
 ## Run it on your computer
 
@@ -39,12 +39,6 @@ node server.js
 ```
 Open http://localhost:3000
 
-To enable Ask Claude, get an API key at https://console.anthropic.com, then:
-```bash
-ANTHROPIC_API_KEY=sk-ant-... node server.js
-```
-(On Windows PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."; node server.js`)
-
 ## Turn on real-time streaming prices (free)
 
 Without this, prices refresh every 15 seconds from Yahoo Finance. With it, prices change with every trade.
@@ -52,7 +46,7 @@ Without this, prices refresh every 15 seconds from Yahoo Finance. With it, price
 1. Get a free API key at https://finnhub.io (sign up, then copy the key from your dashboard).
 2. Start the server with it (needs **Node 22 or newer**):
    ```bash
-   FINNHUB_API_KEY=your_key ANTHROPIC_API_KEY=sk-ant-... node server.js
+   FINNHUB_API_KEY=your_key node server.js
    ```
 3. The status in the top bar changes to **STREAMING · real-time**.
 
@@ -63,16 +57,16 @@ Finnhub's free tier streams up to 30 stocks at once (your watchlist and holdings
 **Render** (easiest):
 1. Push this folder to a new GitHub repo.
 2. On https://render.com choose **New → Blueprint** and pick the repo. It reads `render.yaml`.
-3. Add `ANTHROPIC_API_KEY` and `FINNHUB_API_KEY` when it asks. You'll get a link like `https://my-terminal.onrender.com`.
+3. Add `FINNHUB_API_KEY` when it asks. You'll get a link like `https://my-terminal.onrender.com`.
 
 Railway, Fly.io or any VPS also work (there's a `Dockerfile`). Free tiers may sleep when idle, so the first visit can take a few seconds.
 
 ## Private site + public demo
-The real site is private: opening `…onrender.com/` shows a sign-in page, and only the site password unlocks it (the browser then stays signed in for 180 days; **Sign out** in the header ends it). Every private API (sync, Claude, the bot's restore) is blocked on the server without that sign-in.
+The real site is private: opening `…onrender.com/` shows a sign-in page, and only the site password unlocks it (the browser then stays signed in for 180 days; **Sign out** in Desk tools ends it). Every private API (sync and the bot's restore) is blocked on the server without that sign-in.
 
-Recruiters and visitors use the public demo at `…onrender.com/demo`: live market data, news, the heatmap, the trading bots vs. S&P 500 experiment and a sample portfolio, with none of the owner's data and no Claude. Old `?visitor` links redirect there.
+Recruiters and visitors use the public demo at `…onrender.com/demo`: live market data, news, the heatmap, the trading bots vs. S&P 500 experiment and a sample portfolio, with none of the owner's data. Old `?visitor` links redirect there.
 
-Set `SITE_PASSWORD` (and optionally `CLAUDE_PASSWORD`) in Render's Environment settings to replace the built-in passwords. Claude is **off by default** so the site costs $0; set `CLAUDE_DAILY_LIMIT` (for example 20) to turn it on.
+Set `SITE_PASSWORD` in your deployment environment to configure the owner sign-in.
 
 Run the checks with `npm test`.
 
@@ -84,9 +78,8 @@ Instead of the sign-in page, you can run the site as two servers from this same 
 | Setting | `MODE=public` | `MODE=local` |
 | Who can open it | Everyone, at `/demo` (`/` and `/login` redirect there) | Only your own computer: it listens on `127.0.0.1` |
 | Password | None: there is no sign-in page | None needed: nobody else can connect |
-| Owner routes (sync, desk, THE WEB, Claude…) | Don't exist (404). Bot and saved-data routes answer only requests carrying `DESK_TOKEN` | Everything works |
+| Owner routes (sync, desk, THE WEB…) | Don't exist (404). Bot and saved-data routes answer only requests carrying `DESK_TOKEN` | Everything works |
 | Paper bots and THE WEB | Run here, all day | Don't run here. Their pages, your sync data and your desk data are fetched from the public server using `DESK_TOKEN` |
-| Claude | Off | Works with your own `ANTHROPIC_API_KEY` (still behind the Claude password and budget) |
 
 **Set it up**
 1. Make a long random key once: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Keep it secret, like a password; anyone who has it can read and change your synced data and bot controls.
@@ -96,7 +89,7 @@ Instead of the sign-in page, you can run the site as two servers from this same 
    MODE=local PUBLIC_URL=https://my-terminal-28tq.onrender.com DESK_TOKEN=<that key> node server.js
    ```
    (PowerShell: `$env:MODE="local"; $env:PUBLIC_URL="https://my-terminal-28tq.onrender.com"; $env:DESK_TOKEN="<that key>"; node server.js`)
-   Open http://127.0.0.1:3000. Add `ANTHROPIC_API_KEY` and `FINNHUB_API_KEY` there too if you want Claude or streaming prices on your desk.
+   Open http://127.0.0.1:3000. Add `FINNHUB_API_KEY` there too for streaming prices on your desk.
 
 **Windows one-click desk:** `tools/Market Desk.bat` asks for your DESK_TOKEN once (saved under `%LOCALAPPDATA%\MarketDesk`), downloads the latest version from GitHub on every start, runs the portable Node in `Documents\My-Terminal\node` (or an installed one) and opens the desk in Chrome when it's ready.
 
@@ -170,20 +163,17 @@ history, too few holdings, errors). The math lives in `public/qmath.js` and is c
 - **Limits:** one job at a time, a hard time limit per job, at most 2 retries, 80 jobs an hour, a 60-job queue, follow-up chains at most 2 deep. SEC requests go through the existing polite queue.
 - **Memory:** discoveries are deduplicated by key, versioned when they change, linked to related findings and expire by category. Directional findings (an EPS beat, an insider buying cluster) record a hypothesis that is graded against the S&P 500 a week or two later — that grading is the only feedback loop; nothing else "learns".
 - **Honesty rules:** every fact has a source and time; interpretations, estimates and speculation are labeled; briefings say when prices are delayed, from the last close, or unavailable.
-- **AI Trader:** the swing bot gets a small research nudge (at most ±`SPIDER_TRADER_WEIGHT`, default 0.05, on a ~0–1 score) built only from inputs it doesn't already score — insider buying, earnings-release tone/guidance and sector news patterns. Ask Claude also sees the Spider's stored research. **The Spider never places or modifies trades.**
+- **AI Trader:** the swing bot gets a small research nudge (at most ±`SPIDER_TRADER_WEIGHT`, default 0.05, on a ~0–1 score) built only from inputs it doesn't already score — insider buying, earnings-release tone/guidance and sector news patterns. **The Spider never places or modifies trades.**
 - **Free hosting:** Render's free plan sleeps when idle; the existing GitHub Actions ping keeps it awake about 7 AM–11 PM ET, which covers all three briefings. Overnight the Spider pauses and catches up when the server wakes. For research memory to survive redeploys and sleeps, set the free Upstash variables below (otherwise it lives in the server's temp folder).
 
 ## Settings
 - `PORT`: default 3000
-- `ANTHROPIC_API_KEY`: enables Ask Claude
 - `FINNHUB_API_KEY`: turns on real-time streaming prices
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: free Upstash Redis database so device sync is permanent (otherwise synced data lives on the server and is wiped when it redeploys)
 - `SITE_PASSWORD`: replaces the built-in site password
-- `CLAUDE_DAILY_LIMIT`: Claude requests allowed per day (default 0 = off, so the site costs $0)
 - `SEC_USER_AGENT`: contact sent to the SEC with each request (their fair-access rules require one)
 - `SPIDER_TRADER_WEIGHT`: how much THE WEB's research can move the swing bot's ranking score (default 0.05, max 0.15; 0 = display only)
 - `SPIDER_OFF`: set to anything to turn THE WEB off
-- `CLAUDE_MODEL`: default `claude-sonnet-5-5` (set to `claude-opus-5-5` for deeper analysis)
 
 ## How the data works
 - **News:** the server reads each outlet's public RSS feeds. If a feed is down, it falls back to Google News results for that site. Stock-specific news comes from Yahoo and Seeking Alpha ticker feeds, plus Google News results for CNBC, Morningstar and WSJ.

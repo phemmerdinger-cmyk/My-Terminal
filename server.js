@@ -6,8 +6,6 @@
 //   PORT=8080 node server.js
 
 const http = require("http");
-const { AsyncLocalStorage } = require("node:async_hooks");
-const costCtx = new AsyncLocalStorage(); // adds up what each request spends on Claude
 const fs = require("fs");
 const path = require("path");
 
@@ -16,6 +14,7 @@ const PORT = process.env.PORT || 3000;
 // that runs the bots; "local" = owner desk on 127.0.0.1 that forwards bot/data routes to PUBLIC_URL.
 const DM = require("./deploy-mode-core.js");
 const DEPLOY = DM.parseMode(process.env);
+const MAIN_HQ = DEPLOY.ownerSite || DEPLOY.mode === "local" || (!DEPLOY.mode && !process.env.HQ_URL);
 // data integrity + system health (data/): per-source availability, redacted error log, validation checks
 const { createHealth } = require("./data/health.js");
 const INTEG = require("./data/integrity.js");
@@ -960,30 +959,7 @@ async function sp500Snapshot() {
   });
 }
 
-// ---------------------------------------------------------------- Claude password lock
-// Every request that spends Claude credits must carry the owner's password (header x-claude-pass).
-// Only a one-way scrypt hash of the password lives in this code. To change the password, set
-// CLAUDE_PASSWORD in Render's Environment settings (it takes priority over the hash below).
 const nodeCrypto = require("crypto");
-const PASS_HASH = process.env.CLAUDE_PASSWORD_HASH || "c0ac999253905a7b3be1af512276821d:4d4a88f54ad298c56217184506034a7a802b03db15033fb68f1d3cf61a8ec18d";
-const goodPass = new Set(); // sha256 of passwords already verified (skips the slow check next time)
-const badTries = new Map(); // ip -> [times] of wrong passwords
-function passOk(pw) {
-  if (!pw || typeof pw !== "string" || pw.length > 200) return false;
-  const tag = nodeCrypto.createHash("sha256").update(pw).digest("hex");
-  if (goodPass.has(tag)) return true;
-  let ok = false;
-  if (process.env.CLAUDE_PASSWORD) {
-    const a = Buffer.from(pw), b = Buffer.from(process.env.CLAUDE_PASSWORD);
-    ok = a.length === b.length && nodeCrypto.timingSafeEqual(a, b);
-  } else {
-    const [salt, hash] = PASS_HASH.split(":");
-    const got = nodeCrypto.scryptSync(pw, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 96 * 1024 * 1024 });
-    ok = nodeCrypto.timingSafeEqual(got, Buffer.from(hash, "hex"));
-  }
-  if (ok) goodPass.add(tag);
-  return ok;
-}
 
 // ---------------------------------------------------------------- private site login
 // The real site needs the owner's site password; everyone else only gets the public demo (/demo).
@@ -1045,154 +1021,7 @@ const SEC_HEADERS = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()", "Strict-Transport-Security": "max-age=15552000",
   "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
 };
-// Returns null if allowed, or [status, body] to send back
-function claudeGate(req, pw) {
-  const ip = DM.clientIp(req.headers, req.socket.remoteAddress);
-  const now = Date.now(), tries = (badTries.get(ip) || []).filter(t => now - t < 15 * 60e3);
-  if (tries.length >= 8) return [429, { error: "Too many wrong passwords. Try again in 15 minutes.", code: "locked" }];
-  if (passOk(pw)) return null;
-  if (pw) { tries.push(now); badTries.set(ip, tries); }
-  return [401, { error: pw ? "Wrong password." : "Claude is locked. Flip the Claude switch at the top and enter the password.", code: "locked" }];
-}
-
-// ---------------------------------------------------------------- Ask Claude
-// Needs an Anthropic API key, set as ANTHROPIC_API_KEY in Render's Environment settings.
-//
-// Credit protection: the site is public, so every real call to Claude counts toward a daily cap
-// (CLAUDE_DAILY_LIMIT, default 60 ≈ $1/day worst case) and each visitor gets at most 20 Claude
-// requests per hour.
-// Budget: Claude spends real money, so every call is priced from the tokens Anthropic reports and added to a running
-// total that is saved on the server. CLAUDE_BUDGET_USD (default $4.00) is the hard ceiling; CLAUDE_DAILY_USD
-// (default $1.00) spreads it out. CLAUDE_DAILY_LIMIT=0 switches Claude off entirely.
-const DAILY_LIMIT = process.env.CLAUDE_DAILY_LIMIT === "0" ? 0 : Math.max(1, parseInt(process.env.CLAUDE_DAILY_LIMIT || "300", 10) || 300);
-const BUDGET_USD = Math.max(0, parseFloat(process.env.CLAUDE_BUDGET_USD || "4") || 0), DAILY_USD = Math.max(0.05, parseFloat(process.env.CLAUDE_DAILY_USD || "1") || 1);
-const SPEND_FILE = require("path").join(require("os").tmpdir(), "claude-spend-v1.json"), SPEND_KEY = "pft:claude:spend:v1";
-let SPEND = { total: 0, days: {}, calls: 0, since: Date.now() }, spendLoaded = false, spendSaveT = null;
-async function spendLoad() {
-  if (spendLoaded) return; spendLoaded = true;
-  try { const R = process.env.UPSTASH_REDIS_REST_URL, T = process.env.UPSTASH_REDIS_REST_TOKEN; if (R && T) { const j = await (await fetch(`${R}/get/${SPEND_KEY}`, { headers: { Authorization: `Bearer ${T}` }, signal: AbortSignal.timeout(8000) })).json(); if (j.result) { SPEND = { ...SPEND, ...JSON.parse(j.result) }; return; } } } catch {}
-  try { SPEND = { ...SPEND, ...JSON.parse(require("fs").readFileSync(SPEND_FILE, "utf8")) }; } catch {}
-}
-function spendSave() { clearTimeout(spendSaveT); spendSaveT = setTimeout(async () => { const body = JSON.stringify(SPEND); try { require("fs").writeFileSync(SPEND_FILE, body); } catch {}
-  try { const R = process.env.UPSTASH_REDIS_REST_URL, T = process.env.UPSTASH_REDIS_REST_TOKEN; if (R && T) await fetch(`${R}/set/${SPEND_KEY}`, { method: "POST", headers: { Authorization: `Bearer ${T}` }, body, signal: AbortSignal.timeout(8000) }); } catch {} }, 1500); }
-const spentToday = () => SPEND.days[etDayIso()] || 0;
-function etDayIso() { return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }); }
-function budgetView() { return { budget: BUDGET_USD, spent: +SPEND.total.toFixed(4), left: +Math.max(0, BUDGET_USD - SPEND.total).toFixed(4), today: +spentToday().toFixed(4), dailyCap: DAILY_USD, calls: SPEND.calls, since: SPEND.since }; }
-spendLoad();
-const usage = { day: "", count: 0 };
-const etDay = () => new Date().toLocaleDateString("en-US", { timeZone: "America/New_York" });
-function claudeUsed() { if (usage.day !== etDay()) { usage.day = etDay(); usage.count = 0; } return usage.count; }
-function spendOne() {
-  if (DAILY_LIMIT && BUDGET_USD - SPEND.total < 0.02) { const e = new Error(`Your $${BUDGET_USD.toFixed(2)} Claude budget is used up ($${SPEND.total.toFixed(2)} spent). Raise CLAUDE_BUDGET_USD in Render to keep going.`); e.code = "daily_limit"; throw e; }
-  if (DAILY_LIMIT && spentToday() >= DAILY_USD) { const e = new Error(`Today's Claude spending cap of $${DAILY_USD.toFixed(2)} is reached ($${(BUDGET_USD - SPEND.total).toFixed(2)} of your budget left). It resets at midnight Eastern.`); e.code = "daily_limit"; throw e; }
-  if (claudeUsed() >= DAILY_LIMIT) {
-    const e = new Error(DAILY_LIMIT ? `Daily Claude limit reached (${DAILY_LIMIT} requests). It resets at midnight Eastern, or raise CLAUDE_DAILY_LIMIT in Render.` : "Claude is turned off so the site costs $0. To turn it on, set CLAUDE_DAILY_LIMIT (for example 20) in Render's Environment settings.");
-    e.code = "daily_limit"; throw e;
-  }
-  usage.count++;
-}
-const perIp = new Map();
-const IP_HOURLY = Math.max(1, parseInt(process.env.CLAUDE_HOURLY_LIMIT || "40", 10) || 40);
-function ipAllowed(req) {
-  const ip = DM.clientIp(req.headers, req.socket.remoteAddress);
-  const now = Date.now(), list = (perIp.get(ip) || []).filter((t) => now - t < 3600e3);
-  if (list.length >= IP_HOURLY) return false;
-  list.push(now); perIp.set(ip, list);
-  if (perIp.size > 2000) perIp.clear();
-  return true;
-}
-async function anthropic(apiKey, body) {
-  spendOne();
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(90_000),
-  });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = (j.error && j.error.message) || `Anthropic API error ${res.status}`;
-    throw new Error(/credit balance/i.test(msg) ? "Your Anthropic credit balance is too low. Add credits at platform.claude.com/settings/billing." : msg);
-  }
-  // real cost of this call from the token counts Anthropic reports (prices per million tokens; override with env vars)
-  const u = j.usage || {};
-  const cost = ((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.1) * PRICE_IN / 1e6 + (u.output_tokens || 0) * PRICE_OUT / 1e6;
-  const st = costCtx.getStore(); if (st) st.cost += cost;
-  SPEND.total += cost; SPEND.calls++; const dk = etDayIso(); SPEND.days[dk] = (SPEND.days[dk] || 0) + cost;
-  for (const k of Object.keys(SPEND.days)) if (k < new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)) delete SPEND.days[k]; spendSave();
-  return j;
-}
-const PRICE_IN = +process.env.CLAUDE_PRICE_IN || 2, PRICE_OUT = +process.env.CLAUDE_PRICE_OUT || 10;
-const MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
-
-// Ask Claude can also DO things on the dashboard: build a portfolio or add holdings.
-// Simple text fields only (nested lists came back garbled from this model).
-const ACTION_TOOLS = [
-  {
-    name: "create_portfolio",
-    description: "Create a new portfolio on the user's dashboard. Use this whenever the user asks you to make, build or set up a portfolio for them. Pick real, liquid tickers that fit their request and today's data.",
-    input_schema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "short portfolio name, e.g. 'Aggressive Growth'" },
-        total: { type: "number", description: "total dollars to invest; use the amount the user gave, otherwise 10000" },
-        holdings: { type: "string", description: "comma-separated TICKER:PERCENT pairs that add up to 100, e.g. 'NVDA:15, MSFT:10, VOO:25'. Use Yahoo symbols (crypto like BTC-USD)." },
-        rationale: { type: "string", description: "2-4 sentences on why these picks and weights" },
-      },
-      required: ["name", "total", "holdings", "rationale"],
-    },
-  },
-  {
-    name: "add_holdings",
-    description: "Add holdings to the portfolio the user is currently viewing. Use when they ask to add stocks to their current/existing portfolio.",
-    input_schema: {
-      type: "object",
-      properties: {
-        holdings: { type: "string", description: "comma-separated TICKER:DOLLARS pairs, e.g. 'AAPL:1000, AMD:500'" },
-        rationale: { type: "string", description: "1-3 sentences on why" },
-      },
-      required: ["holdings", "rationale"],
-    },
-  },
-];
-function parsePairs(str) {
-  return String(str || "").split(/,(?!\d{3}(?!\d))|[;\n]+/).map((x) => x.trim()).filter(Boolean).map((x) => {
-    const m = x.match(/^\$?([A-Za-z0-9.\-^=]{1,12})\s*[:=\s]\s*\$?([\d.,]+)\s*%?$/);
-    return m ? { symbol: m[1].toUpperCase(), value: parseFloat(m[2].replace(/,/g, "")) } : null;
-  }).filter((x) => x && x.value > 0).slice(0, 40);
-}
-async function askWithActions(apiKey, prompt) {
-  const j = await anthropic(apiKey, {
-      model: MODEL, max_tokens: 4000, tools: ACTION_TOOLS, tool_choice: { type: "auto" },
-      system:
-        "You are a sharp, balanced investing assistant inside one person's personal stock dashboard. Use the data provided plus general market knowledge, " +
-        "cite specific numbers and headlines, and be honest about uncertainty. This is an opinion, not financial advice. " +
-        "You can take actions: when the user asks you to make/build/create a portfolio, CALL create_portfolio (don't just describe one); if they ask for several portfolios, call it once per portfolio in the same reply. " +
-        "When they ask to add stocks to their current portfolio, CALL add_holdings. Otherwise just answer. " +
-        "Always also write a short plain-text reply (no markdown headings, '- ' bullets are fine, under 220 words).",
-      messages: [{ role: "user", content: prompt }],
-  });
-  const text = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
-  const actions = [];
-  for (const tu of (j.content || []).filter((b) => b.type === "tool_use").slice(0, 4)) {
-    const pairs = parsePairs(tu.input && tu.input.holdings);
-    if (!pairs.length) continue;
-    if (tu.name === "create_portfolio") {
-      const sum = pairs.reduce((a, b) => a + b.value, 0) || 1;
-      actions.push({ type: "create_portfolio", name: String(tu.input.name || "Claude's portfolio").slice(0, 40), total: Math.max(1, +tu.input.total || 10000),
-        holdings: pairs.map((p) => ({ symbol: p.symbol, pct: (p.value / sum) * 100 })), rationale: tu.input.rationale || "" });
-    } else if (tu.name === "add_holdings") {
-      actions.push({ type: "add_holdings", holdings: pairs.map((p) => ({ symbol: p.symbol, amount: p.value })), rationale: tu.input.rationale || "" });
-    }
-  }
-  const answer = text || actions.map((x) => x.rationale).filter(Boolean).join("\n\n") || "Done.";
-  return { answer, action: actions[0] || null, actions };
-}
-
-// Free-form question, with the viewer's watchlist / portfolio as context
-// Same prompt as ask(), answered by free Gemini in plain text
-async function askGemini(body) { return ask(null, body, true); }
-async function ask(apiKey, body, viaGemini = false) {
+async function askGemini(body) {
   const question = String(body.question || "").slice(0, 1000);
   if (!question.trim()) throw new Error("Ask a question first");
   const holdings = (Array.isArray(body.holdings) ? body.holdings : []).slice(0, 40)
@@ -1209,11 +1038,8 @@ async function ask(apiKey, body, viaGemini = false) {
   const today = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", dateStyle: "full" });
   const ctx = String(body.context || "").slice(0, 6000);
   const prompt = `Today is ${today}.\n\n${ctx ? "WHAT I'M LOOKING AT ON MY DASHBOARD RIGHT NOW\n" + ctx + "\n\n" : ""}MARKET\n${idx.map(qline).join("\n")}\n\nWATCHED / HELD STOCKS\n${syms.map(qline).join("\n")}\n\nMY PORTFOLIO\n${port}\n\n${SPIDER ? (() => { const c = SPIDER.promptContext(syms); return c ? "SPIDER RESEARCH (THE WEB)\n" + c + "\n\n" : ""; })() : ""}LATEST HEADLINES\n${news.items.slice(0, 40).map((i) => `- [${SOURCES[i.source].name}] ${i.title}`).join("\n")}\n\nMY QUESTION\n${question}`;
-  if (viaGemini) {
-    const answer = await gemini({ system: "You are a sharp, balanced investing assistant inside one person's personal stock dashboard. Use the data provided plus general market knowledge, cite specific numbers and headlines, and be honest about uncertainty. This is an opinion, not financial advice. Write a short plain-text reply (no markdown headings, '- ' bullets are fine, under 220 words).", text: prompt, maxTokens: 900 });
-    return { answer, action: null, actions: [], model: `Gemini (${GEM_STATE.model}, free tier)`, generated: Date.now() };
-  }
-  return { ...(await askWithActions(apiKey, prompt)), model: MODEL, generated: Date.now() };
+  const answer = await gemini({ system: "You are a sharp, balanced investing assistant inside one person's personal stock dashboard. Use the data provided plus general market knowledge, cite specific numbers and headlines, and be honest about uncertainty. This is an opinion, not financial advice. Write a short plain-text reply (no markdown headings, '- ' bullets are fine, under 220 words).", text: prompt, maxTokens: 900 });
+  return { answer, action: null, actions: [], model: `Gemini (${GEM_STATE.model}, free tier)`, generated: Date.now() };
 }
 
 function readBody(req, max = 1_000_000) {
@@ -1781,7 +1607,7 @@ async function syncPut(code, doc) {
 }
 
 // ---------------------------------------------------------------- AI vs. S&P 500 (free rules-based paper-trading bot)
-// A $10,000 paper account that trades on its own all day, every trading day, with no Claude API calls.
+// A $10,000 paper account that trades on its own all day, every trading day, using fixed rules.
 // Every 10 minutes while the market is open it re-scores ~70 stocks using what the rest of the site shows:
 //   analyst consensus (Best Buys scan) 30% · 3-month momentum 20% · trend vs 50/200-day averages 20%
 //   · news sentiment from the site's feeds, trending stories and each stock's own headlines 20%
@@ -2627,7 +2453,7 @@ const coachPlanStore = () => (coachPlanStoreV = coachPlanStoreV || paperStore("c
 // obey, and they outrank the Coach's own fixes. Free rule-based interpreter, no AI model. Saved with the Coach's plan.
 const CO = require("./coach-orders-core.js");
 // Google Gemini, free tier (GEMINI_API_KEY from Google AI Studio, no card). Used to read the owner's plain English in the
-// Coach chat and to answer questions, and by the Research Assistant when no Claude key is set. A daily cap keeps it well
+// Coach chat and to answer questions, and by the Research Assistant for source-linked questions. A daily cap keeps it well
 // inside the free quota; with billing off on the Google project it cannot cost anything.
 const GEM = require("./gemini-core.js");
 const GEMINI_KEY = process.env.GEMINI_API_KEY || "";
@@ -5258,15 +5084,10 @@ async function webRoute(req, res, u) {
   }
   if (p === "ask" && req.method === "POST") {
     let b = {}; try { b = await readBody(req); } catch {}
-    let claudeFn = null;
-    if (b.useClaude && process.env.ANTHROPIC_API_KEY) { // optional, spends credits: same password gate and caps as every other Claude feature
-      const g = claudeGate(req, req.headers["x-claude-pass"]); if (g) return send(res, ...g);
-      if (!ipAllowed(req)) return send(res, 429, { error: "Hourly Claude limit reached." });
-      claudeFn = async (prompt) => { const j = await anthropic(process.env.ANTHROPIC_API_KEY, { model: MODEL, max_tokens: 900, system: "You are a careful financial research assistant. Use only the evidence given. Cite as [n]. Never invent numbers.", messages: [{ role: "user", content: prompt }] }); return (j.content || []).filter((x) => x.type === "text").map((x) => x.text).join(""); };
-    }
-    let opts = { claude: claudeFn };
-    if (!claudeFn && GEMINI_KEY) // free Gemini writes the answer from the cited evidence (and handles plain-English questions)
-      opts = { claude: (prompt) => gemini({ system: "You are a careful financial research assistant. Use only the evidence given. Cite as [n]. Never invent numbers.", text: prompt, maxTokens: 900 }), modelName: "gemini", general: true };
+    const opts = GEMINI_KEY ? {
+      narrate: (prompt) => gemini({ system: "You are a careful financial research assistant. Use only the evidence given. Cite as [n]. Never invent numbers.", text: prompt, maxTokens: 900 }),
+      modelName: "gemini", general: true,
+    } : {};
     try { return send(res, 200, { ...(await SPIDER.ask(String(b.question || "").slice(0, 600), opts)), ai: geminiInfo() }); }
     catch (e) { return send(res, 502, { error: String(e.message || e) }); }
   }
@@ -5330,7 +5151,7 @@ async function systemHealth() {
   const red = (l) => (l || []).map((e) => ({ t: e.t, e: redact(e.e) }));
   return {
     now: Date.now(), deployed: { commit: process.env.RENDER_GIT_COMMIT || null, node: process.version, startedAt: hv.started, uptimeSec: hv.uptimeSec },
-    config: { finnhub: !!FINNHUB, durableStorage: !!(UP_URL && UP_TOKEN), claudeDailyLimit: DAILY_LIMIT, spider: !!SPIDER, secUserAgent: !!process.env.SEC_USER_AGENT },
+    config: { finnhub: !!FINNHUB, durableStorage: !!(UP_URL && UP_TOKEN), spider: !!SPIDER, secUserAgent: !!process.env.SEC_USER_AGENT },
     sources: hv.sources, errors: hv.errors,
     freshness: { quotes: await integrityStatus(), news: { at: feedAt || null }, macro: macro && macro.data ? { at: macro.at, complete: !!macro.data.complete } : null, sec: { lastOk: sec ? sec.lastOk : null, lastFail: sec ? sec.lastFail : null }, analystScan: { rated: Object.keys(BB.ratings || {}).length, universe: (BB.universe || []).length } },
     scheduler: st ? { state: st.state, running: st.running ? st.running.label : null, lastTick: st.scheduler.lastTick, error: st.scheduler.error ? redact(st.scheduler.error) : null, jobsToday: st.stats.jobs, errorsToday: st.stats.errors, queued: st.queued, budget: st.stats.budget, memory: st.stats.memory, storage: st.storage.backend, durable: st.storage.durable, nextBriefing: st.scheduler.nextBriefing,
@@ -5376,9 +5197,8 @@ function parseList(v, max) {
 const zlib = require("zlib");
 const STATIC_GZ = new Map(); // file -> {mtime, raw, gz, etag}
 function send(res, code, body, type = "application/json", extra = {}) {
-  const st = costCtx.getStore();
   let buf = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
-  const h = { ...SEC_HEADERS, "Content-Type": type, "Cache-Control": "no-store", ...(st && st.cost > 0 ? { "X-Api-Cost": st.cost.toFixed(6) } : {}), ...extra };
+  const h = { ...SEC_HEADERS, "Content-Type": type, "Cache-Control": "no-store", ...extra };
   const ae = String((res.req && res.req.headers["accept-encoding"]) || "");
   if (!h["Content-Encoding"] && /json|text|javascript|svg|xml/.test(type) && buf.length > 1024 && /\bgzip\b/.test(ae)) {
     buf = zlib.gzipSync(buf, { level: 6 }); h["Content-Encoding"] = "gzip"; h.Vary = "Accept-Encoding";
@@ -5412,10 +5232,10 @@ function handleDashboard(req, res) {
 }
 
 http
-  .createServer((req, res) => costCtx.run({ cost: 0 }, () => handleDashboard(req, res)))
+  .createServer((req, res) => handleDashboard(req, res))
   .listen(PORT, DEPLOY.host, () => console.log(`${DEPLOY.mode === "hq" ? "Bot HQ" : "Market Desk"} (${DEPLOY.mode || "legacy"} mode) running at http://${DEPLOY.host || "localhost"}:${PORT}`));
 if (DEPLOY.hqPort && DEPLOY.hqPort !== +PORT) {
-  http.createServer((req, res) => costCtx.run({ cost: 0 }, () => handle(req, res)))
+  http.createServer((req, res) => handle(req, res))
     .on("error", (e) => console.error("Bot HQ couldn't start on port " + DEPLOY.hqPort + ": " + e.message))
     .listen(DEPLOY.hqPort, DEPLOY.host, () => console.log(`Bot HQ running at http://${DEPLOY.host}:${DEPLOY.hqPort}`));
 }
@@ -5572,7 +5392,7 @@ async function handle(req, res) {
           const out = MYT.setBrackets(st, sym, { stop: b.stop, target: b.target }, ref); if (out.ok) await mtStore.set("book", st); return out; }); return send(res, r.ok ? 200 : 400, r); }
         catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
       if (u.pathname === "/api/mytrader/cancel" && req.method === "POST") { const b = await readBody(req, 4000).catch(() => null); try { const ok = await mtLocked(async () => { const st = await mtLoad(); const did = MYT.cancel(st, String(b && b.id || "")); if (did) await mtStore.set("book", st); return did; }); return send(res, ok ? 200 : 404, ok ? { ok: true } : { error: "No waiting order with that id." }); } catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
-      if (u.pathname === "/api/ai/ask" && req.method === "POST") { // free Gemini only (Claude never runs on the public server)
+      if (u.pathname === "/api/ai/ask" && req.method === "POST") {
         if (!GEMINI_KEY) return send(res, 401, { error: "no_key" });
         try { return send(res, 200, await askGemini(await readBody(req))); } catch (e) { return send(res, e.code === "cap" ? 429 : 502, { error: String(e.message || e) }); }
       }
@@ -5644,25 +5464,6 @@ async function handle(req, res) {
         // the owner's intraday charts also get overnight bars (8 PM–4 AM ET) from Robinhood; never for visitors
         return send(res, 200, isOwner(req) ? await rhChart(s, h, u.searchParams.get("interval")).catch(() => h) : h);
       }
-      if (u.pathname === "/api/unlock" && req.method === "POST") {
-        let pw = ""; try { pw = (await readBody(req)).password; } catch {}
-        const g = claudeGate(req, String(pw || ""));
-        return g ? send(res, ...g) : send(res, 200, { ok: true });
-      }
-      if (u.pathname === "/api/ask" && req.method === "POST") {
-        const key = process.env.ANTHROPIC_API_KEY;
-        // no Claude key here and no Gemini key on this laptop: the free Gemini key lives on the bot server, so ask it there
-        if (!key && !GEMINI_KEY && DEPLOY.mode === "local" && DEPLOY.remoteReady) return proxyToPublic(req, res, { pathname: "/api/ai/ask", search: "" });
-        if (!key && GEMINI_KEY) { // free Gemini answers (no portfolio-building actions; those need Claude's tool calls)
-          if (!ipAllowed(req)) return send(res, 429, { error: "Hourly AI limit reached. Try again a bit later." });
-          try { return send(res, 200, await askGemini(await readBody(req))); } catch (e) { return send(res, e.code === "cap" ? 429 : 502, { error: String(e.message || e) }); }
-        }
-        if (!key) return send(res, 401, { error: "no_key" });
-        { const g = claudeGate(req, req.headers["x-claude-pass"]); if (g) return send(res, ...g); }
-        if (!ipAllowed(req)) return send(res, 429, { error: "Hourly Claude limit reached (safety cap to protect your credits). Try again a bit later." });
-        try { return send(res, 200, await ask(key, await readBody(req))); }
-        catch (e) { return send(res, e.code === "daily_limit" ? 429 : 502, { error: String(e.message || e) }); }
-      }
       if (u.pathname === "/api/instrument") {
         const sym = parseList(u.searchParams.get("symbol"), 1)[0]; if (!sym) return send(res, 400, { error: "symbol required" });
         try { return send(res, 200, await instrumentView(sym)); } catch (e) { return send(res, 502, { error: String(e.message || e) }); }
@@ -5714,12 +5515,13 @@ async function handle(req, res) {
           }
         } catch (e) { return send(res, 502, { error: String(e.message || e) }); }
       }
-      if (u.pathname === "/api/health") return send(res, 200, { ok: true, mode: DEPLOY.mode || "legacy", duty: { on: onDuty(), hours: workdayOnly ? "Mon–Fri 6:00 AM–5:00 PM ET" : "24/7" }, hqUrl: isOwner(req) ? (DEPLOY.hqPort ? `http://127.0.0.1:${DEPLOY.hqPort}/` : DEPLOY.ownerSite ? "/hq" : process.env.HQ_URL || null) : null, serverKey: !!process.env.ANTHROPIC_API_KEY, claudeUsedToday: claudeUsed(), claudeDailyLimit: DAILY_LIMIT, claudeBudget: budgetView(), durableSync: !!(UP_URL && UP_TOKEN), streaming: typeof WebSocket !== "undefined", stocksStreaming: !!FINNHUB, feeds: { yahoo: YGATE.stats(), coinbase: cb.open }, streamConnected: live.open, streamTradeAt: live.providerTradeAt, web: SPIDER ? { on: true, durable: !!(UP_URL && UP_TOKEN) } : { on: false } });
+      if (u.pathname === "/api/health") return send(res, 200, { ok: true, mode: DEPLOY.mode || "legacy", duty: { on: onDuty(), hours: workdayOnly ? "Mon–Fri 6:00 AM–5:00 PM ET" : "24/7" }, hqUrl: isOwner(req) ? (MAIN_HQ ? "/hq" : process.env.HQ_URL || null) : null, durableSync: !!(UP_URL && UP_TOKEN), streaming: typeof WebSocket !== "undefined", stocksStreaming: !!FINNHUB, feeds: { yahoo: YGATE.stats(), coinbase: cb.open }, streamConnected: live.open, streamTradeAt: live.providerTradeAt, web: SPIDER ? { on: true, durable: !!(UP_URL && UP_TOKEN) } : { on: false } });
       // The dashboard is owner-only.
       const owner = isOwner(req);
       const go = (loc, extra = {}) => send(res, 302, "", "text/plain", { Location: loc, ...extra });
       { const to = DM.pageRedirect(DEPLOY.mode, u.pathname, DEPLOY.ownerSite); if (to) return go(to); }
-      if (DEPLOY.ownerSite && u.pathname === "/hq") return owner ? serveFile(req, res, path.join(PUBLIC, "hq.html")) : go("/login"); // Bot HQ on the same site
+      if (MAIN_HQ && u.pathname === "/hq/") return go("/hq");
+      if (MAIN_HQ && u.pathname === "/hq") return owner ? serveFile(req, res, path.join(PUBLIC, "hq.html")) : go("/login"); // Bot HQ on the same site
       if (u.pathname === "/login") return owner ? go("/") : send(res, 200, LOGIN_HTML, "text/html; charset=utf-8");
       if (u.pathname === "/logout") return go("/login", { "Set-Cookie": "md_owner=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" });
       if (u.pathname === "/sp500.json") return send(res, 200, { ...SP500_META, rows: SP500 }, "application/json", { "Cache-Control": "public, max-age=3600" });

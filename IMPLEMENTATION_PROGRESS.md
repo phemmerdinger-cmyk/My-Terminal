@@ -3,6 +3,12 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+- Removed the Claude interface, billing indicators, and provider calls. The source-linked Research Assistant and its optional free Gemini path remain available.
+### Market Desk redesign (2026-12-09)
+- Markets Overview combines an interactive chart, cross-asset quotes, the existing watchlist, SEC fundamentals, U.S. economic releases, and headlines. Expanded market details contain earnings, movers, portfolio context, and the cross-asset tables. Existing `#terminal` links open Overview.
+- Markets, Research, and Portfolio share a compact page picker. Quant Lab, Backtest Lab, and Research Assistant are grouped under Research. The paper-trading comparison is grouped under Portfolio. Page hashes stay compatible.
+- Trade Desk and Bot HQ are owner-only destinations in Portfolio and use same-tab navigation. Both return to Market Desk through their existing links. Other desk tools sit in the footer. Trader strategies, orders, schedules, and storage are unchanged.
+
 - Doctor fix (2026-12-07): `/api/pub/events` no longer crashes (502 "reading 'cik'") for symbols that aren't SEC filers; it answers "Not an SEC filer" with no events (`sec-events-core.js`, tested). Fixes #87.
 - Doctor fix (2026-12-07): the owner's 1D chart after a weekend or holiday (e.g. Monday 4 AM ET) keeps the previous session's bars instead of showing only a few minutes (`market-data-core.last24h`, tested). Fixes #89.
 - Doctor (2026-12-04): a single 502/503/504 seen by the browser (the server restarting after a push redeploys it) no longer files a GitHub issue; gateway errors are filed only when they repeat 3+ times in an hour (`doctor-core.checkClient`, tested). Closes #84–#86.

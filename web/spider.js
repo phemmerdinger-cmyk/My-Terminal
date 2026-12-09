@@ -1105,7 +1105,7 @@ function createSpider(deps) {
     const reasons = parts.sort((a, b) => (score < 0 ? a[0] - b[0] : b[0] - a[0])).slice(0, 5).map((x) => x[1]);
     return { sym, score: r2(score), n: ds.length, conf: r2(clamp(w / 3, 0, 1)), reasons, basis: o.trader ? "insider trades, earnings-release tone and sector news patterns (inputs the bot doesn't already score)" : "all directional Analyst findings from the last 7 days" };
   }
-  // The full structured research packet AI Trader, the Claude Predictor and the UI use for one stock.
+  // The full structured research packet AI Trader and the UI use for one stock.
   function packet(symIn) {
     const s = String(symIn || "").toUpperCase(), all = discFor(s, 120), recent = all.filter((d) => d.u >= now() - 14 * DAY);
     const pick = (cats, list = recent) => list.filter((d) => cats.includes(d.cat));
@@ -1141,7 +1141,7 @@ function createSpider(deps) {
     return { adj, note: Math.abs(adj) >= 0.01 ? `Analyst: ${sg.reasons[0].replace(/^[▲▼] /, "")}` : null, signal: sg };
   }
   const traderView = () => ({ at: ST.trader ? ST.trader.at : null, held: ST.trader ? ST.trader.held : traderHeld(), packets: ST.trader ? ST.trader.packets : {}, riskOff: ST.trader ? ST.trader.riskOff : null, stress: ST.trader ? ST.trader.stress : null });
-  // compact text block for Claude prompts (predictor / Ask Claude)
+  // compact text block for the market research prompts
   function promptContext(syms, max = 1800) {
     const out = [];
     for (const s of syms.slice(0, 12)) {

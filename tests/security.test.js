@@ -7,7 +7,7 @@ const path = require("node:path");
 const PORT = 3990 + Math.floor(Math.random() * 9), BASE = `http://127.0.0.1:${PORT}`;
 let srv;
 before(async () => {
-  srv = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], { env: { ...process.env, PORT: String(PORT), SITE_PASSWORD: "test-site-password-123", FINNHUB_API_KEY: "", ANTHROPIC_API_KEY: "" }, stdio: "ignore" });
+  srv = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], { env: { ...process.env, PORT: String(PORT), SITE_PASSWORD: "test-site-password-123", HQ_URL: "", FINNHUB_API_KEY: "", ANTHROPIC_API_KEY: "obsolete-test-setting" }, stdio: "ignore" });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + "/api/health"); return; } catch { await new Promise((r) => setTimeout(r, 200)); } }
   throw new Error("server did not start");
 });
@@ -52,7 +52,24 @@ test("wrong-password lockout after 8 tries", async () => {
   let last; for (let i = 0; i < 9; i++) last = await fetch(BASE + "/api/login", { method: "POST", headers: h, body });
   assert.equal(last.status, 429);
 });
-test("Bot HQ recurring work is private and Claude predictions are retired", async () => {
+test("Trade Desk and Bot HQ are private pages on the Market Desk origin", async () => {
+  for (const route of ["/trade", "/hq"]) {
+    const response = await get(route);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "/login");
+    assert.equal((await get(route + ".html")).status, 404);
+  }
+  assert.equal((await (await get("/api/health")).json()).hqUrl, null);
+  const cookie = (await login("test-site-password-123")).headers.get("set-cookie").split(";")[0];
+  assert.equal((await (await get("/api/health", { cookie })).json()).hqUrl, "/hq");
+  assert.equal((await get("/hq/", { cookie })).headers.get("location"), "/hq");
+  for (const [route, title] of [["/trade", "Trade Desk"], ["/hq", "Bot HQ"]]) {
+    const response = await get(route, { cookie });
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), new RegExp("<title>[^<]*" + title));
+  }
+});
+test("Bot HQ recurring work is private and predictions are retired", async () => {
   assert.equal((await get("/api/hq/desk-work")).status, 401);
   const cookie = (await login("test-site-password-123")).headers.get("set-cookie").split(";")[0];
   const response = await get("/api/hq/desk-work", { cookie });
@@ -77,11 +94,19 @@ test("index.html can't be fetched directly around the login", async () => {
   assert.equal((await get("/index.html")).status, 302);
   assert.equal((await get("/../server.js")).status === 200, false);
 });
-test("Claude spending is capped by a dollar budget (default $4, $1/day) and needs the password", async () => {
-  const j = await (await get("/api/health")).json();
-  assert.ok(j.claudeBudget, "budget reported"); assert.equal(j.claudeBudget.budget, 4); assert.equal(j.claudeBudget.dailyCap, 1);
-  assert.ok(j.claudeBudget.left <= j.claudeBudget.budget);
-  const r = await fetch(BASE + "/api/ask", { redirect: "manual", method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); assert.ok([302, 401, 403].includes(r.status), "visitors can't spend credits: " + r.status);
+test("retired Claude endpoints and controls stay unavailable even with old settings", async () => {
+  const cookie = (await login("test-site-password-123")).headers.get("set-cookie").split(";")[0];
+  for (const route of ["/api/ask", "/api/unlock"]) {
+    const r = await fetch(BASE + route, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: "{}" });
+    assert.equal(r.status, 404, route);
+    assert.equal(r.headers.get("x-api-cost"), null);
+  }
+  const health = await (await get("/api/health", { cookie })).json();
+  assert.equal(health.ok, true);
+  assert.ok(!Object.keys(health).some((key) => /claude|serverKey/i.test(key)));
+  const html = await (await get("/", { cookie })).text();
+  assert.doesNotMatch(html, /Ask Claude|id="(?:clSwitch|acFab|anClaudeBtn)"/i);
+  assert.match(html, /Research Assistant/);
 });
 test("the data-integrity status is owner-only and honest when sources are unreachable", async () => {
   assert.equal((await get("/api/pub/integrity/status")).status, 401);

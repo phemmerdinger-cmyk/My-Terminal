@@ -35,7 +35,7 @@ ENVFILE=$(mktemp); trap 'rm -f "$ENVFILE"' EXIT
 if [ "${UPD,,}" = "y" ]; then
   say "Paste each value from Render (press Enter to leave one empty). Typing is hidden."
   echo "MODE=public" >>"$ENVFILE"; echo "PORT=3000" >>"$ENVFILE"
-  for K in SITE_PASSWORD DESK_TOKEN FINNHUB_API_KEY GEMINI_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN SEC_USER_AGENT GITHUB_TOKEN ANTHROPIC_API_KEY CLAUDE_PASSWORD_HASH; do
+  for K in SITE_PASSWORD DESK_TOKEN FINNHUB_API_KEY GEMINI_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN SEC_USER_AGENT GITHUB_TOKEN; do
     read -rsp "$K: " V; echo; [ -n "$V" ] && printf '%s=%s\n' "$K" "$V" >>"$ENVFILE"
   done
 fi

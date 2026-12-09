@@ -6,7 +6,7 @@ const HOSTS = [
   [/finance\.yahoo\.com|yahoo\.com/, "Yahoo Finance"], [/news\.google\.com/, "Google News"], [/cnbc\.com/, "CNBC"], [/seekingalpha\.com/, "Seeking Alpha"],
   [/dj\.com|wsj\.com/, "Wall Street Journal"], [/morningstar\.com/, "Morningstar"], [/sec\.gov/, "SEC EDGAR"], [/fred\.stlouisfed\.org/, "FRED (St. Louis Fed)"],
   [/finnhub\.io/, "Finnhub"], [/federalreserve\.gov/, "Federal Reserve"], [/bls\.gov/, "Bureau of Labor Statistics"], [/treasury\.gov|fiscaldata/, "U.S. Treasury"],
-  [/newyorkfed\.org/, "New York Fed"], [/umich\.edu/, "University of Michigan"], [/reddit\.com/, "Reddit"], [/anthropic\.com/, "Anthropic (Claude)"], [/upstash\.io/, "Upstash Redis"], [/api\.github\.com/, "GitHub"],
+  [/newyorkfed\.org/, "New York Fed"], [/umich\.edu/, "University of Michigan"], [/reddit\.com/, "Reddit"], [/upstash\.io/, "Upstash Redis"], [/api\.github\.com/, "GitHub"],
 ];
 function hostLabel(url) { let h = ""; try { h = new URL(url).hostname; } catch { h = String(url || "?"); } const m = HOSTS.find(([re]) => re.test(h)); return m ? m[1] : h.replace(/^www\./, ""); }
 function redact(s) {

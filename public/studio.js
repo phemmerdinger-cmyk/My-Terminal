@@ -60,7 +60,7 @@
       <section id="mdsQuant" data-mspanel="quant" class="mds-panel" hidden>
         <div class="mds-intro"><h2>Quant Validation Audit</h2><p>Read your actual saved Backtest Lab experiments and their assumptions. Validation flags are descriptive, not statistical proof of future returns.</p></div><div class="mds-toolbar"><button type="button" data-msgo="backtest">Run a new backtest</button><button type="button" data-msgo="quant">Open Monte Carlo / factors</button></div><div id="mdsQuantOut"></div></section>
       <section id="mdsAsk" data-mspanel="ask" class="mds-panel" hidden>
-        <div class="mds-intro"><h2>Market Research Assistant</h2><p>Ask questions about market developments, holdings, or financial research using available source-linked evidence. This assistant is <b>rules-based</b>, not a paid AI model; Claude is not called and the feature costs $0 in model usage.</p></div>
+        <div class="mds-intro"><h2>Market Research Assistant</h2><p>Ask questions about market developments, holdings, or financial research using available source-linked evidence. The assistant uses rules-based research with citations and can use free Gemini when configured.</p></div>
         <div class="mds-ask-suggestions">${["What are the biggest risks facing my investments?","What has changed about NVDA this month?","What major risks are emerging in the market today?","What is the AI Trader reading from research?"].map((s,i)=>`<button type="button" data-msquestion="${i}">${clean(s)}</button>`).join("")}</div>
         <form id="mdsAskForm" class="mds-ask"><textarea id="mdsQuestion" rows="3" maxlength="600" placeholder="Ask about holdings, companies, filings or market risks…" required></textarea><button type="submit">Research answer</button></form>
         <div id="mdsAskOut" role="status" aria-live="polite"></div></section>
@@ -321,8 +321,8 @@
     const q=String(question || "").trim().slice(0,600); if (!q) return;
     out.textContent="Analyst is checking saved research and citations…";
     try{
-      const r=await api("/api/web/ask",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:q,useClaude:false})});
-      out.innerHTML = '<div class="mds-answer"><h3>Research Answer <small>'+(r.mode==="gemini"?"written by Gemini (free) "+(r.citations&&r.citations.length?"from the cited evidence":"· no stored research matched, so no live data"):r.mode==="claude"?"written by Claude (uses credits)":"rules-based · $0 model cost")+'</small></h3><pre id="mdsAnswerText"></pre><div id="mdsAnswerCites"></div></div>';
+      const r=await api("/api/web/ask",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({question:q})});
+      out.innerHTML = '<div class="mds-answer"><h3>Research Answer <small>'+(r.mode==="gemini"?"written by Gemini (free) "+(r.citations&&r.citations.length?"from the cited evidence":"· no stored research matched, so no live data"):"rules-based · $0 model cost")+'</small></h3><pre id="mdsAnswerText"></pre><div id="mdsAnswerCites"></div></div>';
       byId("mdsAnswerText").textContent=r.answer || "No sourced answer available.";
       const c=byId("mdsAnswerCites");
       if(r.citations && r.citations.length)c.innerHTML='<h4>Evidence Cited</h4>'+r.citations.slice(0,12).map((d,i)=>`<div class="mds-cite">[${i+1}] ${clean(d.headline || d.title || d.id || "Finding")}${(d.sources||[]).filter((s)=>link(s.url)).slice(0,2).map((s)=>` · <a href="${clean(s.url)}" target="_blank" rel="noopener noreferrer">${clean(s.name)}</a>`).join("")}</div>`).join("");

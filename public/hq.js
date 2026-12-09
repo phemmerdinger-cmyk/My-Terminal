@@ -682,7 +682,7 @@
         found: scout[0] && scout[0].summary ? scout[0].summary : "No scout report yet.", next: "Scans its research feeds about twice a day." },
       { id: "fixer", name: "CODE FIXER", role: "engineer · fixes the code bugs the Head of Finance files",
         now: D.gh ? (openIss.length ? `${openIss.length} bug${openIss.length > 1 ? "s" : ""} waiting` : "No open bugs") : "Checking GitHub…",
-        why: "A scheduled Claude Code job in the cloud (on your Claude plan, never inside the website). It reads the bug reports the Head of Finance files on GitHub, fixes the code with a test, and pushes only when every test passes.",
+        why: "The Code Fixer tracks reported issues and follow-up changes on GitHub.",
         found: gh.fixes && gh.fixes[0] ? `Last fix: ${gh.fixes[0].msg}` : "No fixes needed yet.", next: "Weekdays at 10:30 AM, 1:30 PM and 4:30 PM ET." },
     ];
   }
@@ -722,13 +722,13 @@
       return aboutCard(a) + (b ? card("Today's brief", `<div class="dim mono" style="font-size:10px;letter-spacing:.14em">WHAT CAME IN OVERNIGHT</div>${(b.overnight || []).slice(0, 10).map((d) => `<div class="row"><span>${h(d.headline)}</span></div>`).join("") || '<div class="note">Nothing new since the close.</div>'}
         <div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">PLANS FOR THE OPEN</div>${(b.plans || []).map((p) => `<div class="row"><span>${h(p.bot)}</span><span class="muted">${p.orders.length ? p.orders.slice(0, 6).map((o) => `${h(o.side)} ${h(o.sym)}`).join(", ") : h(p.empty)}</span></div>`).join("")}
         <div class="dim mono" style="font-size:10px;letter-spacing:.14em;margin-top:10px">RISK FLAGS</div>${(b.flags || []).map((x) => `<div class="row"><span class="${x.level === "high" ? "down" : x.level === "med" ? "or" : ""}">${h(x.text)}</span></div>`).join("") || '<div class="note">None this morning.</div>'}`) : card("Today's brief", '<div class="empty">Not ready yet.</div>')); }
-    if (a.id === "research") return aboutCard(a) + card("How to use it", '<div class="note">Open Market Desk → AI Lab → Research Assistant and ask anything: "why is NVDA down today?", "compare MSFT and GOOGL margins", "what do my bots hold?". Answers use the site\'s live quotes, news and filings.</div><div style="margin-top:8px"><a class="btn" href="/" target="_blank" rel="noopener">Open Market Desk</a></div>');
+    if (a.id === "research") return aboutCard(a) + card("How to use it", '<div class="note">Open Market Desk → Research → Pages → Research Assistant and ask anything: "why is NVDA down today?", "compare MSFT and GOOGL margins", "what do my bots hold?". Answers use the site\'s live quotes, news and filings.</div><div style="margin-top:8px"><a class="btn" href="/#studio-ask">Open Research Assistant</a></div>');
     if (a.id === "scout") { const sp = D.spider || {}, jobs = (sp.recent || []).filter((j) => j.type === "strategy_scout" || /strateg/i.test(j.label || "")).slice(0, 12);
       return aboutCard(a) + card("Its runs", jobs.length ? jobs.map((j) => `<div class="row" style="display:block"><span class="mono dim">${h(when(j.started))}</span> ${h(j.label)}${j.summary ? `<div class="note">${h(j.summary)}</div>` : ""}</div>`).join("") : '<div class="empty">No strategy-scout run in the Analyst\'s recent jobs.</div>'); }
     if (a.id === "fixer") { const g = D.gh;
       return aboutCard(a) + (!g ? card("Its work", '<div class="empty">Loading from GitHub…</div>') : card("Bug reports it works on <em>· from the Head of Finance</em>", (g.issues || []).length ? g.issues.map((i) => `<div class="row"><span><span class="tag ${i.state === "open" ? "warn" : "ok"}">${i.state === "open" ? "OPEN" : "FIXED"}</span> <a href="${h(i.url)}" target="_blank" rel="noopener">#${i.n}</a> ${h(i.title.replace(/^\[doctor\] /, ""))}</span><span class="mono dim">${h(when(i.closed || i.at))}</span></div>`).join("") : '<div class="note">No bug reports filed yet. That means the Head of Finance hasn\'t found anything it couldn\'t fix itself.</div>')
         + card("Fixes it pushed", (g.fixes || []).length ? g.fixes.map((c) => `<div class="row"><span><a href="${h(c.url)}" target="_blank" rel="noopener" class="mono">${h(c.sha)}</a> ${h(c.msg)}</span><span class="mono dim">${h(when(c.at))}</span></div>`).join("") : '<div class="note">No fixes needed yet.</div>')
-        + `<div class="note" style="margin-top:8px">Manage its schedule at <a href="https://claude.ai/code/routines" target="_blank" rel="noopener">claude.ai/code/routines</a>.${g.err ? " GitHub couldn't be reached just now." : ""}</div>`); }
+        + (g.err ? `<div class="note" style="margin-top:8px">GitHub couldn't be reached just now.</div>` : "")); }
     return null;
   }
   function coachAgent() {

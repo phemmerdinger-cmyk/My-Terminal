@@ -93,5 +93,5 @@ test("navigation loads Studio core before UI and opens the appropriate page",()=
   assert.ok(G.indexOf("/studio-core.js") < G.indexOf("/studio.js"));
   assert.ok(html.includes('if(STUDIO_ROUTES[t]&&typeof studioOpen==="function"){ studioOpen();'));
   assert.ok(html.includes('if(t==="studio") t="studio-strategies";'), "old #studio links still work");
-  assert.ok(ui.includes('useClaude:false'));
+  assert.ok(ui.includes('body:JSON.stringify({question:q})'));
 });

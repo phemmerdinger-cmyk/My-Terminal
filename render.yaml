@@ -7,8 +7,6 @@ services:
     startCommand: "node server.js"
     healthCheckPath: /api/health
     envVars:
-      - key: ANTHROPIC_API_KEY
-        sync: false
       - key: FINNHUB_API_KEY
         sync: false
       # Free AI for the Coach chat and Research Assistant: a Google AI Studio key (no card). Keep billing off.

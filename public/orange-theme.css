@@ -7,7 +7,7 @@
   --text:#f2f0ed;--muted:#a4a09b;--dim:#77736f;
   --amber:#ff991f;--orange:#ff991f;--orange-hi:#ffb457;--orange-deep:#9e4d0d;
   --orange-glow:rgba(255,153,31,.15);--flash:rgba(255,153,31,.16);
-  --up:#22c68a;--down:#fa5967;--claude:#e68b60;
+  --up:#22c68a;--down:#fa5967;
 }
 html,body{background:#08090b;color:var(--text)}
 body{accent-color:var(--orange)}

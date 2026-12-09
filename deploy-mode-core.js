@@ -1,7 +1,7 @@
 "use strict";
 // Deploy modes: one codebase, two ways to run it.
 //   MODE unset  — legacy: one server with the owner sign-in page and the public /demo (unchanged behavior).
-//   MODE=public — the internet-facing server (Render). Only the demo. No sign-in page, no Claude, and
+//   MODE=public — the internet-facing server (Render). Only the demo. No sign-in page, and
 //                 owner-only routes do not exist (404). It still runs the paper bots and THE WEB, and it
 //                 answers the owner's bot/data routes only for requests carrying DESK_TOKEN.
 //                 With SITE_PASSWORD set it is also the owner's website ("owner site"): the full desk at / and
