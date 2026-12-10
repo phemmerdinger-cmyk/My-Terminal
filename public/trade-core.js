@@ -15,6 +15,7 @@
     "1H": { range: "3mo", interval: "60m", intraday: true },
     "1D": { range: "1y", interval: "1d", intraday: false },
     "1W": { range: "5y", interval: "1wk", intraday: false },
+    "1Mo": { range: "max", interval: "1mo", intraday: false },
   });
 
   // simple moving average; null until n values exist
@@ -62,7 +63,8 @@
   function candleAt(candles, at, timeframe) {
     const span = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600 }[timeframe];
     if (span) return candles.findLast((c) => c.time <= at && at < c.time + span)?.time ?? null;
-    const period = timeframe === "1W" ? week : nyDay, p = period(at);
+    const period = timeframe === "1Mo" ? (time) => new Date(time * 1000).toISOString().slice(0, 7) : timeframe === "1W" ? week : nyDay;
+    const p = period(at);
     return candles.find((c) => period(c.time) === p)?.time ?? null;
   }
   // Pair one symbol's recorded fills into round trips, first in first out: BUY→SELL is a long, SHORT→COVER a short.

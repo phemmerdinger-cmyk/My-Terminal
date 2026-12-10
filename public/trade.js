@@ -22,7 +22,7 @@
   ];
   const INDN = Object.fromEntries(IND.map(([k, n]) => [k, n]));
   const TYPES = [["candle", "Candles", "🕯"], ["bar", "Bars", "┃"], ["line", "Line", "〰"], ["area", "Area", "◢"]];
-  const RANGES = [["1d", "1m"], ["5d", "5m"], ["1M", "15m"], ["3M", "1H"], ["1y", "1D"], ["5y", "1W"]];
+  const RANGES = [["1d", "1m"], ["5d", "5m"], ["1M", "15m"], ["3M", "1H"], ["1y", "1D"], ["5y", "1W"], ["All", "1Mo"]];
   const DEF = { sym: "SPY", tf: "5m", ctype: "candle", scale: "auto", cat: "US ETFs", fav: ["SPY", "EURUSD=X", "BTC-USD", "GC=F"], panels: { markets: true, order: true, account: true }, scroll: false,
     ind: { vol: true, sma9: true, sma20: true, sma50: false, ema9: false, vwap: false, rsi: true, ext: false }, draw: {} };
 
@@ -239,7 +239,7 @@
       loadedChart = { sym, frame, usd, local };
       S.candles = candles; price.setData(seriesData(candles)); drawIndicators(); drawLines(); drawBotMarkers(); legend(null);
       if (fit) {
-        const k = c.length; let from = Math.max(0, k - 150);
+        const k = c.length; let from = frame === "1Mo" ? 0 : Math.max(0, k - 150);
         if (watchedBot) { // open far enough back to show the trader's entries on this symbol
           const first = Math.min(...T.tradeTrips(watchedBot.data?.trades, sym).map((tr) => tr.entryT ?? tr.exitT).filter(Number.isFinite));
           const i = Number.isFinite(first) ? c.findIndex((x) => x.time >= Math.floor(first / 1000)) : -1;

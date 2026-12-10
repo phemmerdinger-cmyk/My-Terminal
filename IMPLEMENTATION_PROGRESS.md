@@ -3,6 +3,8 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+- Added provider-available **All** history to Overview, stock research, comparisons, portfolio charts, and Trade Desk. The longest period uses monthly bars. The multi-holding portfolio begins at shared price history.
+- Added **Global Markets** under Markets. The rotating globe has clickable boundaries and a searchable directory of 250 countries and territories. It uses Natural Earth admin-0 map units (v5.1.2, 1:50m with 1:10m island supplements), World Bank WDI observations with their years, and labeled Natural Earth population estimates where WDI is missing. Yahoo Finance coverage includes 42 local indexes and eight explicitly labeled U.S.-listed country ETFs.
 - Removed the Claude interface, billing indicators, and provider calls. The source-linked Research Assistant and its optional free Gemini path remain available.
 ### Market Desk redesign (2026-12-09)
 - Markets Overview combines an interactive chart, cross-asset quotes, the existing watchlist, SEC fundamentals, U.S. economic releases, and headlines. Expanded market details contain earnings, movers, portfolio context, and the cross-asset tables. Existing `#terminal` links open Overview.

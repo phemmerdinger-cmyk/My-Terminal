@@ -13,7 +13,16 @@
   const fullDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
   let symbol = marketSymbols[0];
-  const rangeDays = { "1mo": 30, "3mo": 90, "1y": 365 };
+  const intervals = {
+    "1d": ["5m", "5-minute"], "5d": ["15m", "15-minute"],
+    "1mo": ["1d", "Daily", 30], "3mo": ["1d", "Daily", 90],
+    "6mo": ["1d", "Daily", 182], ytd: ["1d", "Daily"], "1y": ["1d", "Daily", 365],
+    "5y": ["1wk", "Weekly"], max: ["1mo", "Monthly"],
+  };
+  const intradayDate = new Intl.DateTimeFormat("en-US", {
+    month:"short", day:"numeric", hour:"numeric", minute:"2-digit", timeZone:"America/New_York",
+  });
+  const monthDate = new Intl.DateTimeFormat("en-US", { month:"short", year:"numeric", timeZone:"UTC" });
   let range = "1mo";
   let chartStyle = "candles";
   let list = "market";
@@ -62,17 +71,19 @@
       && bar.low <= Math.min(bar.open, bar.close) && bar.high >= Math.max(bar.open, bar.close);
   }
 
-  async function dailyBars(sym, period) {
+  async function historyBars(sym, period) {
+    const [interval,,days] = intervals[period];
     const result = await MD.cached(`overview:bars:${sym}:${period}`, 60_000, async () => {
       try {
-        const data = await api(`/api/history?symbol=${encodeURIComponent(sym)}&range=${period}&interval=1d`);
+        const data = await api(`/api/history?symbol=${encodeURIComponent(sym)}&range=${period}&interval=${interval}${period==="1d"||period==="5d"?"&ext=1":""}`);
         return data.candles.filter((bar) => Number.isFinite(bar.time) && Number.isFinite(bar.close));
       } catch {
         return [];
       }
     });
     if (result.length >= 2) return result;
-    const history = await MD.histDays(sym, rangeDays[period]);
+    if (!days) return result;
+    const history = await MD.histDays(sym, days);
     return history.t.map((time, i) => ({ time, close: history.close[i] }))
       .filter((bar) => Number.isFinite(bar.time) && Number.isFinite(bar.close));
   }
@@ -83,10 +94,11 @@
     const period = range;
     const style = chartStyle;
     $("termResearch").href = "#research/" + encodeURIComponent(selected).replace(/%5E/gi, "^").replace(/%3D/gi, "=");
+    $("termChartSource").textContent = "";
     $("termChart").innerHTML = '<p role="status">Loading price history…</p>';
 
     try {
-      const bars = await dailyBars(selected, period);
+      const bars = await historyBars(selected, period);
       if (id !== chartRequest) return;
       if (bars.length < 2) throw new Error("Insufficient price history");
 
@@ -104,8 +116,12 @@
       const y = (value) => height * (upper - value) / (upper - lower);
       const levels = Array.from({ length: 5 }, (_, i) => upper - (upper - lower) * i / 4);
       const tickIndexes = [...new Set([0, Math.floor((bars.length - 1) / 2), bars.length - 1])];
-      const start = shortDate.format(bars[0].time * 1000);
-      const end = shortDate.format(bars.at(-1).time * 1000);
+      const [interval, frequency] = intervals[period];
+      const tickDate = interval === "1mo" || interval === "1wk" ? monthDate : interval === "1d" ? shortDate : intradayDate;
+      const inspectedDate = interval === "1mo" ? monthDate : interval.endsWith("m") ? intradayDate : fullDate;
+      const start = tickDate.format(bars[0].time * 1000);
+      const end = tickDate.format(bars.at(-1).time * 1000);
+      $("termChartSource").textContent = frequency + " bars · Yahoo Finance" + (interval.endsWith("m") ? " · ET" : "");
       const name = IDX_NAME[selected] || selected;
       const candleWidth = Math.min(step * 0.68, 17);
       const plot = candles
@@ -126,16 +142,16 @@
         <dl id="termOHLC"></dl>
       </div>
       <div class="term-plot">
-        <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="${esc(name)} daily ${candles ? "candlesticks" : "closing prices"}, ${start} to ${end}. Last daily close ${esc(fmtP(selected, bars.at(-1).close))}.">
+        <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="${esc(name)} ${frequency.toLowerCase()} ${candles ? "candlesticks" : "closing prices"}, ${start} to ${end}. Last bar close ${esc(fmtP(selected, bars.at(-1).close))}.">
           ${plot}
           <line class="term-guide" y1="0" y2="${height}" stroke="var(--muted)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
         </svg>
         <div class="term-axis" aria-hidden="true">${levels.map((level) => `<span>${esc(fmtP(selected, level))}</span>`).join("")}</div>
-        <div class="term-dates" aria-hidden="true">${tickIndexes.map((i) => `<span>${shortDate.format(bars[i].time * 1000)}</span>`).join("")}</div>
+        <div class="term-dates" aria-hidden="true">${tickIndexes.map((i) => `<span>${tickDate.format(bars[i].time * 1000)}</span>`).join("")}</div>
       </div>
       ${style === "candles" && !candles ? '<p class="term-source">Only closing prices are available for this period.</p>' : ""}
       <div class="term-scrub">
-        <label for="termBar">Inspect daily bars</label>
+        <label for="termBar">Inspect bars</label>
         <input type="range" id="termBar" min="0" max="${bars.length - 1}" value="${bars.length - 1}">
       </div>`;
       const slider = $("termBar");
@@ -143,7 +159,7 @@
       const guide = svg.querySelector(".term-guide");
       function inspect(index) {
         const bar = bars[index];
-        const date = fullDate.format(bar.time * 1000);
+        const date = inspectedDate.format(bar.time * 1000);
         const fields = hasOHLC(bar)
           ? [["Open", bar.open], ["High", bar.high], ["Low", bar.low], ["Close", bar.close]]
           : [["Close", bar.close]];

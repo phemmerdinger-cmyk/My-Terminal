@@ -1,0 +1,154 @@
+/* Global Markets shares the terminal's square borders, amber controls, and quote colors. */
+.term-chart-actions { display: flex; gap: 12px; }
+.global-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(290px, 1fr);
+  align-items: start;
+  gap: 1px;
+  background: var(--desk-border);
+  border-bottom: 1px solid var(--desk-border);
+}
+.global-globe, .global-market {
+  align-self: stretch;
+  min-width: 0;
+  background: #101213;
+}
+.global-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-height: 43px;
+  padding: 5px 11px;
+  border-bottom: 1px solid var(--desk-border);
+  background: #1b1d1e;
+  font-family: var(--mono, monospace);
+}
+.global-panel-head h2 {
+  margin: 0;
+  color: var(--orange-hi);
+  font-size: .875rem;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+.global-controls { display: flex; gap: 4px; }
+.global-controls button, .global-research {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 3px 8px;
+  border: 1px solid #45494b;
+  background: #151819;
+  color: var(--text);
+  cursor: pointer;
+  font: .875rem var(--mono, monospace);
+}
+.global-controls button:hover, .global-research:hover { border-color: var(--amber); color: var(--orange-hi); }
+.global-map { padding: 10px; background: #0b0e11; }
+.global-surface {
+  margin: 0 auto;
+  position: relative;
+  width: min(100%, 450px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+.global-surface:active { cursor: grabbing; }
+#globalCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#globalPins { position: absolute; inset: 0; pointer-events: none; }
+.global-selection {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border: 1px solid #0b0e11;
+  border-radius: 50%;
+  background: var(--orange-hi);
+  box-shadow: 0 0 0 2px #ffb45980;
+  pointer-events: none;
+}
+.global-pin {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 0;
+  background: transparent;
+  color: #ded1be;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.global-pin::after {
+  display: block;
+  width: 9px;
+  height: 9px;
+  margin: auto;
+  border: 1px solid #0c0f10;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #9da5a766;
+  content: "";
+}
+.global-pin[data-direction="up"] { color: var(--up); }
+.global-pin[data-direction="down"] { color: var(--down); }
+.global-pin[aria-pressed="true"] { z-index: 2; color: var(--orange-hi); }
+.global-pin[aria-pressed="true"]::after { box-shadow: 0 0 0 2px #ffb45980; }
+.global-pin:hover, .global-pin:focus-visible { z-index: 3; }
+.global-pin:hover::after { box-shadow: 0 0 0 2px var(--text); }
+.global-note {
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: .8125rem;
+}
+.global-globe > .global-note { padding: 0 11px; }
+.global-note a { text-decoration: underline; text-underline-offset: 2px; }
+.global-market-body { padding: 14px 12px; }
+.global-market-body label { display: block; color: var(--muted); font: .875rem var(--mono, monospace); }
+.global-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#globalPick, #globalSearch {
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 8px;
+  margin: 4px 0;
+  border: 1px solid #45494b;
+  background: #151819;
+}
+.global-quote {
+  padding: 10px;
+  margin-top: 8px;
+  border: 1px solid var(--desk-border);
+  background: #141617;
+}
+.global-quote h3 { margin: 0; font-size: 1.02rem; }
+#globalCountry, #globalMarketType { color: var(--orange-hi); }
+#globalMarketType { margin-top: 0; }
+#globalSymbol { color: var(--muted); font: .8125rem var(--mono, monospace); }
+.global-quote dl { margin: 6px 0 0; }
+.global-quote dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 6px 0;
+  border-top: 1px solid var(--desk-border);
+}
+.global-quote dt { color: var(--muted); }
+.global-quote dt small { display: block; margin-top: 2px; color: #9d9c99; font-size: .75rem; }
+.global-quote dd { margin: 0; font: 600 .9375rem var(--mono, monospace); }
+.global-research { margin-top: 10px; color: var(--orange-hi); }
+@media (max-width: 700px) {
+  .global-workspace { grid-template-columns: minmax(0, 1fr); }
+}

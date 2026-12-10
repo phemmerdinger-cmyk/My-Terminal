@@ -1375,6 +1375,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <link rel="stylesheet" href="/quant.css">
 <link rel="stylesheet" href="/orange-theme.css?v=4">
 <link rel="stylesheet" href="/terminal.css?v=9">
+<link rel="stylesheet" href="/global-globe.css?v=2">
 </head>
 <body>
 <div class="desk-command">
@@ -1496,13 +1497,19 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
           <p class="term-source">Latest available quotes · prices may be delayed</p>
         </section>
         <section class="term-panel term-chart-panel" aria-labelledby="term-chart-title">
-          <div class="term-panel-top"><h2 id="term-chart-title">Market chart</h2><a class="term-link" id="termResearch" href="#research">Full chart</a></div>
+          <div class="term-panel-top"><h2 id="term-chart-title">Market chart</h2><div class="term-chart-actions"><a class="term-link" href="#global">Global markets</a><a class="term-link" id="termResearch" href="#research">Full chart</a></div></div>
           <div class="term-chart-intro"><div><h3 id="termInstrument"></h3><p id="termQuote"></p></div>
             <div class="term-chart-controls">
               <div class="term-ranges" role="group" aria-label="Chart period">
+                <button type="button" data-term-range="1d" aria-pressed="false">1D</button>
+                <button type="button" data-term-range="5d" aria-pressed="false">5D</button>
                 <button type="button" data-term-range="1mo" aria-pressed="true">1M</button>
                 <button type="button" data-term-range="3mo" aria-pressed="false">3M</button>
+                <button type="button" data-term-range="6mo" aria-pressed="false">6M</button>
+                <button type="button" data-term-range="ytd" aria-pressed="false">YTD</button>
                 <button type="button" data-term-range="1y" aria-pressed="false">1Y</button>
+                <button type="button" data-term-range="5y" aria-pressed="false">5Y</button>
+                <button type="button" data-term-range="max" aria-pressed="false">All</button>
               </div>
               <div class="term-ranges" role="group" aria-label="Chart style">
                 <button type="button" data-term-style="candles" aria-pressed="true">Candles</button>
@@ -1511,7 +1518,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
             </div>
           </div>
           <div id="termChart" class="term-chart"></div>
-          <p class="term-source">Daily bars · Yahoo Finance</p>
+          <p class="term-source" id="termChartSource"></p>
         </section>
         <section class="term-panel" aria-labelledby="term-fundamentals-title">
           <div class="term-panel-top"><h2 id="term-fundamentals-title">Company fundamentals</h2><a class="term-link" href="#fin">Financial statements</a></div>
@@ -1563,6 +1570,64 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
       <div class="disc">Click any row to open its full research page. Use ⌘K or the search box to find any stock, ETF, mutual fund, crypto, index or future. Individual bonds aren't available from free data sources, so bonds are covered here through Treasury yields and bond funds.</div>
         </div>
       </details>
+    </section>
+
+    <section id="tab-global" class="global-workspace" aria-labelledby="deskPage" hidden>
+      <div class="global-globe">
+        <div class="global-panel-head">
+          <h2>World markets</h2>
+          <div class="global-controls" role="group" aria-label="Globe view">
+            <button type="button" id="globalZoomOut" aria-label="Zoom out">−</button>
+            <button type="button" id="globalZoomIn" aria-label="Zoom in">+</button>
+            <button type="button" id="globalReset">Reset view</button>
+          </div>
+        </div>
+        <div class="global-map">
+          <div id="globalSurface" class="global-surface" role="group" aria-label="World markets globe" aria-describedby="globalMapHelp" tabindex="0">
+            <canvas id="globalCanvas" width="360" height="360" aria-hidden="true"></canvas>
+            <div id="globalPins"></div>
+            <span id="globalSelection" class="global-selection" aria-hidden="true" hidden></span>
+          </div>
+        </div>
+        <p id="globalMapHelp" class="global-note">Drag or use the arrow keys to rotate. Click a country or use the country picker for smaller territories.</p>
+        <p class="global-note"><a href="https://www.naturalearthdata.com/about/terms-of-use/" target="_blank" rel="noopener">Boundaries by Natural Earth</a></p>
+      </div>
+      <section class="global-market" aria-labelledby="globalMarketTitle">
+        <div class="global-panel-head"><h2 id="globalMarketTitle">Country snapshot</h2></div>
+        <div class="global-market-body">
+          <label for="globalSearch">Search countries and territories</label>
+          <input type="search" id="globalSearch" placeholder="Name, capital, or country code" autocomplete="off">
+          <label class="global-visually-hidden" for="globalPick">Select country or territory</label>
+          <select id="globalPick"></select>
+          <p id="globalCount" class="global-note" role="status">Loading country coverage…</p>
+          <div class="global-quote">
+            <h3 id="globalCountry"></h3>
+            <p id="globalCountryMeta" class="global-note"></p>
+            <dl>
+              <div><dt>Local time <small id="globalZoneName"></small></dt><dd id="globalLocalTime">—</dd></div>
+            </dl>
+          </div>
+          <div id="globalMarketQuote" class="global-quote" hidden>
+            <p id="globalMarketType" class="global-note"></p>
+            <h3 id="globalIndex"></h3>
+            <span id="globalSymbol"></span>
+            <dl>
+              <div><dt>Last</dt><dd id="globalPrice">—</dd></div>
+              <div><dt>Change</dt><dd id="globalMove">—</dd></div>
+            </dl>
+            <p id="globalQuoteTime" class="global-note" role="status"></p>
+            <a id="globalResearch" class="global-research" href="#research">Open chart</a>
+            <p class="global-note">Quotes from Yahoo Finance. Prices may be delayed.</p>
+          </div>
+          <p id="globalNoMarket" class="global-note" hidden>Local stock index or country fund quote unavailable.</p>
+          <div class="global-quote">
+            <h3>Annual economic data</h3>
+            <dl id="globalEconomy"></dl>
+            <p id="globalNoEconomy" class="global-note" hidden>No annual indicators available for this territory.</p>
+            <p id="globalEconomySource" class="global-note" hidden><a href="https://data.worldbank.org/" target="_blank" rel="noopener">World Bank development indicators</a></p>
+          </div>
+        </div>
+      </section>
     </section>
 
     <!-- RESEARCH (Yahoo-style quote page) -->
@@ -1870,7 +1935,9 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <script src="/quote-stream-core.js"></script>
 <script src="/doctor-client.js"></script>
 <script src="/instruments-core.js"></script>
-<script src="/terminal.js?v=2"></script>
+<script src="/terminal.js?v=3"></script>
+<script src="/global-globe-core.js?v=2"></script>
+<script src="/global-globe.js?v=2"></script>
 <script>
 const SRC = {
   yahoo:{name:"Yahoo Finance",short:"Yahoo",c:"var(--yahoo)"},
@@ -1896,10 +1963,10 @@ const STUDIO_ROUTES = {
   "studio-quant": "quant", "studio-ask": "ask",
   "studio-alerts": "alerts", "studio-settings": "settings"
 };
-const TABS = ["news","data","macro","research","fin","dcf","portfolio","risk","analysis","nyse","aitrade",...(SHOW_SIGNALS?["signals"]:[]),"health","backtest","quant",...Object.keys(STUDIO_ROUTES)];
+const TABS = ["news","data","global","macro","research","fin","dcf","portfolio","risk","analysis","nyse","aitrade",...(SHOW_SIGNALS?["signals"]:[]),"health","backtest","quant",...Object.keys(STUDIO_ROUTES)];
 // Sections → pages. Hash links (#news, #portfolio, #aitrade…) keep working; each section remembers its last page.
 const NAV=[
-  ["markets",[["data","Overview"],["news","News"],["nyse","Heatmap"],["analysis","Analysis"],["macro","Macro"],...(SHOW_SIGNALS?[["signals","Signals"]]:[]),["health","Data Health"],["studio-settings","Appearance"]]],
+  ["markets",[["data","Overview"],["global","Global Markets"],["news","News"],["nyse","Heatmap"],["analysis","Analysis"],["macro","Macro"],...(SHOW_SIGNALS?[["signals","Signals"]]:[]),["health","Data Health"],["studio-settings","Appearance"]]],
   ["research",[
     ["research","Stock Research"],["fin","Financials"],["dcf","DCF Valuation"],
     ["studio-research","Market Intelligence"],["studio-graph","Market Charts"],["studio-ask","Research Assistant"],
@@ -1935,7 +2002,7 @@ const MK = {
   mkFunds:[["VFIAX","Vanguard 500 Index Admiral"],["FXAIX","Fidelity 500 Index"],["VTSAX","Vanguard Total Stock Mkt"],["VTIAX","Vanguard Total Intl Stock"],["VBTLX","Vanguard Total Bond Mkt"],["AGTHX","American Funds Growth Fund"],["FCNTX","Fidelity Contrafund"],["VWELX","Vanguard Wellington"],["TRBCX","T. Rowe Price Blue Chip"],["SWPPX","Schwab S&P 500 Index"]],
   mkFut:[["ES=F","S&P 500 futures"],["NQ=F","Nasdaq futures"],["YM=F","Dow futures"],["CL=F","Crude oil"],["NG=F","Natural gas"],["GC=F","Gold"],["SI=F","Silver"],["HG=F","Copper"],["EURUSD=X","EUR/USD"],["JPY=X","USD/JPY"],["DX-Y.NYB","US Dollar Index"]],
 };
-const RANGES = [["1d","1D"],/* 1D = the last 24 hours incl. pre-market and after-hours */["5d","5D"],["1mo","1M"],["6mo","6M"],["ytd","YTD"],["1y","1Y"],["5y","5Y"]];
+const RANGES = [["1d","1D"],/* 1D = the last 24 hours incl. pre-market and after-hours */["5d","5D"],["1mo","1M"],["6mo","6M"],["ytd","YTD"],["1y","1Y"],["5y","5Y"],["max","All"]];
 
 const store = {
   get(k,d){if(window.__VISITOR) return d; try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},
@@ -2085,11 +2152,13 @@ function setTab(t){
   if(t==="studio") t="studio-strategies"; // retain old Studio/bookmark URLs
   if(t==="home") t="data"; // legacy Home bookmarks open Markets Overview
   if(VIEW&&(t==="health"||STUDIO_ROUTES[t])) t="data";
-  S.tab=t; document.body.classList.toggle("overview-open",t==="data"); try{history.replaceState(null,"","#"+t)}catch{}
+  if(S.tab==="global"&&t!=="global") MDGlobalGlobe.close();
+  S.tab=t; document.body.classList.toggle("overview-open",t==="data"||t==="global"); try{history.replaceState(null,"","#"+t)}catch{}
   navSync(t);
   TABS.forEach(k=>{ if(STUDIO_ROUTES[k]) return; const panel=$("tab-"+k); if(panel) panel.hidden=k!==t; });
   $("tab-studio").hidden = !STUDIO_ROUTES[t];
   if(t==="data"){ MDTerminal.open(); if($("overviewDetails").open) openMarketDetails(); }
+  if(t==="global"){ MDGlobalGlobe.open(); }
   if(t==="portfolio"){ renderPortfolio(); }
   if(t==="signals"){ sigOpen(); }
   if(t==="nyse"){ nyOpen(); }
@@ -3899,9 +3968,9 @@ function renderResearchNav(){
 }
 const kv=(rows)=>`<div class="kgrid">${rows.filter(r=>r).map(([k,v])=>`<div><span>${esc(k)}</span><b>${v}</b></div>`).join("")}</div>`;
 function rsChart(){
-  const h=S.rq.hist, rs=[["1d","1D"],["5d","5D"],["1mo","1M"],["6mo","6M"],["ytd","YTD"],["1y","1Y"],["5y","5Y"],["max","Max"]];
+  const h=S.rq.hist;
   const c=h&&h.length?h.map(x=>x.close):null; const chg=c?(c[c.length-1]-c[0])/c[0]*100:null;
-  return `<div class="rs-chart"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div class="seg">${rs.map(([k,l])=>`<button data-rs-range="${k}" class="${S.rq.range===k?"on":""}">${l}</button>`).join("")}</div>${chg!=null?`<span class="num ${cls(chg)}">${pct(chg)} over period</span>`:""}</div>
+  return `<div class="rs-chart"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div class="seg">${RANGES.map(([k,l])=>`<button data-rs-range="${k}" class="${S.rq.range===k?"on":""}">${l}</button>`).join("")}</div>${chg!=null?`<span class="num ${cls(chg)}">${pct(chg)} over period</span>`:""}</div>
     ${c?spark(c,"100%",220,c[0]):h?'<div class="empty">No chart data.</div>':'<div class="skeleton" style="height:220px;margin:0"></div>'}</div>`;
 }
 // Asset-aware details: contract specs for futures, 24h volume for crypto, strike/expiry/IV for options, valuation for
@@ -4143,21 +4212,23 @@ async function runCompare(){
   $("cmpOut").innerHTML='<div class="skeleton" style="height:260px;margin:0"></div>';
   const range=S.cmpRange||"1y";
   const res=await Promise.all(syms.map(s=>api(`/api/history?symbol=${encodeURIComponent(s)}&range=${range}`).then(h=>({s,c:h.candles})).catch(()=>({s,c:[]}))));
-  const ok=res.filter(r=>r.c.length>1);
-  if(!ok.length){ $("cmpOut").innerHTML='<div class="empty">No data for those tickers.</div>'; return; }
-  const t0=Math.max(...ok.map(r=>r.c[0].time)), t1=Math.max(...ok.map(r=>r.c[r.c.length-1].time));
-  const lines=ok.map(r=>{ const c=r.c.filter(x=>x.time>=t0); const b=c[0].close; return {s:r.s,pts:c.map(x=>[x.time,(x.close/b-1)*100])}; });
+  const available=res.filter(r=>r.c.length>1);
+  if(!available.length){ $("cmpOut").innerHTML='<div class="empty">No data for those tickers.</div>'; return; }
+  const t0=Math.max(...available.map(r=>r.c[0].time)), t1=Math.max(...available.map(r=>r.c[r.c.length-1].time));
+  const ok=available.map(({s,c})=>({s,c:c.filter(x=>x.time>=t0)})).filter(r=>r.c.length>1);
+  if(ok.length<2){ $("cmpOut").innerHTML='<div class="empty">These tickers have insufficient overlapping price history.</div>'; return; }
+  const lines=ok.map(({s,c})=>{ const b=c[0].close; return {s,pts:c.map(x=>[x.time,(x.close/b-1)*100])}; });
   const lo=Math.min(0,...lines.flatMap(l=>l.pts.map(p=>p[1]))), hi=Math.max(0,...lines.flatMap(l=>l.pts.map(p=>p[1]))), W=1000,H=280,pad=6;
   const X=t=>(t-t0)/(t1-t0||1)*W, Y=v=>pad+(hi-v)/(hi-lo||1)*(H-2*pad);
   const ticks=[lo,0,hi].map(v=>`<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v===0?"#5c6673":"#232932"}" stroke-dasharray="${v===0?"4 4":"0"}"/><text x="4" y="${Math.max(14,Y(v)-4)}" fill="#8b95a3" font-size="12" font-family="IBM Plex Mono">${v>=0?"+":""}${v.toFixed(1)}%</text>`).join("");
   const paths=lines.map((l,i)=>`<polyline fill="none" stroke="${CMP_COLORS[i]}" stroke-width="2" vector-effect="non-scaling-stroke" points="${l.pts.map(p=>X(p[0]).toFixed(1)+","+Y(p[1]).toFixed(1)).join(" ")}"/>`).join("");
   $("cmpOut").innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:280px;display:block">${ticks}${paths}</svg>
     <div class="legend" style="margin:10px 0 0">${lines.map((l,i)=>{const v=l.pts[l.pts.length-1][1];return `<span><i class="sw" style="background:${CMP_COLORS[i]}"></i>${esc(l.s)} <b class="${cls(v)}" style="font-weight:500">${pct(v)}</b></span>`}).join("")}</div>
-    <div class="disc" style="margin-top:6px">${res.length>ok.length?" No data for: "+esc(res.filter(r=>r.c.length<2).map(r=>r.s).join(", "))+".":""}</div>`;
+    <div class="disc" style="margin-top:6px">${res.length>ok.length?" Insufficient overlapping data for: "+esc(res.filter(r=>!ok.some(x=>x.s===r.s)).map(r=>r.s).join(", "))+".":""}</div>`;
 }
 $("cmpForm").onsubmit=e=>{ e.preventDefault(); runCompare(); };
 S.cmpRange=store.get("cmpRange","1y");
-function renderCmpRange(){ $("cmpRange").innerHTML=[["1mo","1M"],["6mo","6M"],["ytd","YTD"],["1y","1Y"],["5y","5Y"]].map(([k,l])=>`<button type="button" data-cmp-range="${k}" class="${S.cmpRange===k?"on":""}">${l}</button>`).join(""); }
+function renderCmpRange(){ $("cmpRange").innerHTML=RANGES.slice(2).map(([k,l])=>`<button type="button" data-cmp-range="${k}" class="${S.cmpRange===k?"on":""}">${l}</button>`).join(""); }
 $("cmpRange").onclick=e=>{ const b=e.target.closest("[data-cmp-range]"); if(!b) return; S.cmpRange=b.dataset.cmpRange; store.set("cmpRange",S.cmpRange); renderCmpRange(); runCompare(); };
 $("cmpInput").value=(store.get("cmp",["SPY","QQQ","BTC-USD"])).join(", ");
 
@@ -4414,7 +4485,7 @@ const setHTML=(id,h)=>put(id,h); // in-place update: skip redraws that would eat
 
 /* ---------- portfolio performance chart (bottom right of Portfolio) ---------- */
 S.pfc={range:store.get("pfcRange","1mo"),sel:"__all",key:"",data:null};
-const PFC_RANGES=[["1d","1D"],["5d","5D"],["1mo","1M"],["6mo","6M"],["ytd","YTD"],["1y","1Y"],["5y","5Y"]];
+const PFC_RANGES=RANGES;
 let pfc=null, pfcMain=null, pfcSpx=null, pfcLine=null;
 function pfcEnsure(){
   if(pfc||!window.LightweightCharts) return !!pfc;
@@ -4515,6 +4586,23 @@ async function pfcLoad(force){
   if(key!==S.pfc.key) return;
   if(!series.length) return pfcReset("No price history for these holdings yet.");
   const missing=syms.filter(x=>!series.some(y=>y.sym===x));
+  let live=true;
+  if(r==="max"&&!one){
+    if(missing.length) return pfcReset("All requires price history for every holding.");
+    const month=(time)=>{ const d=new Date(time*1000); return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000; };
+    const monthly=(bars)=>bars.map(bar=>({...bar,time:month(bar.time)})).filter((bar,i,list)=>bar.time!==list[i+1]?.time);
+    series=series.map(({sym,c})=>({sym,c:monthly(c)}));
+    const start=Math.max(...series.map(({c})=>c[0].time));
+    const end=Math.min(...series.map(({c})=>c.at(-1).time));
+    if(start>=end) return pfcReset("These holdings have insufficient overlapping price history.");
+    const within=(bar)=>bar.time>=start&&bar.time<=end;
+    series=series.map(({sym,c})=>{
+      const before=c.findLast(bar=>bar.time<=start);
+      return {sym,c:[{...before,time:start},...c.filter(bar=>bar.time>start&&within(bar))]};
+    });
+    spx=spx?monthly(spx).filter(within):null;
+    live=end===month(Date.now()/1000);
+  }
   if(!pfcEnsure()){ const pts=one?series[0].c.map(k=>k.close):pfcCombine(series,hold).map(p=>p.value); $("pfChart").innerHTML=`<div style="position:absolute;inset:0">${spark(pts,"100%",280)}</div>`;
     S.pfc.first=pts[0]; S.pfc.ref=null; S.pfc.data=null; pfcStat(pts[pts.length-1]); return; }
   [pfcMain,pfcSpx].forEach(x=>{ if(x) pfc.removeSeries(x); }); pfcMain=pfcSpx=pfcLine=null;
@@ -4535,8 +4623,8 @@ async function pfcLoad(force){
     pfcLine=pfcMain.createPriceLine({price:invested,color:"#ffa739",lineWidth:1,lineStyle:2,axisLabelVisible:true,title:"Invested"});
     if(spx&&spx.length){ const s0=spx[0].close; pfcSpx=pfc.addLineSeries({color:"rgba(160,170,185,.7)",lineWidth:1,priceLineVisible:false,lastValueVisible:false});
       pfcSpx.setData(spx.map(k=>({time:k.time,value:k.close/s0*first}))); ref=(spx[spx.length-1].close/s0-1)*100; refLabel="S&P 500"; }
-    S.pfc.data={one:false,pts,hold};
-    $("pfcLegend").innerHTML=`<span>Value of your current holdings</span><span style="color:#ffa739">- - Amount invested</span>${pfcSpx?'<span style="color:#a0aab9">— S&P 500 (same starting value)</span>':""}${missing.length?`<span>No data: ${missing.map(esc).join(", ")}</span>`:""}`;
+    S.pfc.data={one:false,pts,hold,live};
+    $("pfcLegend").innerHTML=`<span>${r==="max"?"Current holdings · common price history":"Value of your current holdings"}</span><span style="color:#ffa739">- - Amount invested</span>${pfcSpx?'<span style="color:#a0aab9">— S&P 500 (same starting value)</span>':""}${missing.length?`<span>No data: ${missing.map(esc).join(", ")}</span>`:""}`;
   }
   pfc.timeScale().fitContent();
   S.pfc.first=first; S.pfc.ref=ref; S.pfc.refLabel=refLabel; pfcLive();
@@ -4545,7 +4633,7 @@ function pfcLive(){ // keep the newest point in step with live prices
   const d=S.pfc.data; if(!d||!pfcMain) return;
   let now;
   if(d.one){ const q=ptQ(S.pfc.sel); const c=d.c[d.c.length-1]; if(q){ c.close=q.price; c.high=Math.max(c.high,q.price); c.low=Math.min(c.low,q.price); try{ pfcMain.update({time:c.time,open:c.open,high:c.high,low:c.low,close:c.close}); }catch{} } now=c.close; }
-  else { const p=d.pts[d.pts.length-1]; let v=0, ok=true; for(const [s,sh] of Object.entries(d.hold)){ const q=S.quotes[s]; if(!q||q.error||q.price==null){ ok=false; break; } v+=q.price*sh; } if(ok){ p.value=v; try{ pfcMain.update(p); }catch{} } now=p.value; }
+  else { const p=d.pts[d.pts.length-1]; let v=0, ok=d.live; if(ok) for(const [s,sh] of Object.entries(d.hold)){ const q=S.quotes[s]; if(!q||q.error||q.price==null){ ok=false; break; } v+=q.price*sh; } if(ok){ p.value=v; try{ pfcMain.update(p); }catch{} } now=p.value; }
   pfcStat(now);
 }
 function pfcStat(now){

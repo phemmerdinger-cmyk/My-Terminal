@@ -111,6 +111,15 @@ test("candleAt finds the 5-minute and daily candle a fill belongs to", () => {
   assert.equal(T.candleAt(c, 1450, "5m"), 1300); assert.equal(T.candleAt(c, 2000, "5m"), null);
 });
 
+test("All uses monthly candles and places fills in the correct month", () => {
+  const t = (date) => Date.parse(date) / 1000;
+  const c = [{ time: t("2026-01-01T00:00:00Z") }, { time: t("2026-02-01T00:00:00Z") }];
+  assert.deepEqual(T.TIMEFRAMES["1Mo"], { range: "max", interval: "1mo", intraday: false });
+  assert.equal(T.candleAt(c, t("2026-01-26T15:00:00Z"), "1Mo"), c[0].time);
+  assert.equal(T.candleAt(c, t("2026-02-26T15:00:00Z"), "1Mo"), c[1].time);
+  assert.equal(T.candleAt(c, t("2026-03-02T15:00:00Z"), "1Mo"), null);
+});
+
 test("foreign charts convert to US$ bar by bar at each bar's own exchange rate", () => {
   const c = [{ time: 100, open: 1000, high: 1100, low: 900, close: 1000, volume: 5 }, { time: 200, open: 1000, high: 1000, low: 1000, close: 1000 }];
   const fx = [{ time: 90, close: 0.8 }, { time: 190, close: 0.5 }]; // GBP per US$
