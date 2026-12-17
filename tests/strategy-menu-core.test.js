@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const SM = require("../strategy-menu-core.js");
 const QT = require("../quant-trader.js");
 const DTC = require("../daytrade-core.js");
+const DP = require("../day-pullback-core.js");
 const XB = require("../extra-bots-core.js");
 
 test("each trader has three strategies; defaults are the published ones", () => {
@@ -64,6 +65,20 @@ test("day: orb5 decides at 9:35, orb15 at 9:45, vwap at 10:00; nothing outside i
   const bars = session(day, t0, rising(30));
   assert.ok(SM.dayIdea("vwap", "SPY", bars, { day, now: nowAfter(bars) }).stop < bars.at(-1).c, "vwap long stops below price");
   assert.equal(SM.dayIdea("orb5", "AAPL", session(day, t0, rising(5)), { day, now: nowAfter(session(day, t0, rising(5))) }), null);
+});
+
+test("day: an order from every menu strategy can fill at the next minute's open, long and short", () => {
+  for (const key of SM.MENU.day.map((s) => s.key)) for (const side of [1, -1]) {
+    const n = SM.decideAfter(key), bars = session(day, t0, rising(n).map((c) => 500 + side * (c - 499.9)).map((c) => +c.toFixed(2)));
+    if (side < 0) Object.assign(bars[0], { o: 500, h: 500.05 });
+    const last = bars.at(-1), now = nowAfter(bars), idea = SM.dayIdea(key, "SPY", bars, { day, now });
+    assert.equal(idea && idea.side, side, `${key} ${side} should signal`);
+    const fillAt = DTC.paperEntryMinute(last, now, DTC.CLOSE, 90);
+    const bar = { d: day, t: fillAt, m: last.m + (fillAt - last.t) / 60, o: last.c, h: last.c + 0.05, l: last.c - 0.05, c: last.c, v: 1000 };
+    const fill = DP.openPullback({ day, side, idea, decisionAt: now, fillAt }, bar, { now: (fillAt + 61) * 1000 });
+    assert.ok(fill, `${key} ${idea.dir} order should fill`);
+    assert.equal(fill.entry, last.c); assert.equal(fill.stop, idea.stop);
+  }
 });
 
 test("quant: dual momentum holds at most 3 uptrending assets; parity holds all 8", () => {

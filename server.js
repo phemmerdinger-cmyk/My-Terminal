@@ -3030,7 +3030,7 @@ function dtExit(sym, px, why, t) {
   const k = (T.kinds[p.kind || "other"] = T.kinds[p.kind || "other"] || { n: 0, wins: 0, pnl: 0 }); k.n++; if (pnl > 0) k.wins++; k.pnl += pnl;
   dtLog({ t: t ? t * 1000 : Date.now(), side: p.dir === "long" ? "SELL" : "COVER", sym, shares: p.shares, price: +px.toFixed(2), amount: +(p.shares * px).toFixed(2), setup: p.setup, why, pnl: +pnl.toFixed(2), pnlPct: +(pnl / (p.entry * p.shares)).toFixed(5), R: +R.toFixed(2), held, cost: +(cost + (p.cost0 || 0)).toFixed(2), entry: p.entry, dir: p.dir });
 }
-const DT_KIND = { orb: "Opening range breakout", "vwap-reclaim": "ETF VWAP reversal", "momentum-confirmed": "Confirmed momentum", momentum: "Momentum", reversion: "VWAP snap-back", flow: "Candle pressure (OHLC proxy)", levels: "Liquidity levels", relative: "Relative strength", tape: "Market tape", research: "News & research", spider: "Analyst research", consensus: "Bot consensus",
+const DT_KIND = { orb: "Opening range breakout", vwap: "VWAP trend", "vwap-reclaim": "ETF VWAP reversal", "momentum-confirmed": "Confirmed momentum", momentum: "Momentum", reversion: "VWAP snap-back", flow: "Candle pressure (OHLC proxy)", levels: "Liquidity levels", relative: "Relative strength", tape: "Market tape", research: "News & research", spider: "Analyst research", consensus: "Bot consensus",
   pullback: "Trend pullback", burst: "Momentum burst", stretch: "VWAP snap-back", momentum: "1-minute momentum", "research-long": "News & research (bullish)", "research-short": "News & research (bearish)" };
 // ---- research for the day trader: the same inputs the swing bot uses, refreshed every 10 minutes ----
 // For each stock: news headlines (the five outlets, trending, Smart Money, its own Yahoo feed), earnings (beat or miss
@@ -3171,7 +3171,7 @@ function dtOpen(sym, forecast, bar, observedAt) {
     return;
   }
   DT.day.reversalRiskUsed = (DT.day.reversalRiskUsed || 0) + shares * riskPerShare;
-  const counter = idea.kind === "orb" ? "orbEntries" : idea.kind === "momentum-confirmed" ? "momentumEntries" : "reversalEntries";
+  const counter = idea.kind === "orb" || idea.kind === "vwap" ? "orbEntries" : idea.kind === "momentum-confirmed" ? "momentumEntries" : "reversalEntries";
   DT.day[counter] = (DT.day[counter] || 0) + 1;
   const cost0 = shares * px * (DT_COST + (idea.dir === "short" ? DT_FEE_SHORT : 0));
   dtPx[sym] = px;
