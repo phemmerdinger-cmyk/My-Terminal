@@ -19,7 +19,7 @@ if(!o)document.documentElement.classList.add("viewonly");
 <meta property="og:site_name" content="Market Desk">
 <meta property="og:title" content="Market Desk · Live market dashboard">
 <meta property="og:description" content="A financial research terminal built by Peter Hemmerdinger, a finance student at Bryant University: DCF valuation from SEC filings, risk and stress testing, a macro dashboard and three rule-based trading bots racing the S&amp;P 500.">
-<meta property="og:image" content="https://my-terminal-28tq.onrender.com/og.png?v=3">
+<meta property="og:image" content="https://marketdesk.duckdns.org/og.png?v=3">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="627">
 <meta property="og:image:alt" content="Market Desk: live S&amp;P 500 heatmap, portfolio risk analytics and market news">
@@ -1377,6 +1377,8 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <link rel="stylesheet" href="/orange-theme.css?v=4">
 <link rel="stylesheet" href="/terminal.css?v=9">
 <link rel="stylesheet" href="/global-globe.css?v=2">
+<link rel="stylesheet" href="/desk-extras.css?v=1">
+<link rel="stylesheet" href="/layout.css?v=1">
 </head>
 <body>
 <div class="desk-command">
@@ -1463,6 +1465,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
   </aside>
 
   <main class="desk-main">
+    <nav class="desk-subtabs" id="deskSubtabs" aria-label="Related pages"></nav>
     <!-- NEWS -->
     <section id="tab-news" class="news-grid">
       <div>
@@ -1479,6 +1482,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
     </section>
 
     <section id="tab-data" class="terminal" aria-labelledby="deskPage" hidden>
+      <div id="myDay"></div>
       <div class="term-grid">
         <section class="term-panel term-quotes-panel" aria-labelledby="term-quotes-title">
           <div class="term-panel-top">
@@ -1798,6 +1802,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
     <section id="tab-macro" class="pad fx" hidden>
       <div class="fx-head"><div><div class="fx-kick">🏦 ECONOMY</div><h1>Macro dashboard</h1>
         <p class="fx-sub">The economic numbers that move markets — interest rates, inflation, jobs, growth and recession signals — straight from U.S. government data. Each card shows the latest reading and the date it covers.</p></div></div>
+      <div class="fx-card no-vo" id="ecCal"></div>
       <div class="mc-bar"><div class="dcf-scn" id="mcRange" style="max-width:360px;margin:0"></div><span class="fx-note" id="mcAsOf" style="margin:0"></span></div>
       <div id="mcSignals"></div>
       <div class="mc-grid" id="mcGrid"><div class="fx-empty"><span class="spin"></span> Loading economic data from FRED…</div></div>
@@ -1913,6 +1918,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
     <!-- THE WEB: autonomous research Analyst (rendered by /web.js) -->
     <section id="tab-web" class="pad tw" hidden></section>
     <section id="tab-studio" class="pad fx" hidden></section>
+    <section id="tab-journal" class="pad fx" hidden></section>
     <section id="tab-health" class="pad fx" hidden></section>
     <section id="tab-backtest" class="pad fx" hidden></section>
     <section id="tab-quant" class="pad fx" hidden></section>
@@ -1934,6 +1940,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <script src="/portfolio-preview-core.js"></script>
 <script src="/sell-tax-core.js"></script>
 <script src="/lazy-core.js"></script>
+<script src="/nav-core.js?v=1"></script>
 <script src="/quote-stream-core.js"></script>
 <script src="/doctor-client.js"></script>
 <script src="/instruments-core.js"></script>
@@ -1965,7 +1972,7 @@ const STUDIO_ROUTES = {
   "studio-quant": "quant", "studio-ask": "ask",
   "studio-alerts": "alerts", "studio-settings": "settings"
 };
-const TABS = ["news","data","global","macro","research","fin","dcf","portfolio","risk","analysis","nyse","aitrade",...(SHOW_SIGNALS?["signals"]:[]),"health","backtest","quant",...Object.keys(STUDIO_ROUTES)];
+const TABS = ["news","data","global","macro","research","fin","dcf","portfolio","risk","analysis","nyse","aitrade",...(SHOW_SIGNALS?["signals"]:[]),"health","backtest","quant","journal",...Object.keys(STUDIO_ROUTES)];
 // Sections → pages. Hash links (#news, #portfolio, #aitrade…) keep working; each section remembers its last page.
 const NAV=[
   ["markets",[["data","Overview"],["global","Global Markets"],["news","News"],["nyse","Heatmap"],["analysis","Analysis"],["macro","Macro"],...(SHOW_SIGNALS?[["signals","Signals"]]:[]),["health","Data Health"],["studio-settings","Appearance"]]],
@@ -1976,15 +1983,15 @@ const NAV=[
   ]],
   ["portfolio",[
     ["portfolio","My Portfolio"],["risk","Risk & Stress"],["studio-scenario","Shock Simulator"],
-    ["studio-alerts","Smart Alerts"],["aitrade","Bots vs S&P 500"]
+    ["studio-alerts","Smart Alerts"],["journal","Decision Journal"],["aitrade","Bots vs S&P 500"]
   ]],
 ];
 const groupOf=t=>(NAV.find(([,pages])=>pages.some(([key])=>key===t))||NAV[0])[0];
 const NAV_LAST={};
 function navSync(t){
   const group=groupOf(t);
-  const items=NAV.find(([key])=>key===group)[1].filter(([key])=>!(VIEW&&(key==="health"||STUDIO_ROUTES[key])));
-  NAV_LAST[group]=t;
+  const items=NAV.find(([key])=>key===group)[1].filter(([key])=>!(VIEW&&(key==="health"||key==="journal"||STUDIO_ROUTES[key])));
+  NAV_LAST[group]=t; document.body.dataset.tab=t;
   document.querySelectorAll("#tabs [data-group]").forEach((button)=>{
     const active=button.dataset.group===group;
     button.classList.toggle("on",active);
@@ -1993,7 +2000,8 @@ function navSync(t){
   $("deskPage").textContent=items.find(([key])=>key===t)?.[1]||"Overview";
   $("deskPages").open=false;
   $("deskTradingLinks").hidden=VIEW||group!=="portfolio";
-  $("deskPageLinks").innerHTML=items.map(([key,label])=>`<a href="#${key}"${key===t?' aria-current="page"':''}>${esc(label)}${key==="news"?'<small id="newsCount"></small>':''}</a>`).join("");
+  $("deskSubtabs").innerHTML=MDNavCore.tabs(t,items).map(({key,label,on})=>`<a href="#${key}"${on?' aria-current="page"':''}>${esc(label)}</a>`).join("");
+  $("deskPageLinks").innerHTML=MDNavCore.menu(items).map(({key,label,pages})=>`<a href="#${key}"${pages.includes(t)?' aria-current="page"':''}>${esc(label)}${key==="news"?'<small id="newsCount"></small>':''}</a>`).join("");
   if(window.__nc&&$("newsCount")) $("newsCount").textContent=window.__nc;
 }
 const MK = {
@@ -2153,7 +2161,7 @@ function setTab(t){
   if(t==="web") t="studio-graph"; // retain old Analyst/bookmark URLs
   if(t==="studio") t="studio-strategies"; // retain old Studio/bookmark URLs
   if(t==="home") t="data"; // legacy Home bookmarks open Markets Overview
-  if(VIEW&&(t==="health"||STUDIO_ROUTES[t])) t="data";
+  if(VIEW&&(t==="health"||t==="journal"||STUDIO_ROUTES[t])) t="data";
   if(S.tab==="global"&&t!=="global") MDGlobalGlobe.close();
   S.tab=t; document.body.classList.toggle("overview-open",t==="data"||t==="global"); try{history.replaceState(null,"","#"+t)}catch{}
   navSync(t);
@@ -2168,6 +2176,7 @@ function setTab(t){
   if(t==="aitrade"){ apLoadView(); S._sigAt=0; apSignals(); S._pcAt=0; apPutCall(); }
   if(t==="fin"||t==="dcf"){ fxOpen(t); }
   if(t==="macro"){ mcOpen(); }
+  if(window.MDExtras) MDExtras.open(t); // My day, calendar, journal
   if(t==="risk"){ rkInit(); if(!RK.ran&&$("rkSrc").value){ RK.ran=true; rkRun(); } }
   if(t==="research"){ renderResearch(); }
   if(typeof webClose==="function") webClose();
@@ -3179,7 +3188,7 @@ function btHover(box,dates,lines,fmtv){
 /* ----- risk & stress ----- */
 const ETF_SECTOR={SPY:"Broad market",VOO:"Broad market",IVV:"Broad market",VTI:"Broad market",ITOT:"Broad market",QQQ:"Broad market",DIA:"Broad market",IWM:"Broad market",SCHD:"Broad market",VYM:"Broad market",VT:"Broad market",VXUS:"International",EFA:"International",VEA:"International",VWO:"International",EEM:"International",BND:"Bonds",AGG:"Bonds",TLT:"Bonds",IEF:"Bonds",SHY:"Bonds",LQD:"Bonds",HYG:"Bonds",TIP:"Bonds",BIL:"Bonds",GLD:"Commodities",IAU:"Commodities",SLV:"Commodities",DBC:"Commodities",USO:"Commodities",XLK:"Information Technology",XLF:"Financials",XLV:"Health Care",XLE:"Energy",XLY:"Consumer Discretionary",XLP:"Consumer Staples",XLI:"Industrials",XLU:"Utilities",XLB:"Materials",XLRE:"Real Estate",XLC:"Communication Services",VNQ:"Real Estate"};
 let SPSECT=null;
-async function sectorOf(sym){ if(ETF_SECTOR[sym]) return ETF_SECTOR[sym]; if(/-USD$/.test(sym)) return "Crypto"; if(!SPSECT){ try{ const j=await fetch("/sp500.json").then(r=>r.json()); SPSECT=Object.fromEntries((j.rows||[]).map(r=>[r[0].replace(".","-"),r[2]])); }catch{ SPSECT={}; } } return SPSECT[sym]||"Other / not in S&P 500"; }
+async function rkSectorOf(sym){ if(ETF_SECTOR[sym]) return ETF_SECTOR[sym]; if(/-USD$/.test(sym)) return "Crypto"; if(!SPSECT){ try{ const j=await fetch("/sp500.json").then(r=>r.json()); SPSECT=Object.fromEntries((j.rows||[]).map(r=>[r[0].replace(".","-"),r[2]])); }catch{ SPSECT={}; } } return SPSECT[sym]||"Other / not in S&P 500"; }
 const CRISES=[["2008 financial crisis","2007-10-09","2009-03-09"],["2020 COVID crash","2020-02-19","2020-03-23"],["2022 rate shock","2022-01-03","2022-10-12"]];
 function rkSources(){
   const list=[]; (S.pfs||[]).forEach(p=>{ if(p.holdings&&p.holdings.length) list.push([`pf:${p.id}`,`${VIEW?"Sample":"My"} portfolio: ${p.name}`]); });
@@ -3211,7 +3220,7 @@ async function rkRun(){
   let rate=null;
   if(H["^TNX"]){ const tn=new Map(H["^TNX"].t.map((t,i)=>[Math.floor(t/86400),H["^TNX"].close[i]])); const wk=[]; days.forEach((d,i)=>{ if(i%5===0&&tn.has(d)) wk.push(i); });
     if(wk.length>40){ const dy=wk.slice(1).map((i,k)=>tn.get(days[i])-tn.get(days[wk[k]])); const pr=wk.map(i=>idx[i]); const pw=FIN.returns(pr); rate=FIN.beta(pw,dy); } }
-  const sect={}; for(const [s,x] of W){ const k=await sectorOf(s); sect[k]=(sect[k]||0)+x; }
+  const sect={}; for(const [s,x] of W){ const k=await rkSectorOf(s); sect[k]=(sect[k]||0)+x; }
   const sects=Object.entries(sect).sort((a,b)=>b[1]-a[1]), hhi=W.reduce((a,[,x])=>a+x*x,0);
   const corr=S2.map((_,i)=>S2.map((_,j)=>FIN.correlation(rets[i],rets[j])));
   const shock=m=>W.reduce((a,[s,x])=>a+x*(betas[s]??1)*m,0);
@@ -3260,6 +3269,10 @@ const MC_INFO={
   FEDFUNDS:"The overnight rate banks charge each other, steered by the Federal Reserve. Higher rates make borrowing costlier and tend to cool stocks, housing and inflation.",
   CPIAUCSL:"How much consumer prices rose over the past 12 months. The Fed targets about 2%; hot inflation usually means higher rates and pressure on stock valuations.",
   CPILFESL:"Inflation without volatile food and energy prices — the trend the Fed watches most closely.",
+  PCEPILFE:"The inflation measure the Fed's 2% target is judged against, without food and energy.",
+  PAYEMS:"Jobs added or lost in the month, in thousands. The headline number of the monthly jobs report; later months revise it.",
+  BAMLH0A0HYM2:"Extra yield investors demand to lend to riskier companies instead of the Treasury. A fast rise is an early sign of stress.",
+  BAMLC0A0CM:"The same measure for financially strong companies. It moves less, so a clear rise says more.",
   UNRATE:"Share of the labor force looking for work. Rising unemployment signals a slowing economy and weaker consumer spending.",
   A191RL1Q225SBEA:"Growth of the whole economy after inflation, at an annual pace. Two negative quarters in a row is a common (unofficial) recession rule of thumb.",
   DGS2:"Yield on 2-year U.S. government debt. Moves closely with where traders expect the Fed to set rates.",
@@ -3282,7 +3295,7 @@ function mcChart(s,rec){
 function mcRender(){
   const j=MC.data, by=Object.fromEntries(j.series.map(s=>[s.id,s])), rec=by.USREC&&by.USREC.data?by.USREC:null;
   $("mcRange").innerHTML=["1Y","5Y","10Y","30Y","Max"].map(r=>`<button type="button" data-r="${r}" class="${MC.range===r?"on":""}">${r}</button>`).join("");
-  $("mcAsOf").textContent=`Fetched ${new Date(j.updated).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})} · source: FRED, Federal Reserve Bank of St. Louis`;
+  $("mcAsOf").textContent=`Fetched ${new Date(j.updated).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})} · each card names its source`;
   const last=id=>by[id]&&by[id].data&&by[id].data.at(-1);
   const dfmt=(d,f)=>{const x=new Date(d+"T12:00:00Z");return f==="Quarterly"?`Q${Math.floor(x.getUTCMonth()/3)+1} ${x.getUTCFullYear()}`:f==="Monthly"?x.toLocaleDateString("en-US",{month:"long",year:"numeric",timeZone:"UTC"}):x.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});};
   const sig=[]; const yc=last("T10Y2Y"), y3=last("T10Y3M"), sahm=last("SAHMREALTIME"), r=last("USREC"), gdp=by.A191RL1Q225SBEA&&by.A191RL1Q225SBEA.data;
@@ -3295,9 +3308,9 @@ function mcRender(){
   $("mcGrid").innerHTML=j.series.filter(s=>!s.hidden).map(s=>{
     if(!s.data) return `<div class="mc-card"><div class="mc-top"><span>${esc(s.name)}</span><span class="fx-badge">${s.freq}</span></div><p>Couldn't load this series right now (${esc(s.error||"unavailable")}).</p></div>`;
     const l=s.data.at(-1), prev=s.data.length>1?s.data.at(-2):null, ago=s.data.find(([t])=>Date.parse(t)>=Date.parse(l[0])-365.25*864e5);
-    const ch=prev?l[1]-prev[1]:null, ch1=ago?l[1]-ago[1]:null, u=s.unit==="%"?"%":s.unit==="pts"?" pts":"";
+    const ch=prev?l[1]-prev[1]:null, ch1=ago?l[1]-ago[1]:null, u=s.unit==="%"?"%":s.unit==="pts"?" pts":s.unit==="K"?"K":"";
     return `<div class="mc-card"><div class="mc-top"><span>${esc(s.name)}</span><span class="fx-badge">${s.freq}</span></div>
-    <div class="mc-val">${l[1].toFixed(s.unit==="index"?1:2)}${u}<small>${ch!=null?(ch>=0?"▲ ":"▼ ")+Math.abs(ch).toFixed(2)+" vs prior":""}${ch1!=null?" · "+(ch1>=0?"+":"")+ch1.toFixed(2)+" in 1 yr":""}</small></div>
+    <div class="mc-val">${s.unit==="K"?(l[1]>0?"+":"")+Math.round(l[1]):l[1].toFixed(s.unit==="index"?1:2)}${u}<small>${ch!=null?(ch>=0?"▲ ":"▼ ")+Math.abs(ch).toFixed(2)+" vs prior":""}${ch1!=null?" · "+(ch1>=0?"+":"")+ch1.toFixed(2)+" in 1 yr":""}</small></div>
     <div class="fx-note" style="margin:0">As of <b>${dfmt(l[0],s.freq)}</b></div>${mcChart(s,rec)}<p>${MC_INFO[s.id]||""}</p><div class="mc-src">${esc(s.src)} · series ${esc(s.id)}</div></div>`;
   }).join("");
 }
@@ -4442,11 +4455,11 @@ function syncUI(){
       <p style="margin-top:10px;font-size:12px">Already set up on another device? Replace the code above with the one you used there.</p>`;
     $("syncForm").onsubmit=async e=>{ e.preventDefault(); const c=$("syncCode").value.trim(); if(c.length<12) return toast("Use at least 12 characters so nobody can guess it.");
       try{ localStorage.setItem("preSyncBackup",JSON.stringify(syncDoc())); }catch{}
-      S.sync.code=c; store.set("syncCode",c); S.sync.updated=0; $("syncBody").innerHTML='<p><span class="spin"></span>Connecting…</p>';
+      S.sync.code=c; store.set("syncCode",c); store.set("syncOff",false); S.sync.updated=0; $("syncBody").innerHTML='<p><span class="spin"></span>Connecting…</p>';
       try{ const j=await api("/api/sync?code="+encodeURIComponent(c)); S.sync.durable=j.durable;
         if(j.doc){ syncApply(j.doc); toast("Synced: loaded your data from your other device."); }
         else { S.sync.updated=Date.now(); await syncPush(); toast("Sync is on. Enter the same code on your other devices."); }
-        S.sync.status="ok"; }catch{ S.sync.status="err"; }
+        S.sync.status="ok"; if(window.MDExtras) MDExtras.followSync(); }catch{ S.sync.status="err"; }
       syncUI(); };
   } else {
     const ago2=S.sync.last?ago(S.sync.last):"never";
@@ -4455,7 +4468,7 @@ function syncUI(){
       ${S.sync.durable===false?`<p class="sync-warn">⚠ Temporary storage: synced data lives on your free Render server and is wiped whenever the site updates. Your devices still keep their own copy and re-upload it. For permanent sync, add a free Upstash database (I'll walk you through it).</p>`:S.sync.durable?`<p class="sync-ok" style="font-size:12px">Stored permanently.</p>`:""}
       <div class="row"><button class="btn ghost" id="syncNow" style="flex:1">Sync now</button><button class="btn ghost" id="syncOff" style="flex:1">Turn off on this device</button></div>`;
     $("syncNow").onclick=async()=>{ await syncPull(); await syncPush(); toast("Synced."); };
-    $("syncOff").onclick=()=>{ S.sync.code=""; store.set("syncCode",""); S.sync.status=""; syncUI(); toast("Sync is off on this device. Your data stays here."); };
+    $("syncOff").onclick=()=>{ S.sync.code=""; store.set("syncCode",""); store.set("syncOff",true); S.sync.status=""; syncUI(); toast("Sync is off on this device. Your data stays here."); };
   }
 }
 $("syncBtn").onclick=()=>{ $("syncModal").hidden=false; syncUI(); };
@@ -5211,6 +5224,9 @@ $("tab-analysis").addEventListener("click",e=>{ if(e.target.closest("a")) return
 <script src="/health.js"></script>
 <script src="/desk-store.js"></script>
 <script src="/empty-examples.js"></script>
+<script src="/my-day-core.js?v=1"></script>
+<script src="/journal-core.js?v=1"></script>
+<script src="/desk-extras.js?v=1"></script>
 <script>
 /* Heavy tools load on demand (public/lazy-core.js): Quant, Backtest and Studio when their tab opens (setTab),
    THE WEB research spider for the owner only, once the page has finished loading. */

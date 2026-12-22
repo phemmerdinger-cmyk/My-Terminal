@@ -71,7 +71,7 @@
     }).join("")}</section>` : "";
     const plans = b.plans.map((p) => `<div class="tw-row"><b>${h(p.bot)}</b>${p.at ? ` <span class="tw-dim">· planned ${when(p.at)}</span>` : ""}${p.orders.length ? p.orders.slice(0, 10).map((o) => `<div><span class="${o.side === "BUY" ? "up" : "down"}">${h(o.side)}</span> ${symLink(o.sym)} ${o.amount ? money(o.amount) : ""} <span class="tw-dim">${h(String(o.why || "").slice(0, 150))}</span></div>`).join("") : `<div class="tw-dim">${h(p.empty)}</div>`}</div>`).join("");
     const earn = b.earningsToday.length ? b.earningsToday.slice(0, 14).map((e) => `<div class="tw-kv"><span>${symLink(e.sym)}${e.relevant ? ' <span class="tw-tag">held / on the bots\' list</span>' : ""}</span><span class="tw-dim">${e.hour === "bmo" ? "before the open" : e.hour === "amc" ? "after the close" : "time not given"}${e.epsEstimate != null ? ` · EPS est. ${e.epsEstimate}` : ""}</span></div>`).join("") : '<div class="tw-row tw-dim">No earnings reports on the calendar today (Finnhub).</div>';
-    return `<div class="tw-head"><div><div class="fx-kick">☀ MORNING BRIEF · ${h(b.day)}</div><h2>Before the opening bell</h2>
+    return `<div class="tw-head"><div><div class="fx-kick">☀ MORNING BRIEF · ${h(b.day)}</div><h2>${new Date().toLocaleTimeString("en-GB", { timeZone: "America/New_York" }) < "09:30" ? "Before the opening bell" : "Today's brief"}</h2>
       <div class="tw-dim">Generated ${when(b.generatedAt)}. ${h(b.note)}</div></div><button class="btn ghost" data-tw-refresh>Refresh</button><button class="ac-x" data-tw-close aria-label="Close">✕</button></div>
       <div class="tw-grid">
         <section class="tw-card"><h3>Risk flags</h3>${flags}</section>
@@ -165,7 +165,8 @@
   // pops up by itself once per (New York) day, the first time the desk is opened
   try {
     const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-    if (localStorage.getItem("md_brief_seen") !== day) { localStorage.setItem("md_brief_seen", day); openBrief(); }
+    const et = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" })), min = et.getHours() * 60 + et.getMinutes(); // weekdays 4:00–9:30 AM ET: before the opening bell only
+    if (et.getDay() % 6 && min >= 240 && min < 570 && localStorage.getItem("md_brief_seen") !== day) { localStorage.setItem("md_brief_seen", day); openBrief(); }
   } catch {}
   if (S.tab === "research" && S.rq && S.rq.sub === "why" && typeof renderResearchBody === "function") renderResearchBody();
 })();

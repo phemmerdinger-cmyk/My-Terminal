@@ -1,0 +1,50 @@
+/* My day, economic calendar, decision journal, page tabs and the slim clock row. */
+.x-dim { color: var(--muted); font-size: .8125rem; }
+.x-hit { color: var(--orange-hi); font-weight: 700; }
+#myDay { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--desk-border); border: 1px solid var(--desk-border); border-top: 0; }
+#myDay:empty { display: none; }
+#myDay section { background: #0e0f10; padding: 12px; min-width: 0; }
+#myDay h3 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 8px; color: var(--orange-hi); font-size: .8125rem; }
+#myDay h3 a { color: var(--muted); font-weight: 400; }
+#myDay p { margin: 0 0 4px; }
+#myDay ul { list-style: none; margin: 0; padding: 0; }
+#myDay li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 4px 0; font-size: .8125rem; }
+#myDay .x-r { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+#myDay .x-big { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#myDay .x-big small { font-size: .875rem; }
+.desk-subtabs { display: flex; gap: 6px; overflow-x: auto; padding: 10px 14px 0; }
+.desk-subtabs:empty { display: none; }
+.desk-subtabs a { flex: 0 0 auto; padding: 8px 12px; border: 1px solid var(--desk-border); color: var(--muted); font-size: .8125rem; text-decoration: none; }
+.desk-subtabs a[aria-current] { border-color: var(--orange); color: var(--orange-hi); }
+/* one slim clock row; the other cities show on Global Markets */
+body:not([data-tab="global"]) .desk-sessions { grid-template-columns: auto minmax(0, 1fr); overflow: hidden; }
+body:not([data-tab="global"]) .desk-session { flex-direction: row; justify-content: flex-start; align-items: center; gap: 10px; min-height: 34px; }
+body:not([data-tab="global"]) .desk-session:nth-child(n+2):not(.desk-benchmarks) { display: none; }
+body:not([data-tab="global"]) .desk-session time { font-size: 1rem; }
+body:not([data-tab="global"]) .desk-benchmarks > div { flex: 1; min-width: 0; }
+body:not([data-tab="global"]) .desk-move-labels { margin-top: 2px; }
+.x-cal td:first-child { white-space: nowrap; }
+.x-sep td { color: var(--orange-hi); font-weight: 700; }
+#ecCal { margin-bottom: 14px; }
+.x-form { display: grid; gap: 12px; }
+.x-form label { display: grid; gap: 5px; color: var(--muted); font-size: .8125rem; }
+.x-form :is(input, select, textarea) { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--desk-border); background: #0b0c0d; color: var(--text); font: inherit; font-size: 1rem; }
+.x-form :is(input, select, textarea):focus-visible { outline: 2px solid var(--orange); outline-offset: 0; }
+.x-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.x-acts { display: flex; align-items: center; gap: 12px; }
+.x-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.x-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 14px 0; background: var(--desk-border); border: 1px solid var(--desk-border); }
+.x-stats div { display: grid; gap: 3px; padding: 10px 12px; background: #0e0f10; }
+.x-stats span, .x-stats small { color: var(--muted); font-size: .75rem; }
+.x-entry p { margin: 6px 0; overflow-wrap: anywhere; }
+.x-entry summary { cursor: pointer; color: var(--orange-hi); margin: 8px 0; }
+.x-del { padding: 6px 0; border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: .8125rem; text-decoration: underline; }
+@media (max-width: 1060px) { #myDay, .x-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { #myDay { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  body:not([data-tab="global"]) .desk-benchmarks > span { display: none; }
+  .x-cal { font-size: .75rem; }
+  .x-cal :is(th, td) { padding-inline: 5px; }
+  .x-cal td:first-child, .x-cal td.n { white-space: normal; }
+  .x-cal tr:not(.x-sep) > :nth-child(3), .x-cal .fx-badge { display: none; }
+}

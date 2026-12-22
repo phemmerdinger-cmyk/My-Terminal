@@ -38,6 +38,7 @@
 | `studio*.js` | Intelligence Studio: scenarios, research bridge, browser alerts (`md_studio_alerts_v1`) |
 | `web*.js` | THE WEB page + moving Spider; `web-control.js` control center |
 | `news-intel.js`, `reader.js` | For-you relevance ranking, in-site reader |
+| `desk-extras.js` / `my-day-core.js` / `journal-core.js` / `nav-core.js` | My day (Overview), economic calendar (Macro), Decision Journal (Portfolio), grouped menu |
 | `desk-store.js` (new) | `window.MDDesk` personal data store: localStorage + owner server copy + export/import |
 | `home-core.js` / `home.js` / `home.css` (new) | Home (Phase 1) |
 | `orange-theme.css` | Global military-green theme, loaded last |

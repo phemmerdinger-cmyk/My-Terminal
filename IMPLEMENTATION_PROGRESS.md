@@ -3,6 +3,20 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Desk fixes and finance tools (2026-12-21)
+Bot engines, rules, accounts and bot pages were left alone (another session was adding bots).
+- **My day** on Overview (`my-day-core.js`), **Decision Journal** under Portfolio (`journal-core.js`, MDDesk `journal`), **economic calendar** on Macro (`econ-calendar-core.js`, `/api/econ-calendar`, owner-only). UI for all three: `public/desk-extras.js`. Forecasts come from the Forex Factory weekly feed, which has no actuals; actuals are BLS/FRED figures captured once after release.
+- Menu: related pages share one entry and a tab row (`nav-core.js`). Page addresses are unchanged. World clocks other than New York show only on Global Markets.
+- Macro: core PCE, payrolls, high-yield and investment-grade spreads. `FRED_API_KEY` (free) uses FRED's API; GDP, core PCE and spreads need it.
+- Research memory over 200 KB is stored gzipped (`web/store.js`); it had outgrown the 900 KB save limit.
+- A new browser picks up the sync code after sign-in (MDDesk `prefs.syncCode`), only when it has no holdings and sync wasn't turned off there.
+- Security: no built-in password check value; `SITE_PASSWORD` is required. The saved Robinhood login is encrypted (`secret-box-core.js`).
+- `deploy/oracle-cloud.sh`: a version goes live only after its Tests run passed. An existing server needs its updater replaced once.
+- Data Health shows the running commit and only Tests runs. The Morning Brief opens by itself only on weekdays 4:00–9:30 AM ET.
+- **Layout pass over every page** (`public/layout.css`, loaded last, one block per page): larger globe, news and heatmap grids, full-width source table, year columns that line up across the four statements, DCF answer before the inputs on phones, graphite instead of blue Studio cards, sticky watchlist, equal margins. Checked at 390, 1024, 1440 and 1920 px with sample data. Bot HQ: phone buttons in two rows, no overlapping output boxes.
+- Fixed "Allocation by sector" showing `[object Promise]`: two functions were both named `sectorOf`; the risk page's is now `rkSectorOf`.
+- **Still open (bots):** `botsLive` keeps an old S&P price after the close (`BL.px` refreshes only in market hours), so the big card disagrees with the trader cards; exposure-matched benchmark; interest on idle cash; swing position sizes vs. "10 equal slots"; outdated "80% risk" text.
+
 - Added provider-available **All** history to Overview, stock research, comparisons, portfolio charts, and Trade Desk. The longest period uses monthly bars. The multi-holding portfolio begins at shared price history.
 - Added **Global Markets** under Markets. The rotating globe has clickable boundaries and a searchable directory of 250 countries and territories. It uses Natural Earth admin-0 map units (v5.1.2, 1:50m with 1:10m island supplements), World Bank WDI observations with their years, and labeled Natural Earth population estimates where WDI is missing. Yahoo Finance coverage includes 42 local indexes and eight explicitly labeled U.S.-listed country ETFs.
 - Removed the Claude interface, billing indicators, and provider calls. The source-linked Research Assistant and its optional free Gemini path remain available.

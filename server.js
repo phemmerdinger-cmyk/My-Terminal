@@ -622,7 +622,8 @@ async function getQuotes(symbols, { overnight = true } = {}) {
 // ---------------------------------------------------------------- overnight prices (robinhood-core.js), read-only
 // The owner pastes their Robinhood login once on Trade Desk; the server keeps it (Upstash when set, else a private file),
 // never sends it back, refreshes it before it expires, and only ever calls Robinhood's quotes endpoint with it.
-const RH = require("./robinhood-core.js");
+const RH = require("./robinhood-core.js"), BOX = require("./secret-box-core.js");
+const RH_SECRET = process.env.SITE_PASSWORD || process.env.DESK_TOKEN || ""; // the login is stored encrypted with this; changing it means pasting the login again
 const RH_KEY = "pft:secret:robinhood-login", RH_FILE = path.join(require("os").tmpdir(), "md-robinhood-login.json");
 const RH_LOGIN = { access: null, refresh: null, expiresAt: null, at: null, lastOk: null, lastError: null, loaded: false };
 const RH_Q = new Map(); // sym → { t, v } (15 s)
@@ -631,11 +632,14 @@ async function rhLoad() {
   try {
     let raw = UP_URL && UP_TOKEN ? await upCmd(["GET", RH_KEY]) : null;
     if (!raw) { try { raw = fs.readFileSync(RH_FILE, "utf8"); } catch {} }
-    const j = raw ? JSON.parse(raw) : null; if (j && (j.access || j.refresh)) Object.assign(RH_LOGIN, { access: j.access || null, refresh: j.refresh || null, expiresAt: j.expiresAt || null, at: j.at || null });
+    const plain = raw && !BOX.isSealed(raw);
+    const j = raw ? JSON.parse(plain ? raw : BOX.open(raw, RH_SECRET)) : null; if (j && (j.access || j.refresh)) Object.assign(RH_LOGIN, { access: j.access || null, refresh: j.refresh || null, expiresAt: j.expiresAt || null, at: j.at || null });
+    if (plain && RH_SECRET && (RH_LOGIN.access || RH_LOGIN.refresh)) await rhStore(); // saved before encryption: replace it now
   } catch {}
 }
 async function rhStore() {
-  const body = JSON.stringify({ access: RH_LOGIN.access, refresh: RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt, at: RH_LOGIN.at });
+  const text = JSON.stringify({ access: RH_LOGIN.access, refresh: RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt, at: RH_LOGIN.at });
+  const body = RH_SECRET ? BOX.seal(text, RH_SECRET) : text;
   if (UP_URL && UP_TOKEN) { await upCmd(["SET", RH_KEY, body]); return; }
   fs.writeFileSync(RH_FILE, body, { mode: 0o600 });
 }
@@ -965,10 +969,10 @@ const nodeCrypto = require("crypto");
 // The real site needs the owner's site password; everyone else only gets the public demo (/demo).
 // Login turns the password into a session key with scrypt (slow on purpose) and stores it in an
 // HttpOnly cookie; each request is checked by hashing that cookie and comparing with SITE_CHECK.
-// Only that one-way check value is in this (public) code, never the password or the key.
-// SITE_PASSWORD in Render's settings replaces the built-in password.
+// The password comes only from SITE_PASSWORD in the server's environment. Nothing derived from it is in this public
+// code; without SITE_PASSWORD the check value is random, so no password works.
 const SITE_SALT = "md-site-v1:cb944adbcd40a4ff562c03f47f9498b7";
-let SITE_CHECK = "bf2a3c78b6d18ed0605022ddd41ce1168c86dd92efe4fb4cca2ce9b36b734887";
+let SITE_CHECK = nodeCrypto.randomBytes(32).toString("hex");
 const siteKey = (pw) => nodeCrypto.scryptSync(pw, SITE_SALT, 32, { N: 32768, r: 8, p: 1, maxmem: 96 * 1024 * 1024 }).toString("hex");
 if (process.env.SITE_PASSWORD) SITE_CHECK = nodeCrypto.createHash("sha256").update(Buffer.from(siteKey(process.env.SITE_PASSWORD), "hex")).digest("hex");
 const keyOk = (hex) => /^[0-9a-f]{64}$/.test(hex || "") && nodeCrypto.timingSafeEqual(nodeCrypto.createHash("sha256").update(Buffer.from(hex, "hex")).digest(), Buffer.from(SITE_CHECK, "hex"));
@@ -4776,12 +4780,16 @@ const MACRO = [
   { id: "FEDFUNDS", name: "Federal funds rate", unit: "%", freq: "Monthly", src: "Board of Governors of the Federal Reserve System via FRED" },
   { id: "CPIAUCSL", name: "CPI inflation (year over year)", unit: "%", freq: "Monthly", yoy: true, src: "U.S. Bureau of Labor Statistics via FRED" },
   { id: "CPILFESL", name: "Core CPI inflation (ex food & energy)", unit: "%", freq: "Monthly", yoy: true, src: "U.S. Bureau of Labor Statistics via FRED" },
+  { id: "PCEPILFE", name: "Core PCE inflation (year over year)", unit: "%", freq: "Monthly", yoy: true, src: "U.S. Bureau of Economic Analysis via FRED" },
+  { id: "PAYEMS", name: "Payrolls: jobs added", unit: "K", freq: "Monthly", diff: true, src: "U.S. Bureau of Labor Statistics via FRED" },
   { id: "UNRATE", name: "Unemployment rate", unit: "%", freq: "Monthly", src: "U.S. Bureau of Labor Statistics via FRED" },
   { id: "A191RL1Q225SBEA", name: "Real GDP growth (annualized)", unit: "%", freq: "Quarterly", src: "U.S. Bureau of Economic Analysis via FRED" },
   { id: "DGS2", name: "2-year Treasury yield", unit: "%", freq: "Daily", daily: true, src: "Board of Governors of the Federal Reserve System via FRED" },
   { id: "DGS10", name: "10-year Treasury yield", unit: "%", freq: "Daily", daily: true, src: "Board of Governors of the Federal Reserve System via FRED" },
   { id: "T10Y2Y", name: "Yield curve: 10-year minus 2-year", unit: "pts", freq: "Daily", daily: true, src: "Federal Reserve Bank of St. Louis via FRED" },
   { id: "T10Y3M", name: "Yield curve: 10-year minus 3-month", unit: "pts", freq: "Daily", daily: true, src: "Federal Reserve Bank of St. Louis via FRED" },
+  { id: "BAMLH0A0HYM2", name: "High-yield credit spread", unit: "pts", freq: "Daily", daily: true, src: "ICE BofA US High Yield Index option-adjusted spread via FRED" },
+  { id: "BAMLC0A0CM", name: "Investment-grade credit spread", unit: "pts", freq: "Daily", daily: true, src: "ICE BofA US Corporate Index option-adjusted spread via FRED" },
   { id: "UMCSENT", name: "Consumer sentiment", unit: "index", freq: "Monthly", src: "Surveys of Consumers, University of Michigan, via FRED (copyrighted, cited)" },
   { id: "SAHMREALTIME", name: "Sahm rule recession indicator", unit: "pts", freq: "Monthly", src: "Claudia Sahm via FRED" },
   { id: "USREC", name: "NBER recession (1 = in recession)", unit: "", freq: "Monthly", hidden: true, src: "NBER business-cycle dates via FRED" },
@@ -4793,8 +4801,15 @@ async function getT(url, accept, ms, init) {
 getT = HEALTH.track(getT, (url) => url);
 const weekly = (rows) => { const wk = new Map(); for (const r of rows) wk.set(Math.floor((Date.parse(r[0] + "T12:00:00Z") / 864e5 + 3) / 7), r); const out = [...wk.values()]; if (rows.length && out[out.length - 1] !== rows[rows.length - 1]) out.push(rows[rows.length - 1]); return out; };
 const yoy = (rows) => { const by = new Map(rows); return rows.map(([d, v]) => { const p = by.get(String(+d.slice(0, 4) - 1) + d.slice(4)); return p ? [d, +((v / p - 1) * 100).toFixed(2)] : null; }).filter(Boolean); };
+const FRED_KEY = /^[a-z0-9]{32}$/.test(process.env.FRED_API_KEY || "") ? process.env.FRED_API_KEY : ""; // free: fredaccount.stlouisfed.org/apikeys
 async function fredCsv(m) {
   const start = m.daily ? new Date(Date.now() - 31 * 365.25 * 864e5).toISOString().slice(0, 10) : "1960-01-01";
+  if (FRED_KEY) { // the official API; the public CSV download refuses some cloud servers
+    const j = JSON.parse(await getT(`https://api.stlouisfed.org/fred/series/observations?series_id=${m.id}&observation_start=${start}&file_type=json&api_key=${FRED_KEY}`, "application/json", 12000));
+    const got = (j.observations || []).filter((o) => o.value !== "" && o.value !== "." && isFinite(+o.value)).map((o) => [o.date, +o.value]);
+    if (!got.length) throw new Error("empty series");
+    return got;
+  }
   const csv = await getT(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${m.id}&cosd=${start}`, "text/csv", 8000);
   let rows = csv.trim().split(/\r?\n/).slice(1).map((l) => l.split(",")).filter((r) => r[1] && r[1] !== "." && isFinite(+r[1])).map((r) => [r[0], +r[1]]);
   if (!rows.length) throw new Error("empty series");
@@ -4820,8 +4835,8 @@ async function treasuryYields() {
 async function blsSeries(id) {
   const y0 = new Date().getUTCFullYear(), out = [];
   for (const [a, b] of [[y0 - 19, y0 - 10], [y0 - 9, y0]]) {
-    const j = await cached(`bls:${a}`, b < y0 ? 7 * 864e5 : 12 * 3600e3, async () => JSON.parse(await getT("https://api.bls.gov/publicAPI/v1/timeseries/data/", "application/json", 20000,
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seriesid: ["CUSR0000SA0", "CUSR0000SA0L1E", "LNS14000000"], startyear: String(a), endyear: String(b) }) })));
+    const j = await cached(`bls:${a}`, b < y0 ? 7 * 864e5 : 3 * 3600e3, async () => JSON.parse(await getT("https://api.bls.gov/publicAPI/v1/timeseries/data/", "application/json", 20000,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seriesid: ["CUSR0000SA0", "CUSR0000SA0L1E", "LNS14000000", "CES0000000001", "CUUR0000SA0"], startyear: String(a), endyear: String(b) }) })));
     const s = (j.Results && j.Results.series || []).find((x) => x.seriesID === id);
     if (s) for (const d of s.data) if (/^M(0[1-9]|1[0-2])$/.test(d.period) && isFinite(+d.value)) out.push([`${d.year}-${d.period.slice(1)}-01`, +d.value]);
   }
@@ -4851,11 +4866,12 @@ async function macroFallback(id, have) {
   if (id === "CPIAUCSL") return { rows: await blsSeries("CUSR0000SA0"), src: "U.S. Bureau of Labor Statistics public API (CPI-U, seasonally adjusted)" };
   if (id === "CPILFESL") return { rows: await blsSeries("CUSR0000SA0L1E"), src: "U.S. Bureau of Labor Statistics public API (core CPI-U, seasonally adjusted)" };
   if (id === "UNRATE") return { rows: await blsSeries("LNS14000000"), src: "U.S. Bureau of Labor Statistics public API" };
+  if (id === "PAYEMS") return { rows: await blsSeries("CES0000000001"), src: "U.S. Bureau of Labor Statistics public API (total nonfarm, seasonally adjusted)" };
   if (id === "SAHMREALTIME") { const u = have.UNRATE || await blsSeries("LNS14000000"); return { rows: sahmFrom(u), src: "Computed here from BLS unemployment with the Sahm-rule formula (not the official real-time series)" }; }
   if (id === "FEDFUNDS") return { rows: await nyfedEffr(), src: "Federal Reserve Bank of New York, effective federal funds rate (monthly average)" };
   if (id === "UMCSENT") return { rows: await umichSentiment(), src: "Surveys of Consumers, University of Michigan (copyrighted, cited)" };
   if (id === "USREC") return { rows: nberMonthly(), src: "NBER business-cycle dates" };
-  throw new Error("no free fallback for this series");
+  throw new Error(FRED_KEY ? "FRED didn't answer and this series has no other free source" : "this series needs a free FRED key: set FRED_API_KEY");
 }
 let fredDownUntil = 0; // after one FRED failure, go straight to the agency sources for an hour
 async function macroSeries(m, have) {
@@ -4865,6 +4881,7 @@ async function macroSeries(m, have) {
     else note = "FRED unreachable from the server recently; used the original agency instead";
     if (!rows) { const f = await macroFallback(m.id, have); rows = f.rows; src = f.src; }
     if (m.yoy) rows = yoy(rows);
+    if (m.diff) rows = rows.slice(1).map((r, i) => [r[0], +(r[1] - rows[i][1]).toFixed(1)]);
     if (m.daily) rows = weekly(rows);
     return { rows, src, note };
   });
@@ -4882,6 +4899,39 @@ async function macroData() {
     return { updated: Date.now(), complete: series.every((s) => s.data), source: "FRED (Federal Reserve Bank of St. Louis), with Treasury, BLS, New York Fed, University of Michigan and NBER as fallbacks", series };
   });
 }
+
+// ---------------------------------------------------------------- economic calendar (econ-calendar-core.js)
+// Forecasts are saved before each release; the actual comes from the agency afterwards. Owner-only: /api/econ-calendar
+const ECON = require("./econ-calendar-core.js");
+const EC = { events: null, feedAt: 0, feedError: null, actualAt: 0, busy: null };
+const ecStore = () => EC.store || (EC.store = createWebStore({ url: UP_URL, token: UP_TOKEN, prefix: "pft:econ:v1:" }));
+async function ecSeries(key) {
+  if (key === "COREPCE") { if (!FRED_KEY) return null; return cached("ec:PCEPILFE", 3 * 3600e3, () => fredCsv({ id: "PCEPILFE" })); }
+  return blsSeries({ CPI: "CUSR0000SA0", CORECPI: "CUSR0000SA0L1E", CPINSA: "CUUR0000SA0", UNRATE: "LNS14000000", PAYROLLS: "CES0000000001" }[key]);
+}
+async function ecRefresh() {
+  const now = Date.now();
+  if (!EC.events) EC.events = (await ecStore().get("events")) || [];
+  const before = JSON.stringify(EC.events);
+  if (now - EC.feedAt > (EC.feedError ? 30 * 60e3 : 6 * 3600e3)) {
+    EC.feedAt = now;
+    try { EC.events = ECON.merge(EC.events, ECON.parseFeed(JSON.parse(await getT("https://nfs.faireconomy.media/ff_calendar_thisweek.json", "application/json", 12000))), now); EC.feedError = null; }
+    catch (e) { EC.feedError = String(e.message || e).slice(0, 160); }
+  }
+  const due = EC.events.filter((e) => ECON.needsActual(e, now));
+  if (due.length && now - EC.actualAt > 20 * 60e3) {
+    EC.actualAt = now; const got = {};
+    for (const key of new Set(due.map((e) => ECON.ruleFor(e.title).key))) { try { got[key] = await ecSeries(key); } catch {} }
+    EC.events = ECON.fill(EC.events, got, now);
+  }
+  if (JSON.stringify(EC.events) !== before) await ecStore().set("events", EC.events);
+}
+async function econCalendar() {
+  EC.busy = EC.busy || ecRefresh().finally(() => { EC.busy = null; });
+  try { await EC.busy; } catch (e) { EC.feedError = String(e.message || e).slice(0, 160); }
+  return { now: Date.now(), events: EC.events || [], error: EC.feedError, durable: !!(UP_URL && UP_TOKEN), fredKey: !!FRED_KEY, source: "Forecasts: Forex Factory weekly feed. Actuals: BLS, or BEA through FRED, as first published." };
+}
+if (DEPLOY.runJobs) setInterval(() => econCalendar().catch(() => {}), 3600e3).unref(); // so forecasts are saved even when no page is open
 
 // ---------------------------------------------------------------- THE WEB: the autonomous research Analyst (web/)
 // Runs inside this server on a timer (no browser needed). It reads the same internal services the site uses — never
@@ -5167,12 +5217,22 @@ async function integrityStatus() {
   const v = { status: sum.overall, label, marketOpen: ses.open, checkedAt: Date.now(), newestQuote: newest || null, counts: sum.counts, rows: sum.rows.map((r) => ({ symbol: r.symbol, status: r.status, reason: r.reason })) };
   integStatusCache = { at: Date.now(), v }; return v;
 }
+// the running version: Render's variable, or the git checkout this server was started from (Oracle)
+const DEPLOYED_COMMIT = process.env.RENDER_GIT_COMMIT || (() => {
+  try {
+    const git = path.join(__dirname, ".git"), head = fs.readFileSync(path.join(git, "HEAD"), "utf8").trim();
+    if (!head.startsWith("ref: ")) return head;
+    const ref = head.slice(5);
+    try { return fs.readFileSync(path.join(git, ref), "utf8").trim(); }
+    catch { const l = fs.readFileSync(path.join(git, "packed-refs"), "utf8").split("\n").find((x) => x.endsWith(" " + ref)); return l ? l.split(" ")[0] : null; }
+  } catch { return null; }
+})();
 let ciCache = null;
 async function ciRuns() {
   if (ciCache && Date.now() - ciCache.at < 10 * 60e3) return ciCache.v;
   const repo = process.env.GITHUB_REPO || "phemmerdinger-cmyk/My-Terminal"; let v;
   try {
-    const url = `https://api.github.com/repos/${repo}/actions/runs?branch=main&per_page=6`;
+    const url = `https://api.github.com/repos/${repo}/actions/workflows/tests.yml/runs?branch=main&per_page=6`;
     const r = await fetch(url, { headers: { "User-Agent": "Market-Desk-health", Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(8000) });
     HEALTH.note(url, r.ok, r.ok ? null : "HTTP " + r.status);
     const j = await r.json();
@@ -5187,8 +5247,8 @@ async function systemHealth() {
   const st = SPIDER ? SPIDER.status() : null;
   const red = (l) => (l || []).map((e) => ({ t: e.t, e: redact(e.e) }));
   return {
-    now: Date.now(), deployed: { commit: process.env.RENDER_GIT_COMMIT || null, node: process.version, startedAt: hv.started, uptimeSec: hv.uptimeSec },
-    config: { finnhub: !!FINNHUB, durableStorage: !!(UP_URL && UP_TOKEN), spider: !!SPIDER, secUserAgent: !!process.env.SEC_USER_AGENT },
+    now: Date.now(), deployed: { commit: DEPLOYED_COMMIT, node: process.version, startedAt: hv.started, uptimeSec: hv.uptimeSec },
+    config: { finnhub: !!FINNHUB, fredKey: !!FRED_KEY, durableStorage: !!(UP_URL && UP_TOKEN), spider: !!SPIDER, secUserAgent: !!process.env.SEC_USER_AGENT },
     sources: hv.sources, errors: hv.errors,
     freshness: { quotes: await integrityStatus(), news: { at: feedAt || null }, macro: macro && macro.data ? { at: macro.at, complete: !!macro.data.complete } : null, sec: { lastOk: sec ? sec.lastOk : null, lastFail: sec ? sec.lastFail : null }, analystScan: { rated: Object.keys(BB.ratings || {}).length, universe: (BB.universe || []).length } },
     scheduler: st ? { state: st.state, running: st.running ? st.running.label : null, lastTick: st.scheduler.lastTick, error: st.scheduler.error ? redact(st.scheduler.error) : null, jobsToday: st.stats.jobs, errorsToday: st.stats.errors, queued: st.queued, budget: st.stats.budget, memory: st.stats.memory, storage: st.storage.backend, durable: st.storage.durable, nextBriefing: st.scheduler.nextBriefing,
@@ -5540,6 +5600,7 @@ async function handle(req, res) {
         if (!release) return send(res, 429, { error: "Too many open live-price connections.", code: "stream_busy" }, "application/json", { "Retry-After": "30" });
         return openStream(res, parseList(u.searchParams.get("symbols"), 60), focus, release);
       }
+      if (u.pathname === "/api/econ-calendar") return send(res, 200, await econCalendar()); // owner-only (not in PUBLIC_API)
       if (u.pathname === "/api/desk") return deskRoute(req, res); // owner-only (not in PUBLIC_API): personal layouts, profile, research
       if (u.pathname === "/api/sync") {
         const code = String(u.searchParams.get("code") || "");

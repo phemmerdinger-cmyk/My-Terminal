@@ -49,7 +49,7 @@ fi
 # ---- secrets (copy them from Render → petersfinanceterminal → Environment)
 ID=$(q oci compute instance list -c "$C" --display-name "$NAME" --lifecycle-state RUNNING --query 'data[0].id')
 [ "$ID" = "null" ] && ID=""
-KEYS="SITE_PASSWORD DESK_TOKEN FINNHUB_API_KEY GEMINI_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN SEC_USER_AGENT GITHUB_TOKEN"
+KEYS="SITE_PASSWORD DESK_TOKEN FINNHUB_API_KEY FRED_API_KEY GEMINI_API_KEY UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN SEC_USER_AGENT GITHUB_TOKEN"
 # Secrets can also come from a file, so nobody has to paste into the terminal: create ~/market-desk.env in the
 # Oracle Code Editor (Developer tools → Code Editor) with lines like  SITE_PASSWORD=...  and run this again.
 SECRETS_FILE="${SECRETS_FILE:-$HOME/market-desk.env}"
@@ -141,7 +141,12 @@ cd /opt/md/app || exit 0
 restart=0
 /usr/local/bin/market-desk-env; [ $? = 10 ] && restart=1
 before=$(sudo -u md git rev-parse HEAD)
-sudo -u md git pull -q --ff-only origin main && [ "$before" != "$(sudo -u md git rev-parse HEAD)" ] && restart=1
+sudo -u md git fetch -q origin main
+next=$(sudo -u md git rev-parse FETCH_HEAD)
+# go live only when GitHub's Tests run passed for exactly this version; otherwise keep the running one and look again in 5 minutes
+if [ -n "$next" ] && [ "$before" != "$next" ] && curl -fsS --max-time 20 "https://api.github.com/repos/phemmerdinger-cmyk/My-Terminal/actions/workflows/tests.yml/runs?head_sha=$next&status=success&per_page=1" | grep -Eq '"total_count": *[1-9]'; then
+  sudo -u md git merge -q --ff-only "$next" && restart=1
+fi
 [ "$restart" = 1 ] && systemctl restart market-desk || true
 UPD
 chmod +x /usr/local/bin/market-desk-update

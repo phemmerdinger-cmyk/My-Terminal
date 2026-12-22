@@ -6,7 +6,7 @@
 
 I'm a finance student at Bryant University, and I built this terminal to follow the markets in one place instead of jumping between Yahoo Finance, CNBC and the WSJ. It also gave me a way to practice what I'm learning in class: the **Portfolio** tab doesn't just track gains. It measures a portfolio's **annualized return, volatility, Sharpe ratio, beta against the S&P 500 and maximum drawdown** over the past year, for the whole portfolio and for each holding.
 
-Built with Node.js and plain JavaScript (no frameworks), using public Yahoo Finance price data and news RSS feeds, and hosted on Render.
+Built with Node.js and plain JavaScript (no frameworks), using public Yahoo Finance price data and news RSS feeds, and hosted on Oracle Cloud's free tier.
 
 A self-hosted website that pulls **live headlines** from Yahoo Finance, CNBC, Morningstar, Seeking Alpha and The Wall Street Journal, along with **live prices**. It includes charts, a portfolio tracker, price alerts and source-linked research.
 
@@ -23,6 +23,9 @@ No build step and **no dependencies**. All you need is Node.js 22 or newer.
 | **Portfolio** | Multiple named portfolios (right-click a name to rename or delete), add holdings by dollar amount, live gains, allocation by sector, price alerts, and a **Risk & performance** panel (1-year return vs. the S&P 500, annualized volatility, Sharpe ratio, beta, max drawdown, best/worst day, plus the same for each holding). |
 | **Financials** (Research) | Up to six years of income statement, balance sheet, cash flow and ratios from SEC 10-K filings (EDGAR XBRL), with a side-by-side company comparison. |
 | **DCF valuation** (Research) | Five-year unlevered free cash flow model with bull/base/bear cases, CAPM WACC, terminal value, enterprise-to-equity bridge and a WACC × growth sensitivity table; every input labeled by source. |
+| **My day** (Markets → Overview) | Today's gain or loss on your holdings, what moved it, today's economic releases, upcoming earnings and your closest price alerts. |
+| **Decision journal** (Portfolio) | Why you made each trade, what would prove you wrong, and how it turned out. Fills in from My Trader. |
+| **Economic calendar** (Markets → Macro) | U.S. releases with previous, forecast, actual and surprise. |
 | **Risk & stress** (Portfolio) | VaR / expected shortfall, correlations, concentration, rate sensitivity, beta-scaled shocks and 2008 / 2020 / 2022 replays. |
 | **Macro** (Markets) | Fed funds, CPI, unemployment, GDP, Treasury yields and curves, sentiment and recession signals (FRED, with Treasury/BLS/NY Fed/UMich/NBER fallbacks). |
 | **Trading bots vs. S&P 500** (AI Lab) | Three rules-based paper-trading bots (swing, day and quant; $30,000 each, no API cost) racing the index, with trade analytics and an archive of past runs. |
@@ -61,12 +64,12 @@ Finnhub's free tier streams up to 30 stocks at once (your watchlist and holdings
 
 Railway, Fly.io or any VPS also work (there's a `Dockerfile`). Free tiers may sleep when idle, so the first visit can take a few seconds.
 
-## Private site + public demo
-The real site is private: opening `…onrender.com/` shows a sign-in page, and only the site password unlocks it (the browser then stays signed in for 180 days; **Sign out** in Desk tools ends it). Every private API (sync and the bot's restore) is blocked on the server without that sign-in.
+## Private site
+The site is private: opening it shows a sign-in page, and only the site password unlocks it (the browser then stays signed in for 180 days; **Sign out** in Desk tools ends it). Every data route is blocked on the server without that sign-in. There is no public demo.
 
-Recruiters and visitors use the public demo at `…onrender.com/demo`: live market data, news, the heatmap, the trading bots vs. S&P 500 experiment and a sample portfolio, with none of the owner's data. Old `?visitor` links redirect there.
+![Market Desk](public/preview.png)
 
-Set `SITE_PASSWORD` in your deployment environment to configure the owner sign-in.
+Set `SITE_PASSWORD` in your deployment environment. Without it nobody can sign in.
 
 Run the checks with `npm test`.
 
@@ -86,9 +89,9 @@ Instead of the sign-in page, you can run the site as two servers from this same 
 2. On Render → Environment, add `MODE=public` and `DESK_TOKEN=<that key>`, then redeploy. `SITE_PASSWORD` is no longer used.
 3. On your computer, from this folder:
    ```bash
-   MODE=local PUBLIC_URL=https://my-terminal-28tq.onrender.com DESK_TOKEN=<that key> node server.js
+   MODE=local PUBLIC_URL=https://marketdesk.duckdns.org DESK_TOKEN=<that key> node server.js
    ```
-   (PowerShell: `$env:MODE="local"; $env:PUBLIC_URL="https://my-terminal-28tq.onrender.com"; $env:DESK_TOKEN="<that key>"; node server.js`)
+   (PowerShell: `$env:MODE="local"; $env:PUBLIC_URL="https://marketdesk.duckdns.org"; $env:DESK_TOKEN="<that key>"; node server.js`)
    Open http://127.0.0.1:3000. Add `FINNHUB_API_KEY` there too for streaming prices on your desk.
 
 **Windows one-click desk:** `tools/Market Desk.bat` asks for your DESK_TOKEN once (saved under `%LOCALAPPDATA%\MarketDesk`), downloads the latest version from GitHub on every start, runs the portable Node in `Documents\My-Terminal\node` (or an installed one) and opens the desk in Chrome when it's ready.
@@ -170,7 +173,8 @@ history, too few holdings, errors). The math lives in `public/qmath.js` and is c
 - `PORT`: default 3000
 - `FINNHUB_API_KEY`: turns on real-time streaming prices
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: free Upstash Redis database so device sync is permanent (otherwise synced data lives on the server and is wiped when it redeploys)
-- `SITE_PASSWORD`: replaces the built-in site password
+- `SITE_PASSWORD`: the owner's password. Required to sign in; there is no built-in one. It also encrypts the saved Robinhood login, so changing it means connecting Robinhood again
+- `FRED_API_KEY`: free key from fredaccount.stlouisfed.org/apikeys. Turns on GDP, core PCE and credit spreads (FRED's keyless download refuses some cloud servers)
 - `SEC_USER_AGENT`: contact sent to the SEC with each request (their fair-access rules require one)
 - `SPIDER_TRADER_WEIGHT`: how much THE WEB's research can move the swing bot's ranking score (default 0.05, max 0.15; 0 = display only)
 - `SPIDER_OFF`: set to anything to turn THE WEB off
