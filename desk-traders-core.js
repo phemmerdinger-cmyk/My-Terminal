@@ -18,19 +18,19 @@ const BAA = { canary: ["SPY", "VWO", "VEA", "BND"], offense: ["QQQ", "VWO", "VEA
 const TRADERS = Object.freeze([
   { id: "day-vwap", desk: "day", name: "VWAP Trend", style: "Trend following", symbols: ["QQQ"], cost: 0.0001,
     summary: "Long QQQ while it trades above the session's volume-weighted average price, short while below, flat by the close.",
-    rules: ["Checks every five minutes from 9:35 ET: above the VWAP → long, below → short", "Full account, no leverage", "Always flat before the close"],
+    rules: ["Checks every five minutes from 9:35 ET: above the VWAP → long, below → short", "Full account, no leverage", "Always flat before the close", "Overnight, pre-market and after-hours: every half hour, long above that session's average price, short below, flat when it is within 0.1%"],
     published: "+671% on QQQ, Jan 2018–Sep 2023, Sharpe 2.1, worst drop 9.4%", source: "Zarattini & Aziz (2023)", url: "https://concretumgroup.com/volume-weighted-average-price-vwap-the-holy-grail-for-day-trading-systems/",
-    caveat: "The paper charged commissions only and checked every minute. This version checks every five minutes to cut turnover, which the paper did not test." },
+    caveat: "The paper charged commissions only and checked every minute. This version checks every five minutes to cut turnover, which the paper did not test. Nothing outside 9:30 AM–4 PM was part of the study; those hours are an untested extension." },
   { id: "day-noise", desk: "day", name: "Noise-Band Breakout", style: "Intraday momentum", symbols: ["SPY"], cost: 0.0001,
     summary: "Trades SPY only when it moves further from the open than it normally does by that time of day.",
-    rules: ["Normal move = the average move from the open at that time over the last 14 sessions, widened by the overnight gap", "Checks at every :00 and :30: beyond the band and on the right side of the VWAP → trade that way; otherwise flat", "Size targets 2% daily volatility, up to 4× the account", "Always flat before the close"],
+    rules: ["Normal move = the average move from the open at that time over the last 14 sessions, widened by the overnight gap", "Checks at every :00 and :30: beyond the band and on the right side of the VWAP → trade that way; otherwise flat", "Size targets 2% daily volatility, up to 4× the account", "Always flat before the close", "Pre-market and after-hours: same idea against those sessions' own normal moves, no leverage. Sits out overnight"],
     published: "+19.6% a year on SPY, May 2007–Apr 2024, Sharpe 1.33, worst drop 25%", source: "Zarattini, Aziz & Barbon (2024)", url: "https://www.cxoadvisory.com/momentum-investing/complex-intraday-time-series-momentum-strategy-applied-to-spy/",
-    caveat: "In-sample result using up to 4× leverage, which magnifies losses too. Margin interest isn't modeled." },
+    caveat: "In-sample result using up to 4× leverage, which magnifies losses too. Margin interest isn't modeled. Nothing outside 9:30 AM–4 PM was part of the study; those hours are an untested extension." },
   { id: "day-lasthalf", desk: "day", name: "Last Half-Hour", style: "Time-of-day momentum", symbols: ["SPY", "IWM", "IYR"], cost: 0.0002,
     summary: "The first half-hour's direction tends to repeat in the last half-hour, so it trades only the final 30 minutes.",
-    rules: ["At 10:00 ET note each ETF's return since yesterday's close", "30 minutes before the close go long if that return was up, short if down", "One third of the account each in SPY, IWM and IYR; flat before the close"],
+    rules: ["At 10:00 ET note each ETF's return since yesterday's close", "30 minutes before the close go long if that return was up, short if down", "One third of the account each in SPY, IWM and IYR; flat before the close", "Repeats inside the overnight, pre-market and after-hours sessions: their first half-hour, traded in their last"],
     published: "+14.2% a year average across SPY, IWM and IYR", source: "Gao, Han, Li & Zhou; QuantConnect write-up", url: "https://www.quantconnect.com/research/15348/intraday-etf-momentum/p1",
-    caveat: "Those three ETFs were picked because they looked best in the study, which flatters the figure." },
+    caveat: "Those three ETFs were picked because they looked best in the study, which flatters the figure. Nothing outside 9:30 AM–4 PM was part of the study; those hours are an untested extension." },
 
   { id: "swing-double7", desk: "swing", name: "Double 7s", style: "Buy the dip", symbols: ["SPY", "QQQ"], cost: 0.0005,
     summary: "Buys an index ETF at a 7-day low inside a long-term uptrend and sells at a 7-day high.",
@@ -65,6 +65,10 @@ const TRADERS = Object.freeze([
     caveat: "The study allowed 2× leverage and used 48 industries. This version uses 11 sector funds and no leverage." },
 ]);
 const byId = (id) => TRADERS.find((t) => t.id === id) || null;
+
+// The daily traders still decide on the 4 PM close; since the 23-hour market their orders can fill before the next open.
+const FILL_RULE = "Orders fill at the first real price after the decision, day or night, within 1% of the close; otherwise at 9:30";
+const rulesOf = (t) => (t.desk === "day" ? t.rules : [...t.rules, FILL_RULE]);
 
 // ---- small maths
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -258,4 +262,4 @@ function planDay(id, ctx) {
   return DAY_RULES[id](ctx);
 }
 
-module.exports = { START, OPEN, DESKS, TRADERS, SECTORS, LARGE_CAPS, FLAT_BEFORE, byId, planDaily, planDay, monthEnds, avgMom, fastMom, slowMom, haaTarget, baaTarget, sectorState, vwapOf };
+module.exports = { rulesOf, START, OPEN, DESKS, TRADERS, SECTORS, LARGE_CAPS, FLAT_BEFORE, byId, planDaily, planDay, monthEnds, avgMom, fastMom, slowMom, haaTarget, baaTarget, sectorState, vwapOf };

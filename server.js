@@ -4205,8 +4205,35 @@ if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => {
 // ---- Desk traders: nine more paper traders beside the three main ones, four styles per desk (desk-traders-core.js has the
 // rules and sources, desk-traders-runner.js the books). Read-only toward the main traders: it never touches their accounts.
 const { createDeskTraders } = require("./desk-traders-runner.js");
+const DTH = require("./desk-traders-hours.js"); // the 23-hour day: night (Robinhood prints), pre-market and after-hours (Yahoo), regular
+const nyseDay = (day) => { const wd = new Date(day + "T12:00:00Z").getUTCDay(); return wd > 0 && wd < 6 && !NYSE_HOLIDAYS.has(day); };
+const deskTradeClock = () => { const t = etParts(); return DTH.tradeClock({ day: t.day, min: t.min }, nyseDay, (d) => (NYSE_EARLY.has(d) ? 780 : 960)); };
 const deskTraders = createDeskTraders({
-  store: paperStore("desk-traders-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskClock,
+  store: paperStore("desk-traders-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock,
+  nightReady: async () => { await rhLoad(); return !!(RH_LOGIN.access || RH_LOGIN.refresh); },
+  nightBars: async (sym) => { // finished minutes built from Robinhood's real overnight prints; asking keeps the symbol sampled
+    const at = Date.now(); if (!RH.inOvernight(at)) return [];
+    RH_TRACK.set(sym, at);
+    return Object.entries(RH_BARS.get(sym) || {}).filter(([k, b]) => k !== "_last" && (b.time + 60) * 1000 <= at).map(([, b]) => {
+      const e = etParts(new Date(b.time * 1000)), late = e.min >= 1200;
+      return { t: b.time, d: late ? DTH.addDay(e.day, 1) : e.day, m: late ? e.min - 1440 : e.min, o: b.open, h: b.high, l: b.low, c: b.close, v: 0 };
+    }).sort((a, b) => a.t - b.t);
+  },
+  halfHoursExt: async (sym) => cached(`desk:ext30:${sym}`, 30 * 60e3, async () => { // a month of half-hours with pre-market and after-hours
+    const j = JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1mo&interval=30m&includePrePost=true`, "application/json"));
+    const r = j.chart && j.chart.result && j.chart.result[0], q = r && r.indicators && r.indicators.quote && r.indicators.quote[0]; if (!q || !r.timestamp) throw new Error("no half-hour bars");
+    return r.timestamp.map((t, i) => { const e = etParts(new Date(t * 1000)); return { d: e.day, m: e.min, o: q.open[i], c: q.close[i] }; }).filter((b) => b.o > 0 && b.c > 0);
+  }),
+  live: async (syms) => { // freshest real price for the cards: overnight print, else the latest pre/post minute, else the quote
+    const q = (await getQuotes(syms)).quotes, sess = DTH.sessionAt(deskTradeClock()), out = {};
+    for (const s of syms) {
+      const x = q[s]; let p = x && x.price;
+      if (x && x.overnight && x.overnight.fresh) p = x.overnight.price;
+      else if (sess && sess.id !== "regular" && sess.id !== "night" && !s.startsWith("^")) { try { const b = (await dtBars(s)).at(-1); if (b && Date.now() / 1000 - b.t < 1800) p = b.c; } catch {} }
+      out[s] = p;
+    }
+    return out;
+  },
   nextSession: (day) => adjacentSession(day, 1), prevSession: (day) => adjacentSession(day, -1),
   minuteBars: dtBars,
   halfHours: async (sym) => (await history(sym, "1mo", "30m")).candles.map((b) => ({ d: apDayFormat.format(b.time * 1000), m: labMinute(b.time), o: b.open, c: b.close })),
