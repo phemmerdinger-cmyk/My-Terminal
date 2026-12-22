@@ -46,10 +46,12 @@
     const out = [];
     for (let i = 1; i < c.length; i++) if (!(c[i].time > c[i - 1].time)) { out.push(f("chart-order", "bug", "charts", "code", `${sym} 1D chart bars are out of order at bar ${i}`, { sym, i })); break; }
     const spanH = (c[c.length - 1].time - c[0].time) / 3600;
-    if (spanH < 18 && ph !== "closed") out.push(f("chart-24h", "bug", "charts", "code", `${sym} 1D chart covers only ${spanH.toFixed(1)} h, not the last 24 h`, { sym, spanH: +spanH.toFixed(1) }));
     const lastAge = (now / 1000 - c[c.length - 1].time) / 60;
-    if (ph !== "closed" && lastAge > 20) out.push(f(`chart-stale:${sym}`, "warn", "charts", "auto", `${sym} 1D chart's newest bar is ${Math.round(lastAge)} min old`, { sym, ageMin: Math.round(lastAge) }));
-    if (h.extended && ph === "pre" && c[c.length - 1].ext !== "pre") out.push(f("chart-ext-mark", "bug", "charts", "code", `${sym} pre-market bars aren't marked as pre-market on the chart`, { sym }));
+    // newest bar old (e.g. 4:00 ET, before the feed's first pre-market bar): that's "stale", not a span/marking bug
+    const fresh = lastAge <= 20;
+    if (fresh && spanH < 18 && ph !== "closed") out.push(f("chart-24h", "bug", "charts", "code", `${sym} 1D chart covers only ${spanH.toFixed(1)} h, not the last 24 h`, { sym, spanH: +spanH.toFixed(1) }));
+    if (ph !== "closed" && !fresh) out.push(f(`chart-stale:${sym}`, "warn", "charts", "auto", `${sym} 1D chart's newest bar is ${Math.round(lastAge)} min old`, { sym, ageMin: Math.round(lastAge) }));
+    if (fresh && h.extended && ph === "pre" && c[c.length - 1].ext !== "pre") out.push(f("chart-ext-mark", "bug", "charts", "code", `${sym} pre-market bars aren't marked as pre-market on the chart`, { sym }));
     if (h.extended && ph !== "closed" && !c.some((x) => x.ext)) out.push(f("chart-no-ext", "bug", "charts", "code", `${sym} 1D chart has no pre-market/after-hours bars`, { sym }));
     return out;
   }

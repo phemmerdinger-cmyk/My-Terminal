@@ -40,6 +40,13 @@ test("catches a 1D chart that covers only 4 hours, is out of order, or lacks ext
   assert.deepEqual(D.checkChart("SPY", good, { now, phase: "pre" }), []);
 });
 
+test("4:00 ET, before the first pre-market bar: only 'stale', not a 16 h span or unmarked pre-market (#92, #93)", () => {
+  const now = T(4, 0) + 29e3; // Tue 4:00:29 ET; window starts Mon 4:00, newest bar is Mon 19:59 after-hours
+  const h = { extended: true, candles: [{ time: T(-20) / 1000, ext: "pre" }, { time: T(-10) / 1000 }, { time: (T(-4) - 60e3) / 1000, ext: "post" }] };
+  const keys = D.checkChart("SPY", h, { now, phase: "pre" }).map((x) => x.key);
+  assert.deepEqual(keys, ["chart-stale:SPY"]);
+});
+
 test("stalled bots restart; repeated bot errors and server 5xx need code", () => {
   const now = T(11);
   const b = D.checkBots({ swingTick: T(10, 40), dayTick: T(10, 59), errors: { swing: Array(5).fill({ t: T(10, 50), e: "boom" }) } }, { now, phase: "regular", awake: true });
