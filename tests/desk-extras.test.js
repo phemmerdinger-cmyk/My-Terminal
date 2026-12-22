@@ -70,3 +70,8 @@ test("storage: large research memory is compressed, reads back the same, and old
 test("no password material is in the public code", () => {
   assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8"), /SITE_CHECK = "[0-9a-f]{64}"/);
 });
+test("the portfolio's sector lookup isn't replaced by a second function of the same name", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
+  assert.equal((html.match(/function sectorOf\(/g) || []).length, 1);
+  assert.ok(html.lastIndexOf('rel="stylesheet"') < html.indexOf("</head>") || html.indexOf("/layout.css") > html.indexOf("/desk-extras.css"), "layout.css loads last");
+});

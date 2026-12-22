@@ -344,7 +344,9 @@
   // ---------------------------------------------------------------- GLOBE (home): sources funnel in, results flow out, agents inside
   const G = { open: false, z: 0, pts: null, a: 0, nodes: [], hover: null, chips: [], uiKey: "" };
   const PORTS = [["overview", "Overview"], ["strategies", "Strategies"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]];
-  const portX = (i, W) => Math.round(W / 2 + (i - (PORTS.length - 1) / 2) * Math.min(150, (W - 440) / PORTS.length));
+  const small = (W) => W < 760; // phone: two rows of three buttons, no side panels
+  const portY = (i, W, H) => H - (small(W) ? (i < 3 ? 172 : 112) : 92);
+  const portX = (i, W) => small(W) ? Math.round(W * (i % 3 * 2 + 1) / 6) : Math.round(W / 2 + (i - (PORTS.length - 1) / 2) * Math.min(150, (W - 440) / PORTS.length));
   const portN = (v) => (v === "strategies" ? D.bots.length : v === "lab" ? gates().filter((g) => g.checks).length : v === "rules" ? RULES.length : v === "costs" ? "$0 AI" : v === "machines" ? (D.raw.sys ? "ok" : "—") : "all numbers");
   function globeUi() {
     const ui = $("globeUi"), wrap = ui.parentElement, W = wrap.clientWidth, H = wrap.clientHeight, sp = D.spider || {}, run = sp.running, now = Date.now();
@@ -357,18 +359,18 @@
     ui.innerHTML = ""
       + `<div class="nowline" style="top:22px"><b>NOW</b>${h(run ? `the analyst: ${run.label}` : "the analyst is idle")}</div>`
       + `<div class="nowline" style="bottom:22px"><b>CLICK THE GLOBE</b>to go inside, where the agents sit at their desks · <span class="dim">${h(run ? run.note || run.phase || "" : (sp.queue && sp.queue[0] ? "next: " + sp.queue[0].label : "nothing queued"))}</span></div>`
-      + PORTS.map(([v, l], i) => `<div class="gport" data-go="${v}" style="left:${portX(i, W)}px;top:${H - 92}px">${h(l.toUpperCase())}<b>${portN(v)}</b></div>`).join("")
+      + PORTS.map(([v, l], i) => `<div class="gport" data-go="${v}" style="left:${portX(i, W)}px;top:${portY(i, W, H)}px">${h(l.toUpperCase())}<b>${portN(v)}</b></div>`).join("")
       + `<div class="colhead" style="left:24px;top:${ly(0, ins.length) - 22}px">ITEMS TODAY &nbsp; Σ ${flowTotal(ins)} <span class="dim">· ${h(flowStatus())}</span></div>`
       + ins.map((x, i) => `<div class="src gsrc" data-kind="${h(x.kind)}" title="Open these findings" style="left:24px;top:${ly(i, ins.length)}px"><small>${h(String(x.label).toUpperCase())}</small><b>${Number.isFinite(x.n) ? fmtN(x.n) : "—"}</b><canvas></canvas></div>`).join("")
       + `<div class="colhead" style="right:24px;top:${ly(0, outs.length) - 22}px">OUTPUT</div>`
       + outs.map((x, i) => `<div class="src out gsrc" data-go="${h(x.go || "research")}" title="Open" style="right:24px;top:${ly(i, outs.length)}px"><small>${h(String(x.label).toUpperCase())}</small><b>${Number.isFinite(x.n) ? fmtN(x.n) : "—"}</b><canvas></canvas><div class="sub">${h(x.sub || "")}</div></div>`).join("");
     ui.querySelectorAll("[data-go]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); show(b.dataset.go); }));
     ui.querySelectorAll(".gsrc[data-kind]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); R2.kind = b.dataset.kind; R2.fkey = ""; show("research"); }));
-    G.ports = PORTS.map((_, i) => ({ x: portX(i, W), y: H - 92, n: 1, color: OR, side: "port" }));
+    G.ports = PORTS.map((_, i) => ({ x: portX(i, W), y: portY(i, W, H), n: 1, color: OR, side: "port" }));
     const cards = [...ui.querySelectorAll(".gsrc")];
     ins.forEach((x, i) => spark(cards[i].querySelector("canvas"), x.spark, GR));
     outs.forEach((x, i) => spark(cards[ins.length + i].querySelector("canvas"), x.spark, x.color));
-    G.flows = [...ins.map((x, i) => ({ side: "input", key: x.key, x: 24 + 172, y: ly(i, ins.length) + 30, n: x.n, color: GR })), ...outs.map((x, i) => ({ side: "output", key: x.key, x: W - 24 - 172, y: ly(i, outs.length) + 30, n: x.n, color: x.color }))];
+    G.flows = small(W) ? [] : [...ins.map((x, i) => ({ side: "input", key: x.key, x: 24 + 172, y: ly(i, ins.length) + 30, n: x.n, color: GR })), ...outs.map((x, i) => ({ side: "output", key: x.key, x: W - 24 - 172, y: ly(i, outs.length) + 30, n: x.n, color: x.color }))];
     const back = $("gBack"); if (back) back.onclick = (e) => { e.stopPropagation(); G.open = false; G.uiKey = ""; globeUi(); };
   }
   function drawGlobe() {

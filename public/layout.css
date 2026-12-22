@@ -1,0 +1,162 @@
+/* Page layout, loaded last. One set of rules for alignment on every page: same margins, tables that line up, cards that
+   fill their row, no broken words, and one graphite palette. Presentation only; each block names the page it is for. */
+
+/* ---- every page */
+.desk-main > .pad { padding: 14px 16px 20px; }
+.fx-sub { max-width: 90ch; }
+.fx-head { margin-bottom: 12px; }
+.fx-head:has(> .btn) { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.tape, .desk-subtabs, .subnav { scrollbar-width: none; }
+.tape::-webkit-scrollbar, .desk-subtabs::-webkit-scrollbar, .subnav::-webkit-scrollbar { display: none; }
+.fx-card, .pf-card, .pfc, .mds-panel, .kpis > *, .stats > * { min-width: 0; }
+@media (min-width: 761px) { /* the watchlist stays in view while a long page scrolls */
+  .wrap > .left { position: sticky; top: 36px; align-self: start; height: calc(100vh - 36px); overflow-y: auto; scrollbar-width: thin; }
+}
+
+/* ---- Global Markets: the globe fills its panel instead of leaving the lower half empty */
+.global-globe { display: flex; flex-direction: column; }
+.global-map { flex: 1; display: grid; place-items: center; }
+@media (min-width: 900px) { .global-surface { width: min(100%, 680px, calc(100vh - 230px)); min-width: 320px; } }
+
+/* ---- News: secondary stories sit under the lead, not in a narrow third column */
+@media (min-width: 1101px) {
+  .np-front { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); grid-template-rows: auto 1fr; }
+  .np-front > .np-rail { grid-row: 1 / 3; }
+  .np-front > .np-lead { grid-column: 2; padding-right: 0; }
+  .np-front > .np-side { grid-column: 2; padding: 16px 0 0 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; align-content: start; }
+  .np-front > .np-side > .np-art { margin: 0; padding: 14px 0 0; border-top: 1px solid var(--line); border-bottom: 0; }
+  .np-lead .np-dek { max-width: 70ch; }
+}
+@media (min-width: 761px) and (max-width: 1100px) { /* tablet: one column, secondary stories two across */
+  .np-front { grid-template-columns: minmax(0, 1fr); }
+  .np-front > * { padding-inline: 0 !important; border-left: 0 !important; }
+  .np-front > .np-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin-top: 16px; padding-top: 16px !important; border-top: 1px solid var(--line); }
+}
+.np-band { letter-spacing: .12em; }
+#tab-news .toolbar { flex-wrap: wrap; }
+
+/* ---- Heatmap: breadth above sectors, gainers and decliners beside them */
+@media (min-width: 1201px) {
+  .hm-grid { grid-template-columns: minmax(0, 1.1fr) repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; }
+  .hm-grid > :nth-child(1) { grid-area: 1 / 1; }
+  .hm-grid > :nth-child(2) { grid-area: 2 / 1; }
+  .hm-grid > :nth-child(3) { grid-area: 1 / 2 / 3; }
+  .hm-grid > :nth-child(4) { grid-area: 1 / 3 / 3; }
+}
+
+/* ---- Macro: titles keep one height so values and charts line up across a row */
+@media (min-width: 761px) {
+  .mc-grid { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+  .mc-card { display: flex; flex-direction: column; }
+  .mc-card .mc-top { min-height: 34px; align-items: flex-start; }
+  .mc-card .mc-src { margin-top: auto; }
+}
+
+/* ---- Data Health: the wide table gets the full row; words are never split */
+.hl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.hl-grid > .fx-card { margin: 0; overflow-x: auto; }
+.hl-grid > .fx-card:first-child { grid-column: 1 / -1; }
+.hl-t td, .hl-t th { overflow-wrap: break-word; word-break: normal; }
+.hl-grid > .fx-card:first-child :is(td, th):not(:first-child):not(:last-child) { white-space: nowrap; }
+.hl-t .hl-err { overflow-wrap: anywhere; }
+@media (max-width: 980px) { .hl-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .hl-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hl-grid > .fx-card:first-child .hl-t { min-width: 620px; }
+}
+
+/* ---- Stock Research: chart figures fill the row */
+#chartStats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1100px) { #chartStats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { #chartStats { grid-template-columns: repeat(2, minmax(0, 1fr)); } #tab-research .seg { max-width: 100%; } #tab-research .chart-head > div { width: 100%; } #rangeSeg { display: flex; width: 100%; } #rangeSeg button { flex: 1; padding-inline: 0; } }
+
+/* ---- Financials: the same year sits in the same column in all four tables */
+@media (min-width: 761px) {
+  #tab-fin .fx-tbl { table-layout: fixed; }
+  #tab-fin .fx-tbl :is(th, td):first-child { width: 24%; }
+}
+
+/* ---- DCF: inputs stay beside the result */
+.dcf-grid { grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); }
+#dcfRes, #dcfRes > * { min-width: 0; }
+#dcfRes .dcf-hero { flex-wrap: wrap; }
+@media (max-width: 980px) { .dcf-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 980px) { /* the answer first, then the inputs */
+  .dcf-grid > #dcfRes { display: contents; }
+  .dcf-grid > #dcfRes > :first-child { order: -1; }
+}
+@media (max-width: 760px) { #dcfRes .dcf-hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } #dcfRes .dcf-hero > div { min-width: 0; padding: 10px; } #dcfRes .dcf-hero b { font-size: 1.125rem; } }
+
+/* ---- Quant Lab */
+.ql-two > *, .ql-uni > * { min-width: 0; }
+.ql-card { min-width: 0; }
+.ql-tiles { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+@media (max-width: 980px) { .ql-two, .ql-uni { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .ql-card svg, .ql-card canvas { max-width: 100%; }
+  .ql-card .seg, .ql-card .ql-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+}
+
+/* ---- Backtest Lab: field names share a baseline; buttons form a grid; the empty result pane matches the form */
+.qb-form .qb-two, .qb-form .qb-three { align-items: end; }
+.qb-form .qb-act { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.qb-form .qb-act > :is(:first-child, .qb-five-btn) { grid-column: 1 / -1; }
+.qb-form .qb-act .btn { white-space: normal; padding-inline: 8px; font-size: .8125rem; line-height: 1.25; }
+.qb-form .qb-adv .qb-desc { margin-top: 8px; }
+#qbOut { align-self: stretch; }
+#qbOut > .fx-empty:only-child { box-sizing: border-box; height: 100%; min-height: 140px; display: grid; place-content: center; }
+.qb-five-grid > * { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 1300px) { .qb-five-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.qb-grid { grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); }
+@media (max-width: 980px) { .qb-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- My Portfolio */
+.pfx #pfChart:has(.empty) { height: 150px; }
+#salesKpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#holdTable :is(th, td) { padding-inline: 7px; }
+#pfRiskTable :is(th, td) { padding-inline: 5px; font-size: .75rem; letter-spacing: 0; }
+.pf-side > *:not(#allocCard):not(#pfRisk) { max-height: 460px; overflow-y: auto; scrollbar-width: thin; }
+@media (min-width: 1181px) { .pf-grid { grid-template-columns: minmax(0, 1.45fr) minmax(425px, 1fr); } }
+@media (max-width: 1500px) { #salesKpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1181px) { /* nothing on the right yet: use the whole width */
+  .pf-grid:has(#pfRisk[hidden]):has(#allocWrap:empty) { grid-template-columns: minmax(0, 1fr); }
+  .pf-grid:has(#pfRisk[hidden]):has(#allocWrap:empty) .pf-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+
+/* ---- Risk & Stress */
+#rkSrc { max-width: 460px !important; flex: 1 1 280px; }
+.rk-two > .fx-card { overflow: hidden; }
+@media (max-width: 760px) { .rk-bar { min-width: 40px; } .rk-two .fx-tbl { min-width: 0; } .rk-two .fx-tbl td { padding-inline: 6px; } }
+
+/* ---- Market Intelligence, Charts, Assistant, Strategies, Audit, Shock Simulator, Alerts, Appearance */
+.desk-main > #tab-studio .mds-panel.mds-panel { padding: 0; border: 0; background: none; min-height: 0; }
+#tab-studio .mds-inline { background: #201914; }
+#tab-studio .mds-tablewrap :is(th, td):nth-child(n+3) { text-align: right; }
+#tab-studio .mds-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+#tab-studio .mds-controls label { max-width: none; }
+#tab-studio .mds-caption, #tab-studio .mds-intro p { max-width: 90ch; }
+#tab-studio .mds-find { display: flex; flex-direction: column; }
+#tab-studio .mds-find-foot { margin-top: auto; }
+#tab-studio :is(.mds-find, .mds-kpis > div, .mds-connect, .mds-answer, .mds-settings-note, .mds-example-panel, .mds-strategy-card, .mds-empty, .mdc-kpi, .mdc-chart, .mdc-controls) { background: #111214; border-color: var(--desk-border); border-radius: 0; }
+#tab-studio .mds-find .mds-find-foot, #tab-studio .mds-find ul, #tab-studio .mds-empty, #tab-studio .mds-strategy-state, #tab-studio .mds-strategy-universe, #tab-studio .mds-strategy-no-result { color: var(--muted) !important; }
+#tab-studio :is(.mds-find p, .mds-strategy-card > p, .mds-connect p, .mds-metrics) { color: #d2ccc4; }
+#tab-studio .mds-find-foot, #tab-studio .mds-intro { border-color: var(--desk-border); }
+#tab-studio :is(.mds-controls, .mdc-controls, .mds-ask) :is(.field, textarea) { background: #0b0c0d; border-color: #494b4d; border-radius: 0; }
+#tab-studio .mds-tablewrap th { background: #1b1d1e; }
+#tab-studio .mds-tablewrap tbody tr:hover { background: #191a1c; }
+#tab-studio :is(.mdc-source, .mdc-ranges button) { background: #18191b; border-color: #494b4d; border-radius: 0; }
+#tab-studio .mdc-ranges button.on { background: #7c4f12; border-color: var(--orange); }
+#tab-studio .mdc-head h2 { font-size: 1.375rem; }
+#tab-studio .mdc-kpi strong { color: var(--text); }
+#tab-studio .mdc-readout { border-color: var(--desk-border); }
+
+/* ---- Bots vs S&P 500: spacing only */
+@media (min-width: 1181px) { .ap-dash > :last-child { align-self: start; } }
+
+/* ---- phone */
+@media (max-width: 760px) {
+  .desk-main > .pad { padding: 12px 12px 18px; }
+  .fx-card, .pf-card, .pfc { padding: 12px; }
+  #salesKpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ny-hero { gap: 12px; }
+}

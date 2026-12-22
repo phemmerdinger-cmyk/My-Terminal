@@ -13,6 +13,8 @@ Bot engines, rules, accounts and bot pages were left alone (another session was 
 - Security: no built-in password check value; `SITE_PASSWORD` is required. The saved Robinhood login is encrypted (`secret-box-core.js`).
 - `deploy/oracle-cloud.sh`: a version goes live only after its Tests run passed. An existing server needs its updater replaced once.
 - Data Health shows the running commit and only Tests runs. The Morning Brief opens by itself only on weekdays 4:00–9:30 AM ET.
+- **Layout pass over every page** (`public/layout.css`, loaded last, one block per page): larger globe, news and heatmap grids, full-width source table, year columns that line up across the four statements, DCF answer before the inputs on phones, graphite instead of blue Studio cards, sticky watchlist, equal margins. Checked at 390, 1024, 1440 and 1920 px with sample data. Bot HQ: phone buttons in two rows, no overlapping output boxes.
+- Fixed "Allocation by sector" showing `[object Promise]`: two functions were both named `sectorOf`; the risk page's is now `rkSectorOf`.
 - **Still open (bots):** `botsLive` keeps an old S&P price after the close (`BL.px` refreshes only in market hours), so the big card disagrees with the trader cards; exposure-matched benchmark; interest on idle cash; swing position sizes vs. "10 equal slots"; outdated "80% risk" text.
 
 - Added provider-available **All** history to Overview, stock research, comparisons, portfolio charts, and Trade Desk. The longest period uses monthly bars. The multi-holding portfolio begins at shared price history.
