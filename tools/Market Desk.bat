@@ -66,7 +66,7 @@ exit /b
 :run
 cd /d "%APP%"
 set "MODE=local"
-set "PUBLIC_URL=https://my-terminal-28tq.onrender.com"
+set "PUBLIC_URL=https://marketdesk.duckdns.org"
 echo Starting your desk... your browser opens as soon as it is ready. Keep this window open while you use it.
 REM Open the browser only once the desk answers (checks every second for up to a minute)
 REM Your saved portfolios live in Chrome's copy of the desk, so open Chrome when it's installed (otherwise the default browser)

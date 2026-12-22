@@ -4,6 +4,9 @@
 // in the server's temp folder (which Render's free plan wipes on redeploy or sleep).
 const fs = require("fs");
 const path = require("path");
+const zlib = require("zlib");
+const ZIP_OVER = 200_000, MAX_SAVE = 900_000; // characters; big values are stored gzipped (JSON shrinks to about a quarter)
+const unzip = (v) => (v && typeof v === "object" && typeof v.__gz === "string" ? JSON.parse(zlib.gunzipSync(Buffer.from(v.__gz, "base64")).toString("utf8")) : v);
 
 function createStore({ url, token, dir, prefix = "pft:web:v1:", fetchImpl = globalThis.fetch } = {}) {
   const durable = !!(url && token);
@@ -17,16 +20,17 @@ function createStore({ url, token, dir, prefix = "pft:web:v1:", fetchImpl = glob
       try {
         const r = await fetchImpl(`${url}/get/${encodeURIComponent(k)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
         const j = await r.json();
-        if (j.result) return JSON.parse(j.result);
+        if (j.result) return unzip(JSON.parse(j.result));
         if (j.result === null) return null;
       } catch (e) { lastError = String(e.message || e); }
       // fall through to the local copy if Upstash is unreachable
     }
-    try { return JSON.parse(fs.readFileSync(fileOf(k), "utf8")); } catch { return null; }
+    try { return unzip(JSON.parse(fs.readFileSync(fileOf(k), "utf8"))); } catch { return null; }
   }
   async function set(key, value) {
-    const k = prefix + key, body = JSON.stringify(value); writes++;
-    if (body.length > 900_000) throw new Error(`THE WEB: ${key} is too large to save (${body.length} bytes)`);
+    const k = prefix + key, json = JSON.stringify(value); writes++;
+    const body = json.length > ZIP_OVER ? JSON.stringify({ __gz: zlib.gzipSync(json).toString("base64") }) : json;
+    if (body.length > MAX_SAVE) throw new Error(`THE WEB: ${key} is too large to save (${body.length} bytes)`);
     try { fs.mkdirSync(fileDir, { recursive: true }); fs.writeFileSync(fileOf(k), body); } catch (e) { lastError = String(e.message || e); }
     if (durable) {
       try {
