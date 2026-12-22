@@ -4202,6 +4202,43 @@ if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => {
   if (t.trading && t.open) strategyLab.warmDay(t.day).catch(() => {});
   setInterval(() => { if (onDuty()) strategyLab.tick(); }, 30_000);
 }, 35_000);
+// ---- Desk traders: nine more paper traders beside the three main ones, four styles per desk (desk-traders-core.js has the
+// rules and sources, desk-traders-runner.js the books). Read-only toward the main traders: it never touches their accounts.
+const { createDeskTraders } = require("./desk-traders-runner.js");
+const deskTraders = createDeskTraders({
+  store: paperStore("desk-traders-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskClock,
+  nextSession: (day) => adjacentSession(day, 1), prevSession: (day) => adjacentSession(day, -1),
+  minuteBars: dtBars,
+  halfHours: async (sym) => (await history(sym, "1mo", "30m")).candles.map((b) => ({ d: apDayFormat.format(b.time * 1000), m: labMinute(b.time), o: b.open, c: b.close })),
+  daily: async (sym, day) => {
+    const [prices, chart] = await Promise.all([fetchLongHistory(sym, `${+day.slice(0, 4) - 2}-01-01`, day, "1d", NYSE_EARLY.has(day) ? 780 : 960), history(sym, "2y", "1d")]);
+    const bars = chart.candles.map((b) => ({ ...b, day: apDayFormat.format(b.time * 1000) })).filter((b) => b.day <= day), last = bars.at(-1), final = prices.close.at(-1);
+    if (!last || last.day !== day || Math.abs(last.close - final) > final * 0.0005) throw new Error("Final daily bar is not aligned");
+    if (!prices.adj || prices.adj.some((x) => !(x > 0))) throw new Error("Adjusted closes unavailable");
+    return { bars, adjusted: prices.t.map((t, i) => ({ day: apDayFormat.format(t * 1000), close: prices.adj[i] })) };
+  },
+  past: async (sym) => { // about five years of finished sessions for the weekly replay
+    const [chart, prices] = await Promise.all([history(sym, "5y", "1d"), fetchLongHistory(sym, `${+etParts().day.slice(0, 4) - 5}-01-01`, etParts().day, "1d")]);
+    const t = deskClock(), done = (d) => d < t.day || (d === t.day && t.min > t.close + 20);
+    return { bars: chart.candles.map((b) => ({ ...b, day: apDayFormat.format(b.time * 1000) })).filter((b) => done(b.day)),
+      adjusted: prices.t.map((x, i) => ({ day: apDayFormat.format(x * 1000), close: prices.adj ? prices.adj[i] : null })).filter((b) => done(b.day) && b.close > 0) };
+  },
+  longHigh: (sym, before = null) => cached(`desk:high:${sym}:${before || "now"}`, 24 * 3600e3, async () => { // highest close on record; one number kept, not the history
+    const h = await fetchLongHistory(sym, "1980-01-01", etParts().day, "1d"), done = h.t.map((t) => apDayFormat.format(t * 1000));
+    const n = done.filter((d) => d < (before || etParts().day)).length;
+    return { high: Math.max(0, ...h.close.slice(0, n)), through: done[n - 1] || before };
+  }),
+  quotes: async (syms) => { const q = (await getQuotes(syms, { overnight: false })).quotes; return Object.fromEntries(syms.map((s) => [s, q[s] && q[s].price])); },
+  mainTraders: async () => {
+    try {
+      await picksLoad(); const lb = await leaderboard(), live = botsLive(), spx = lb.spxNow || (await getQuotes(["^GSPC"])).quotes["^GSPC"]?.price;
+      return Object.fromEntries(["swing", "day", "quant"].map((k) => { const T = lb.traders[k], m = SM.find(k, stratKey(k));
+        return [k, { id: k, name: T.name, value: T.value, start: T.start, spx0: live[k].spx0, spx, trades: T.trades, closed: T.closed, wins: Math.round((T.winRate || 0) * T.closed), since: T.since,
+          info: { style: m.name, summary: m.summary, rules: m.rules, source: m.source, costs: T.costs, profitFactor: T.profitFactor, note: T.latest } }]; }));
+    } catch (e) { diagErr("swing", e); return {}; }
+  },
+});
+if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => { const go = () => { if (onDuty()) deskTraders.tick().catch((e) => console.error("desk traders", e.message)); }; go(); setInterval(go, 60_000); }, 55_000);
 const blOpenish = () => { const t = etParts(); return !(t.wd === "Sat" || t.wd === "Sun") && t.min >= 9 * 60 + 25 && t.min <= 16 * 60 + 5; };
 async function blRefresh() {
   if (BL.busy) return; BL.busy = true;
@@ -5492,6 +5529,10 @@ async function handle(req, res) {
       if (u.pathname === "/api/quanttrader/run" && req.method === "POST") { qtTick(); return send(res, 202, { ok: true }); } // owner-only (signed-in cookie checked above)
       if (u.pathname === "/api/desk-risk" && req.method === "GET") return send(res, 200, deskRisk.view());
       if (u.pathname === "/api/strategy-lab" && req.method === "GET") return send(res, 200, await strategyLab.view());
+      if (u.pathname === "/api/desk-traders" && req.method === "GET") { // owner-only (not in PUBLIC_API): four traders per desk vs the S&P 500
+        const desk = u.searchParams.get("desk"); if (!["day", "swing", "quant"].includes(desk)) return send(res, 400, { error: "desk must be day, swing or quant" });
+        return send(res, 200, await deskTraders.view(desk));
+      }
       if (u.pathname === "/api/day-volume" && req.method === "GET") return send(res, 200, await dayVolume.view());
       if (u.pathname === "/api/strategy-lab/borrow" && req.method === "POST") {
         try { return send(res, 200, await strategyLab.saveBorrow(await readBody(req))); }

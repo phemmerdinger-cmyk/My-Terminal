@@ -468,3 +468,12 @@ Tests: `tests/home-core.test.js`, `tests/desk.test.js` (incl. privacy: 401 for v
 
 ### Google Cloud hosting option (2026-11-26)
 - Render's free hours ran out on Nov 26 (four services shared 750 h). `deploy/google-cloud.sh` (run in Google Cloud Shell) puts the public server on Google's free e2-micro VM: Node 22 + Caddy HTTPS on `<ip>.sslip.io`, `MODE=public` with secrets typed once into VM metadata, 1 GB swap + `--max-old-space-size=640`, `True-Client-IP` set by Caddy for rate limits/lockouts, and a 5-minute `git pull` timer as auto-deploy. Only one host may run the bots: suspend Render once Google is live, and point the laptop's PUBLIC_URL at the new address.
+
+### Desk traders: four paper traders per desk (2026-12-21, owner's request)
+- Supersedes the 2026-12-02 "one strategy per bot" decision for the page as a whole. The three main traders are unchanged: same accounts, history, strategy menu. Nine new $30,000 paper accounts run beside them (three per desk), saved under `desk-traders-v1`.
+- `desk-traders-core.js` (rules, published results, caveats, source links), `desk-traders-runner.js` (books, fills, schedule), `desk-traders-replay.js` (weekly replay of the six daily traders). Tests: `tests/desk-traders.test.js`.
+- Day: VWAP trend, noise-band breakout, last half-hour. Swing: Double 7s, weak-close reversal, all-time-high breakout. Quant: Bold Allocation (BAA-G4), Hybrid Allocation (HAA), sector trend.
+- Daily traders plan after the close (or before the next open if the server was off) and fill at the 9:30 print. Day traders fill at the open of a bar that starts after the decision and end flat. No price → no fill.
+- Our additions, not in the papers: half size at a 10% drawdown, quarter at 20%, day traders stop after losing 3% in a session, the VWAP trader checks every 5 minutes. They are outside the shared desk-risk limits and the global review gate.
+- `/api/desk-traders?desk=` (owner-only, forwarded from the laptop desk). UI: `public/desk-traders.js` / `.css`, on Bots vs S&P 500 under the Swing / Day / Quant tabs and in the Trade Desk bot panel.
+- Not verified from the dev sandbox (no market-data access): live Yahoo feeds and the first real replay. Check both after the first session.
