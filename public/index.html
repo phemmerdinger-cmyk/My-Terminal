@@ -1372,6 +1372,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <link rel="stylesheet" href="/web.css">
 <link rel="stylesheet" href="/reader.css">
 <link rel="stylesheet" href="/health.css">
+<link rel="stylesheet" href="/desk-traders.css?v=1">
 <link rel="stylesheet" href="/quant.css">
 <link rel="stylesheet" href="/orange-theme.css?v=4">
 <link rel="stylesheet" href="/terminal.css?v=9">
@@ -1756,7 +1757,8 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
     <section id="tab-aitrade" class="pad aitrade" hidden>
       <div class="ap-head"><div class="ap-kick">📈 PAPER TRADING EXPERIMENT</div><h1>Trading bots vs. the S&amp;P 500</h1><p class="ap-sub">Fixed rules decide every trade. Paper money only.</p></div>
       <script src="/bots-verdict-core.js?v=4"></script>
-      <div class="ap-score"><div class="bot-sw" id="apSwitch"></div><div id="apVs"></div></div>
+      <div class="ap-score"><div class="bot-sw" id="apSwitch"></div><div id="deskTeam" hidden></div><div id="apVs"></div></div>
+      <script defer src="/desk-traders.js?v=1"></script>
       <script defer src="/order-preview-core.js?v=1"></script>
       <script defer src="/my-trader.js?v=7"></script>
       <div class="ap-tri">
@@ -1790,7 +1792,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
         <dt>Costs and slippage</dt><dd>A small price penalty applied to every simulated trade so the results aren't flattering.</dd>
         <dt>Test run and bust</dt><dd>When a strategy changes or an account falls too far, the run ends and a new $30,000 run starts. Earlier runs stay in the Test runs table.</dd>
       </dl></div></details>
-      <p class="ap-lede ap-about">Three paper-money trading bots, each starting with $30,000, race the S&amp;P 500, and you can race them with your own $30,000 paper account (<b>My Trader</b>). The <b>swing bot</b> holds stocks for days, the <b>quant trader</b> rebalances daily, and the <b>day trader</b> looks for confirmed intraday reversals in liquid ETFs.</p>
+      <p class="ap-lede ap-about">Each desk (swing, day and quant) has four paper traders with $30,000 each: your original trader plus three running other published styles. They race the S&amp;P 500, and you can race them with your own $30,000 paper account (<b>My Trader</b>). The <b>swing bot</b> holds stocks for days, the <b>quant trader</b> rebalances daily, and the <b>day trader</b> looks for confirmed intraday reversals in liquid ETFs.</p>
     </section>
 
     <section id="tab-macro" class="pad fx" hidden>
@@ -3657,6 +3659,7 @@ function botSwitch(){
     return `<button type="button" data-bot="${k}" class="${BOTS.sel===k?"on":""}" aria-pressed="${BOTS.sel===k}"><span>${icon} ${name}</span><b data-lv="swr" class="${started?cls(r):""}">${started?pct(r*100):"—"}</b><small>${sub}${started&&s!=null?`<br>S&amp;P ${pct(s*100)} over the same dates${apSince(d)}`:started?"":" · starts at the bell"}</small></button>`;};
   $("apSwitch").innerHTML=card("swing","🤖","Swing Trader",`<span data-lv="sw">${sw?$m(sw.value):"$30,000"}</span> · holds for days`,sw)+card("day","⚡","Day Trader",`<span data-lv="sw">${dy?$m(dy.value):"$30,000"}</span> · same-day ETF trades`,dy)+card("quant","📐","Quant Trader",`<span>${BOTS.d.quant?$m(BOTS.d.quant.value):"$30,000"}</span> · systematic, rebalances daily`,BOTS.d.quant)+(window.__VISITOR?"":(()=>{const me=BOTS.d.me,r=me?me.value/me.startValue-1:null,s=me&&me.spx0&&me.spxNow?me.spxNow/me.spx0-1:null,st=!!(me&&me.firstTrade);
     return `<button type="button" data-bot="me" class="${BOTS.sel==="me"?"on":""}" aria-pressed="${BOTS.sel==="me"}"><span>🧑 My Trader</span><b class="${st?cls(r):""}">${st?pct(r*100):"—"}</b><small>${me?$m(me.value):"$30,000"} · you pick the trades${st&&s!=null?`<br>S&amp;P ${pct(s*100)} over the same dates${apSince(me)}`:st?"":" · starts with your first trade"}</small></button>`;})());
+  if(window.MDTraders) MDTraders.show($("deskTeam"),BOTS.sel);
   liveApply(false);
 }
 function dtRender(d){
