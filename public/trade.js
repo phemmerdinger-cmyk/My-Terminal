@@ -80,7 +80,7 @@
   let lastAuto = 0;
   const nightNow = () => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", weekday: "short", hour: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value])), h = +p.hour;
     return h >= 20 ? ["Sun", "Mon", "Tue", "Wed", "Thu"].includes(p.weekday) : h < 4 ? ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(p.weekday) : false; };
-  const livePx = (q) => (q && q.overnight && q.overnight.fresh && q.overnight.price > 0 ? q.overnight.price : q && q.price);
+  const livePx = T.newestPrice;
   const nightTxt = (q) => { const o = q && q.overnight; if (!o) return ""; const t = new Date(o.marketTime).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
     return `<span class="amb" title="Robinhood 24 Hour Market, last trade ${t} ET${o.fresh ? "" : " (no trade in the last 15 minutes)"}">OVERNIGHT ${fpx(chartSymbol(), o.price)}${o.changePct != null ? ` (${T.pct(o.changePct)})` : ""} · ${t} ET</span>`; };
   // ---- clock + market status
@@ -1119,11 +1119,17 @@
 
   // ---- start + live refresh
   renderCats(); markBars(); applyScale(); applyPanels(); applyScrollLayout(); renderOrder(); renderMarkets(); $("fav").textContent = S.fav.includes(S.sym) ? "★" : "☆";
-  const linkedBot = new URLSearchParams(location.search).get("bot");
+  const link = new URLSearchParams(location.search), linkedBot = link.get("bot"), linkedSym = T.cleanSym(link.get("sym") || "");
+  // A link from the trade plan or a typed command: /trade?sym=NVDA&side=BUY&stop=…&target=…&risk=1. It only fills in the ticket.
+  function openLinked() {
+    setSym(linkedSym); if (/^(BUY|SELL)$/.test(link.get("side") || "")) S.side = link.get("side"); const sl = +link.get("stop"), tp = +link.get("target"), rk = +link.get("risk");
+    if (sl > 0) { S.auto = false; S.sl = { on: true, px: String(sl) }; if (tp > 0) S.tp = { on: true, px: String(tp) }; if (rk > 0 && rk <= 10) { S.mode = "risk"; S.risk = String(rk); } }
+    save(); renderOrder(); history.replaceState(null, "", "/trade");
+  }
   if (Object.hasOwn(BOT_NAMES, linkedBot)) selectBot(botButtons.querySelector(`[data-bot="${linkedBot}"]`), false);
   else {
     const first = Promise.race([loadAcct(), new Promise((r) => setTimeout(r, 4000))]); // open on something you hold
-    first.then(() => { if (watchedBot) return; const s = T.startSymbol(S.sym, S.acct?.positions); if (s !== S.sym) { S.sym = s; $("fav").textContent = S.fav.includes(s) ? "★" : "☆"; renderMarkets(); } loadChart(true); loadQuotes(); renderOrder(); loadLevels(); });
+    first.then(() => { if (watchedBot) return; if (linkedSym) return openLinked(); const s = T.startSymbol(S.sym, S.acct?.positions); if (s !== S.sym) { S.sym = s; $("fav").textContent = S.fav.includes(s) ? "★" : "☆"; renderMarkets(); } loadChart(true); loadQuotes(); renderOrder(); loadLevels(); });
   }
   setInterval(() => { if (!document.hidden) loadQuotes(); }, 15_000);
   setInterval(() => { if (!document.hidden && watchedBot?.data) loadChart(false); }, 5_000); // live price on the trader's open trades

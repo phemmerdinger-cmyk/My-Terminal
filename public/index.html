@@ -1378,6 +1378,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <link rel="stylesheet" href="/terminal.css?v=9a">
 <link rel="stylesheet" href="/global-globe.css?v=2">
 <link rel="stylesheet" href="/desk-extras.css?v=1">
+<link rel="stylesheet" href="/desk-pages.css?v=1">
 <link rel="stylesheet" href="/layout.css?v=1">
 </head>
 <body>
@@ -1748,6 +1749,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
           </div>
         </div>
       </div>
+      <div id="pfTools"></div>
       <div class="disc">Saved on this device. Turn on ☁ Sync (top bar) to see the same portfolios on your phone and computer.</div>
     </section>
 
@@ -1919,6 +1921,10 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
     <section id="tab-web" class="pad tw" hidden></section>
     <section id="tab-studio" class="pad fx" hidden></section>
     <section id="tab-journal" class="pad fx" hidden></section>
+    <section id="tab-screener" class="pad fx" hidden></section>
+    <section id="tab-plan" class="pad fx" hidden></section>
+    <section id="tab-calendar" class="pad fx" hidden></section>
+    <section id="tab-workspace" class="pad fx" hidden></section>
     <section id="tab-health" class="pad fx" hidden></section>
     <section id="tab-backtest" class="pad fx" hidden></section>
     <section id="tab-quant" class="pad fx" hidden></section>
@@ -1935,10 +1941,11 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
   <div id="syncBody"></div>
   <p class="sync-out"><a href="/logout">⎋ Sign out of Market Desk on this device</a></p>
 </div></div>
-<div class="cmd" id="cmd" hidden><div class="cmd-box"><input id="cmdInput" placeholder="Any ticker or name: AAPL, ES=F, EURUSD=X, BTC-USD, ^TNX, Toyota…" autocomplete="off" spellcheck="false"><div class="cmd-list" id="cmdList"></div></div></div>
+<div class="cmd" id="cmd" hidden><div class="cmd-box"><input id="cmdInput" placeholder="Ticker or name, or a command: AAPL FA, NVDA OPT, HELP" autocomplete="off" spellcheck="false"><div class="cmd-list" id="cmdList"></div></div></div>
 
 <script src="/portfolio-preview-core.js"></script>
 <script src="/sell-tax-core.js"></script>
+<script src="/pf-tools-core.js?v=1"></script>
 <script src="/lazy-core.js"></script>
 <script src="/nav-core.js?v=1"></script>
 <script src="/quote-stream-core.js?v=2"></script>
@@ -1972,25 +1979,26 @@ const STUDIO_ROUTES = {
   "studio-quant": "quant", "studio-ask": "ask",
   "studio-alerts": "alerts", "studio-settings": "settings"
 };
-const TABS = ["news","data","global","macro","research","fin","dcf","portfolio","risk","analysis","nyse","aitrade",...(SHOW_SIGNALS?["signals"]:[]),"health","backtest","quant","journal",...Object.keys(STUDIO_ROUTES)];
+const TABS = ["news","data","global","macro","research","fin","dcf","portfolio","risk","analysis","nyse","aitrade",...(SHOW_SIGNALS?["signals"]:[]),"health","backtest","quant","journal","screener","plan","calendar","workspace",...Object.keys(STUDIO_ROUTES)];
 // Sections → pages. Hash links (#news, #portfolio, #aitrade…) keep working; each section remembers its last page.
 const NAV=[
-  ["markets",[["data","Overview"],["global","Global Markets"],["news","News"],["nyse","Heatmap"],["analysis","Analysis"],["macro","Macro"],...(SHOW_SIGNALS?[["signals","Signals"]]:[]),["health","Data Health"],["studio-settings","Appearance"]]],
+  ["markets",[["data","Overview"],["calendar","Calendar"],["global","Global Markets"],["news","News"],["nyse","Heatmap"],["analysis","Analysis"],["macro","Macro"],...(SHOW_SIGNALS?[["signals","Signals"]]:[]),["health","Data Health"],["studio-settings","Appearance"]]],
   ["research",[
-    ["research","Stock Research"],["fin","Financials"],["dcf","DCF Valuation"],
+    ["research","Stock Research"],["screener","Stock Screener"],["workspace","Workspace"],["fin","Financials"],["dcf","DCF Valuation"],
     ["studio-research","Market Intelligence"],["studio-graph","Market Charts"],["studio-ask","Research Assistant"],
     ["quant","Quant Lab"],["backtest","Backtest Lab"],["studio-strategies","Strategies"],["studio-quant","Quant Audit"]
   ]],
   ["portfolio",[
-    ["portfolio","My Portfolio"],["risk","Risk & Stress"],["studio-scenario","Shock Simulator"],
+    ["portfolio","My Portfolio"],["plan","Trade Plan"],["risk","Risk & Stress"],["studio-scenario","Shock Simulator"],
     ["studio-alerts","Smart Alerts"],["journal","Decision Journal"],["aitrade","Bots vs S&P 500"]
   ]],
 ];
+const OWNER_PAGES=["health","journal","screener","plan","calendar","workspace"];
 const groupOf=t=>(NAV.find(([,pages])=>pages.some(([key])=>key===t))||NAV[0])[0];
 const NAV_LAST={};
 function navSync(t){
   const group=groupOf(t);
-  const items=NAV.find(([key])=>key===group)[1].filter(([key])=>!(VIEW&&(key==="health"||key==="journal"||STUDIO_ROUTES[key])));
+  const items=NAV.find(([key])=>key===group)[1].filter(([key])=>!(VIEW&&(OWNER_PAGES.includes(key)||STUDIO_ROUTES[key])));
   NAV_LAST[group]=t; document.body.dataset.tab=t;
   document.querySelectorAll("#tabs [data-group]").forEach((button)=>{
     const active=button.dataset.group===group;
@@ -2163,7 +2171,7 @@ function setTab(t){
   if(t==="web") t="studio-graph"; // retain old Analyst/bookmark URLs
   if(t==="studio") t="studio-strategies"; // retain old Studio/bookmark URLs
   if(t==="home") t="data"; // legacy Home bookmarks open Markets Overview
-  if(VIEW&&(t==="health"||t==="journal"||STUDIO_ROUTES[t])) t="data";
+  if(VIEW&&(OWNER_PAGES.includes(t)||STUDIO_ROUTES[t])) t="data";
   if(S.tab==="global"&&t!=="global") MDGlobalGlobe.close();
   if(S.tab!==t) scrollTo(0,0); // every page opens at its top
   S.tab=t; document.body.classList.toggle("overview-open",t==="data"||t==="global"); try{history.replaceState(null,"","#"+t)}catch{}
@@ -2179,6 +2187,7 @@ function setTab(t){
   if(t==="aitrade"){ apLoadView(); S._sigAt=0; apSignals(); S._pcAt=0; apPutCall(); }
   if(t==="fin"||t==="dcf"){ fxOpen(t); }
   if(t==="macro"){ mcOpen(); }
+  if(window.MDPages) MDPages.open(t); // screener, trade plan, calendar, workspace
   if(window.MDExtras) MDExtras.open(t); // My day, calendar, journal
   if(t==="risk"){ rkInit(); if(!RK.ran&&$("rkSrc").value){ RK.ran=true; rkRun(); } }
   if(t==="research"){ renderResearch(); }
@@ -4308,6 +4317,7 @@ function buildCmd(){
     items.push([`Set a price alert for ${v}`,"Portfolio",()=>{setTab("portfolio");$("aSym").value=v;$("aPx").focus();}]);
   }
   [["News","news"],["Markets","data"],["Research","research"],["Portfolio","portfolio"],["Research Assistant","studio-ask"]].forEach(([n,t])=>{ if(!raw||n.toUpperCase().includes(raw.toUpperCase())) items.push([`Go to ${n}`,"Tab",()=>setTab(t)]); });
+  if(window.MDCommandItems){ const cs=MDCommandItems(raw); items.splice(exact&&!/\s/.test(raw)?1:0,0,...cs); } // "AAPL FA"; a bare word that is also a ticker opens the ticker first
   cmdItems=items; cmdSel=0; drawCmd();
 }
 function drawCmd(){ const msg=/^new\s+listings?$/i.test($("cmdInput").value.trim())?"No newly detected listings are available yet.":"Type a company name or ticker, like Apple or VFIAX";
@@ -4558,6 +4568,8 @@ async function pfRiskLoad(){
     const st=riskStats(vals,mkt,rf);
     if(!st) throw new Error("not enough history");
     const per=syms.map((s,i)=>ok[i]?{s,st:riskStats(aligned[i],mkt,rf),w:(aligned[i][aligned[i].length-1]*hold[s])/vals[vals.length-1]}:{s,st:null,w:null}).sort((a,b)=>(b.w||0)-(a.w||0));
+    const drSeries={}, drVal={}, drStart=cs.map(c=>c.length?etDate(c[0].time):"9999"); syms.forEach((s,i)=>{ const a=aligned[i]; drSeries[s]=dates.slice(1).map((d,j)=>dates[j]>=drStart[i]&&a[j]>0&&a[j+1]>0?a[j+1]/a[j]-1:null); drVal[s]=ok[i]?a[a.length-1]*hold[s]:0; });
+    const drv=window.MDPfTools?MDPfTools.drivers(drVal,drSeries,mkt.slice(1).map((x,j)=>x/mkt[j]-1)):null, drBy=Object.fromEntries((drv?drv.rows:[]).map(r=>[r.s,r.risk]));
     const P=x=>x==null?"—":pct(x*100), V=x=>x==null?"—":(x*100).toFixed(1)+"%", N=(x,d=2)=>x==null?"—":x.toFixed(d), ex=st.total-st.mktTotal;
     const kpi=(k,v,s)=>`<div class="kpi"><span>${k}</span><b>${v}</b>${s?`<small style="color:var(--dim)">${s}</small>`:""}</div>`;
     $("pfRiskKpis").innerHTML=[
@@ -4570,12 +4582,12 @@ async function pfRiskLoad(){
       kpi("Best day",`<span class="up">${P(st.best)}</span>`,""),
       kpi("Worst day",`<span class="down">${P(st.worst)}</span>`,""),
     ].join("");
-    $("pfRiskTable").innerHTML=`<thead><tr><th>Holding</th><th>Weight</th><th>1Y return</th><th>Volatility</th><th>Beta</th><th>Max drawdown</th></tr></thead><tbody>${
-      per.map(r=>`<tr data-quote="${esc(r.s)}"><td class="sym-cell">${esc(r.s)}</td><td>${r.w!=null?(r.w*100).toFixed(1)+"%":"—"}</td><td class="${r.st?cls(r.st.total):""}">${r.st?P(r.st.total):"Not enough history"}</td><td>${r.st?V(r.st.vol):"—"}</td><td>${r.st?N(r.st.beta):"—"}</td><td class="down">${r.st?P(r.st.mdd):"—"}</td></tr>`).join("")}</tbody>`;
+    $("pfRiskTable").innerHTML=`<thead><tr><th>Holding</th><th>Weight</th><th title="How much of the portfolio's ups and downs come from this holding">Share of risk</th><th>1Y return</th><th>Volatility</th><th>Beta</th><th>Max drawdown</th></tr></thead><tbody>${
+      per.map(r=>`<tr data-quote="${esc(r.s)}"><td class="sym-cell">${esc(r.s)}</td><td>${r.w!=null?(r.w*100).toFixed(1)+"%":"—"}</td><td><b>${drBy[r.s]!=null?(drBy[r.s]*100).toFixed(1)+"%":"—"}</b></td><td class="${r.st?cls(r.st.total):""}">${r.st?P(r.st.total):"Not enough history"}</td><td>${r.st?V(r.st.vol):"—"}</td><td>${r.st?N(r.st.beta):"—"}</td><td class="down">${r.st?P(r.st.mdd):"—"}</td></tr>`).join("")}</tbody>`;
     $("pfRiskStat").textContent=`${st.days} trading days`;
     const skipped=syms.filter((s,i)=>!ok[i]);
     $("pfRiskNote").innerHTML=`Shows how today's holdings would have done if held for the past year, using daily closing prices. Sharpe uses the 13-week Treasury bill yield as the risk-free rate; beta is measured against the S&P 500.${skipped.length?` Left out (under a month of history): ${skipped.map(esc).join(", ")}.`:""} Past performance doesn't predict future results.`;
-    S.pfr.key=key;
+    S.pfr.key=key; document.dispatchEvent(new CustomEvent("md:pfrisk",{detail:{syms,hold,dates,aligned,mkt,drv,starts:drStart}}));
   }catch(e){ $("pfRiskStat").textContent="Couldn't load enough price history right now."; $("pfRiskKpis").innerHTML=""; $("pfRiskTable").innerHTML=""; $("pfRiskNote").innerHTML=""; }
   S.pfr.busy=false;
 }
@@ -5234,6 +5246,12 @@ $("tab-analysis").addEventListener("click",e=>{ if(e.target.closest("a")) return
 <script src="/desk-extras.js?v=1"></script>
 <script src="/phone-alerts.js?v=1"></script>
 <script src="/auto-bots.js?v=1"></script>
+<script src="/levels-core.js?v=2"></script>
+<script src="/trade-core.js?v=6"></script>
+<script src="/screen-core.js?v=1"></script>
+<script src="/commands-core.js?v=1"></script>
+<script src="/desk-pages.js?v=1"></script>
+<script src="/pf-tools.js?v=1"></script>
 <script>
 /* Heavy tools load on demand (public/lazy-core.js): Quant, Backtest and Studio when their tab opens (setTab),
    THE WEB research spider for the owner only, once the page has finished loading. */

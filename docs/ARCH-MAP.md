@@ -33,6 +33,9 @@
 | `tick-bars-core.js` | One- and ten-second bars, shared by server.js (`/api/ticks10?span=`) and `trade.js` |
 | `levels-core.js` | `MDLevels`: support/resistance zones, volume by price, level breaks, suggested stop/target, buy/sell pressure (`trade.js`) |
 | `trade-overlay.js` | Draws the zones and the draggable entry/stop/target/order lines over the Trade Desk chart |
+| `desk-pages.js` | Screener, trade plan, calendar, workspace, typed commands, option depth and quarterly-change cards (rules in `screen-core.js`, `commands-core.js`) |
+| `pf-tools.js`, `pf-tools-core.js` | My Portfolio: share of risk, target weights, return breakdown |
+| `../options-depth-core.js` | Expected move, volatility history, quarterly change, Fed meeting dates (server) |
 | `hq.html` / `hq.js` / `hq-core.js` (desk screens and walls: root `hq-screens-core.js` via `/api/hq/screens`) | Bot HQ, a separate site: desk port 3001 or `MODE=hq` service (`handleHq` in server.js); overview, every bot in depth, agent room, spider, risk & costs |
 | `teamwork.js` | Morning brief pop-up (once a day + ☀ top-bar button) + Research "Why (bots)" card; lazy group `team` |
 | `lazy-core.js` | `MDLazyCore.GROUPS` (quant / studio / web / team script lists) + `createLoader`; `window.MDLazy` in index.html loads a group when `setTab` opens a tool |

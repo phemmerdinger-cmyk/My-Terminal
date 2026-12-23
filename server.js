@@ -4513,7 +4513,7 @@ async function dailyReturns(syms) {
   return { days: days.slice(1), r };
 }
 const headlines = createHeadlines({ read: async (url) => parseFeed(await get(url, "application/rss+xml, application/xml, text/xml, */*")), symbols: () => SP500.map((r) => r[0].replace(".", "-")) });
-const autoBots = createAutoBots({
+let autoDeps; const autoBots = createAutoBots(autoDeps = {
   sizing: true,
   store: paperStore("auto-bots-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock, prevSession: (day) => adjacentSession(day, -1), news: headlines.poll, rows: () => SP500,
   print: async (sym) => { // the newest real trade: the live stream, else the last finished minute (overnight: the owner's Robinhood prints)
@@ -4537,6 +4537,56 @@ const autoBots = createAutoBots({
 });
 if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => { let subs = ""; const go = async () => { if (!onDuty()) return; try { await autoBots.tick(); } catch (e) { console.error("auto bots", e.message); }
   const w = autoBots.watch().join(); if (w !== subs) { subs = w; ysSync(); } }; go(); setInterval(go, 5_000).unref(); }, 40_000).unref();
+// ---- Screener, one calendar, option depth and quarterly changes (owner only). Rules: public/screen-core.js, options-depth-core.js
+const SCR = require("./public/screen-core.js"), OD = require("./options-depth-core.js");
+const oneAtATime = async (list, n, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) { const x = list[i++]; try { await fn(x); } catch { /* missing stays missing */ } } })); };
+async function screener() {
+  return cached("screener", 10 * 60_000, async () => {
+    const day = etParts().day, syms = SP500.map((r) => r[0].replace(".", "-")), quotes = {}, ins = {};
+    const closes = await cached("screener:closes:" + day + (us23().id === "regular" ? "" : "x"), 6 * 3600e3, async () => { const c = await autoDeps.closes(syms, day); if (Object.keys(c).length < 300) throw new Error("price history is incomplete right now"); return c; });
+    for (let i = 0; i < syms.length; i += 150) { const j = await yget(`https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(syms.slice(i, i + 150).join(","))}&fields=regularMarketPrice,regularMarketChangePercent,marketCap,trailingPE,forwardPE,priceToBook,epsTrailingTwelveMonths,epsForward,dividendYield,trailingAnnualDividendYield,earningsTimestamp,earningsTimestampStart`); for (const q of (j.quoteResponse && j.quoteResponse.result) || []) quotes[q.symbol] = q; }
+    try { for (const d of SPIDER ? SPIDER.discoveries({ cat: "insider", since: Date.now() - 45 * 864e5, limit: 200 }).items : []) if (d.tone > 0) { const m = /: (\d+) insiders? bought/.exec(d.headline || ""), k = ySym((d.tickers || [])[0] || ""); if (k) ins[k] = Math.max(ins[k] || 0, m ? +m[1] : 1); } } catch { /* none known */ }
+    const rows = SP500.map(([raw, n, sector]) => { const s = raw.replace(".", "-"), c = closes[s]; return { s, n, sector, ...(c && c.length > 20 ? SCR.trend(c) : {}), ...(quotes[s] ? SCR.valueOf(quotes[s]) : {}), ins: ins[s] || 0 }; }).filter((r) => r.px > 0);
+    return { at: Date.now(), rows: SCR.finish(rows), of: SP500.length };
+  });
+}
+const fedMeetings = () => cached("fed:dates", 24 * 3600e3, async () => { const d = OD.fedDates(await get("https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", "text/html")); if (!d.length) throw new Error("no dates"); return d; });
+async function marketCalendar(syms) {
+  const today = etParts().day, end = new Date(Date.parse(today) + 60 * 864e5).toISOString().slice(0, 10), out = [], failed = [], part = async (name, fn) => { try { await fn(); } catch { failed.push(name); } };
+  await Promise.all([
+    part("economic releases", async () => { for (const e of (await econCalendar()).events) if (e.impact !== "low") out.push({ kind: "econ", date: etParts(new Date(e.t)).day, t: e.t, title: e.title, big: e.impact === "high", note: [e.forecast && "forecast " + e.forecast, e.previous && "previous " + e.previous, e.actual && "actual " + e.actual].filter(Boolean).join(", ") }); }),
+    part("earnings", async () => { const e = await earningsCalendar(syms.slice(0, 40)), when = (h) => ({ bmo: "before the open", amc: "after the close" })[h] || ""; for (const x of e.yours) out.push({ kind: "earn", mine: true, date: x.date, title: x.symbol + " earnings", sym: x.symbol, note: when(x.hour) }); for (const x of e.notable) out.push({ kind: "earn", date: x.date, title: x.symbol + " earnings", sym: x.symbol, note: when(x.hour) }); }),
+    part("large-company earnings", async () => { const now = Date.now(); for (const r of (await screener()).rows.filter((r) => r.earn > now - 864e5 && r.earn < now + 60 * 864e5).sort((a, b) => b.cap - a.cap).slice(0, 80)) out.push({ kind: "earn", mine: syms.includes(r.s), date: etParts(new Date(r.earn)).day, title: r.s + " earnings", sym: r.s, note: "expected date" }); }),
+    part("dividends", () => oneAtATime(syms.filter((s) => /^[A-Z][A-Z.\-]{0,6}$/.test(s)).slice(0, 30), 4, async (s) => { const d = await summary(s), t = d.calendarEvents && d.calendarEvents.exDividendDate; if (t > 0) out.push({ kind: "div", mine: true, date: new Date(t * 1000).toISOString().slice(0, 10), title: s + " goes ex-dividend", sym: s, note: "own it before this day to get the payment" }); })),
+    part("Fed meetings", async () => { for (const f of await fedMeetings()) out.push({ kind: "fed", big: true, date: f.date, title: "Fed interest-rate decision", note: "2 PM ET" + (f.forecasts ? ", with new forecasts" : "") }); }),
+  ]);
+  for (let d = Date.parse(today); d <= Date.parse(end); d += 864e5) { const day = new Date(d).toISOString().slice(0, 10), wd = new Date(d).getUTCDay(); if (wd && wd < 6 && !nyseDay(day)) out.push({ kind: "closed", big: true, date: day, title: "U.S. stock market closed", note: "holiday" }); }
+  const seen = new Set(); return { at: Date.now(), today, failed, events: out.filter((e) => e.date >= today && e.date <= end).sort((a, b) => a.date.localeCompare(b.date) || (a.t || 0) - (b.t || 0) || (b.mine ? 1 : 0) - (a.mine ? 1 : 0)).filter((e) => { const k = (e.kind === "earn" ? e.sym : e.date + e.title); if (seen.has(k)) return false; seen.add(k); return true; }) };
+}
+async function dividendsOf(syms) {
+  const out = {}; await oneAtATime(syms, 4, async (s) => { out[s] = await cached("divs:" + s, 12 * 3600e3, async () => { const r = JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=1y&interval=1d&events=div`, "application/json")).chart.result[0]; return Object.values((r.events && r.events.dividends) || {}).map((d) => ({ t: d.date * 1000, amount: d.amount })).filter((d) => d.amount > 0); }); }); return out;
+}
+// Option depth: free data has no history of implied volatility, so this site writes down one reading a day from now on.
+const ivStore = paperStore("iv-history-v1", { url: UP_URL, token: UP_TOKEN }); let ivSt = null, ivLoading = null;
+const ivLoad = () => ivLoading ||= ivStore.get("h").then((v) => (ivSt = v && v.h ? v : { asked: {}, h: {} })).catch((e) => { ivLoading = null; throw e; });
+async function ivNow(sym) { // the expiry nearest to 30 days, so readings on different days are comparable
+  const first = await optionChain(sym, ""), days = (e) => (Date.parse(e) - Date.now()) / 864e5, pick = first.expirations.slice().sort((a, b) => Math.abs(days(a) - 30) - Math.abs(days(b) - 30))[0]; return { first, month: pick ? OD.read(pick === first.expiry ? first : await optionChain(sym, pick)) : null };
+}
+async function optionsDepth(sym) {
+  const st = await ivLoad(), { first, month } = await ivNow(sym), list = []; for (const e of first.expirations.slice(0, 5)) { const r = OD.read(e === first.expiry ? first : await optionChain(sym, e)); if (r) list.push(r); }
+  if (Date.now() - (st.asked[sym] || 0) > 864e5) { st.asked[sym] = Date.now(); ivStore.set("h", st).catch(() => {}); }
+  const closes = (await history(sym, "1y").catch(() => ({ candles: [] }))).candles.map((c) => c.close), earn = (await earningsCalendar([sym]).catch(() => ({ yours: [] }))).yours[0] || null;
+  return { symbol: sym, price: first.underlyingPrice, moves: list, month, hv20: OD.realized(closes, 20), hv60: OD.realized(closes, 60), rank: OD.rank(st.h[sym], month && month.iv), history: (st.h[sym] || []).slice(-260), earnings: earn };
+}
+async function ivRecord() {
+  const t = etParts(); if (us23().id !== "regular" || t.min < 930 || t.min > 955) return; const st = await ivLoad(), want = [...new Set([...pushSyms(), ...Object.entries(st.asked).sort((a, b) => b[1] - a[1]).map(([s]) => s)])].filter((s) => /^[A-Z][A-Z.\-]{0,5}$/.test(s) && (st.h[s] || []).at(-1)?.d !== t.day).slice(0, 40);
+  if (!want.length) return; let n = 0; await oneAtATime(want, 2, async (s) => { const { month } = await ivNow(s); if (month && month.live && month.iv) { st.h[s] = [...(st.h[s] || []), { d: t.day, iv: +month.iv.toFixed(4) }].slice(-520); n++; } }); if (n) await ivStore.set("h", st);
+}
+if (!process.env.AP_TEST && DEPLOY.runJobs) setInterval(() => { if (onDuty()) ivRecord().catch((e) => console.error("option history", e.message)); }, 5 * 60_000).unref();
+async function filingChange(sym) {
+  const id = await secCik(sym); if (!id) return { symbol: sym, available: false, reason: "Not a company that files quarterly reports with the SEC." };
+  return cached("sec:chg:" + id.sym, 12 * 3600e3, async () => { const j = await secGet(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(id.cik).padStart(10, "0")}.json`), q = OD.quarter(j.facts); return q ? { symbol: sym, name: id.name, available: true, ...q } : { symbol: sym, available: false, reason: "No comparable quarters in the SEC data." }; });
+}
 // ---- Phone alerts: the server watches prices, the paper account, headlines and earnings all day and sends Web Push
 // messages to the owner's own devices (push-core.js, alerts-core.js). Free: no account, no third-party service of ours.
 const PUSH = require("./push-core.js"), AL = require("./alerts-core.js"), pushStore = paperStore("phone-alerts-v1", { url: UP_URL, token: UP_TOKEN });
@@ -5835,6 +5885,16 @@ async function handle(req, res) {
       if (u.pathname === "/api/sec-contact") { // owner-only (not public): the contact SEC EDGAR asks for
         if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 405, { error: "Use Data Health to set this." });
         const r = await secContact(await readBody(req, 2000).catch(() => null)); return send(res, r.ok ? 200 : 400, r);
+      }
+      if (req.method === "GET" && ["/api/screener", "/api/market-calendar", "/api/dividends", "/api/options-depth", "/api/filing-change"].includes(u.pathname)) { // owner-only (not public)
+        const syms = parseList(u.searchParams.get("symbols") || u.searchParams.get("symbol"), 60);
+        try {
+          if (u.pathname === "/api/screener") return send(res, 200, await screener());
+          if (u.pathname === "/api/market-calendar") return send(res, 200, await marketCalendar(syms));
+          if (u.pathname === "/api/dividends") return send(res, 200, await dividendsOf(syms));
+          if (!syms[0]) return send(res, 400, { error: "symbol required" });
+          return send(res, 200, await (u.pathname === "/api/options-depth" ? optionsDepth : filingChange)(syms[0]));
+        } catch (e) { return send(res, 502, { error: String(e.message || e) }); }
       }
       if (u.pathname === "/api/push") { // owner-only (not public): phone alerts
         if (req.method === "GET") return send(res, 200, await pushApi());

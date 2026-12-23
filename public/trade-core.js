@@ -256,9 +256,14 @@
     return hit ? { ...acct, positions, value: +(acct.value + delta).toFixed(2) } : acct;
   }
   // Trade Desk opens on a holding: the last chart if it's one you hold, otherwise your largest position
+  // The newest real trade: the overnight one if fresh, else whichever of the regular, pre-market and after-hours prints is latest.
+  function newestPrice(q) {
+    if (!q) return undefined; if (q.overnight && q.overnight.fresh && q.overnight.price > 0) return q.overnight.price;
+    let p = q.price, t = q.marketTime || 0; for (const x of [q.preMarket, q.postMarket]) if (x && x.price > 0 && x.marketTime > t && q.marketTime > 0) { p = x.price; t = x.marketTime; } return p;
+  }
   function startSymbol(saved, positions) {
     const p = [...(positions || [])].sort((a, b) => Math.abs(b.value || 0) - Math.abs(a.value || 0));
     return !p.length || p.some((x) => x.sym === saved) ? saved : p[0].sym;
   }
-  return { markLive, startSymbol, riskSize, unprotected, correlation, preTrade, CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl, usdCandles };
+  return { markLive, newestPrice, startSymbol, riskSize, unprotected, correlation, preTrade, CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl, usdCandles };
 });

@@ -153,3 +153,8 @@ test("live account: positions re-value at live prices, cash and unpriced positio
   const a = { value: 10000, positions: [{ sym: "A", dir: "long", shares: 10, cost: 100, price: 110, pnl: 100, value: 1100, priced: true }, { sym: "S", dir: "short", shares: 5, cost: 50, price: 50, pnl: 0, value: 250, priced: true }, { sym: "X", dir: "long", shares: 1, cost: 1, price: null, priced: false }] };
   const n = T.markLive(a, { A: 112, S: 48, X: 9 }); assert.equal(n.positions[0].pnl, 120); assert.equal(n.positions[1].pnl, 10); assert.equal(n.value, 10030); assert.equal(n.positions[2].price, null); assert.equal(T.markLive(a, { A: 110 }), a);
 });
+
+test("the newest real trade wins, whichever session it came from", () => {
+  const T = require("../public/trade-core.js"), q = { price: 475.64, marketTime: 100, preMarket: { price: 470, marketTime: 50 }, postMarket: { price: 479.8, marketTime: 200 } };
+  assert.equal(T.newestPrice(q), 479.8); assert.equal(T.newestPrice({ ...q, marketTime: 300 }), 475.64); assert.equal(T.newestPrice({ ...q, overnight: { fresh: true, price: 481 } }), 481); assert.equal(T.newestPrice({ price: 5 }), 5); assert.equal(T.newestPrice(null), undefined);
+});

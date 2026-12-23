@@ -3,6 +3,15 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Screener, trade plan, portfolio tools, commands, workspace, calendar, option depth (2026-12-22, owner request)
+- **Pages** (`public/desk-pages.js`, owner only): Stock Screener (`screen-core.js`, `/api/screener`), Trade Plan (levels, size, earnings, overlap; opens the Trade Desk ticket filled in through `/trade?sym=&side=&stop=&target=&risk=`), Calendar (`/api/market-calendar`: earnings, ex-dividend days, economic releases, Fed decisions, holidays), Workspace (four panels following one ticker).
+- **Commands** (`commands-core.js`): "AAPL FA", "NVDA OPT", "EQS", "HELP" in the search box. A bare word that is also a ticker opens the ticker first.
+- **My Portfolio** (`pf-tools-core.js`, `pf-tools.js`): share of risk against share of money, target weights with preview trades and a Massachusetts tax estimate, return split into market, sector, picks and dividends (`/api/dividends`; hypothetical, today's holdings).
+- **Options** (`options-depth-core.js`, `/api/options-depth`): expected move and implied against actual volatility. One reading a day is stored in `iv-history-v1` (3:30-3:55 PM ET, holdings, watchlist and symbols looked up); a rank appears after 20 days.
+- **Filings** (`/api/filing-change`): newest quarter against the same quarter a year earlier. Needs the SEC contact email; tested on sample data only, not yet on a live filing.
+- Practice tickets now price from the newest real trade (`MDTrade.newestPrice`), not the 4 PM close, after hours.
+- Bot results still leave out dividends.
+
 ### Phone alerts and earned bot size (2026-12-22)
 - **Phone alerts:** `/api/push` (owner only), `push-core.js` (Web Push encryption and signing with node:crypto, checked against the RFC 8291 example), `alerts-core.js` (rules), `public/phone-alerts.js` (panel behind 🔔 Alerts). The server checks every 5 s: price alerts, paper stops/targets/waiting orders, 5% moves, clear company news, earnings the day before. Free. Only browsers' own push services are accepted as addresses. iPhone needs the site on the Home Screen. Real delivery has to be confirmed on the owner's device.
 - **Bot size** (`bot-size-core.js`): day, swing and news bots start at half size; 75% after 20 closed trades and full after 40 if ahead of the S&P 500 (held at the bot's own size) and profitable after costs; a quarter while behind. Portfolio bots and the monthly quant desk are not scaled.
