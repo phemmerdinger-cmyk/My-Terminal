@@ -140,4 +140,10 @@ function last24h(candles, nowSec, { dayGapSec = 4 * 3600, overnightSec = 8 * 360
   return c.slice(k);
 }
 
-module.exports = { last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredLatest, fredQuote, optionChain, tradingPeriods };
+// Today's regular-session bars are newer than the quote's own "last price": returns { price, time (s), prevClose } to use
+// instead, or null when the quote is current. bar: today's last regular-session bar { t (s), c }.
+function staleMeta(meta, regular, bar, barSeconds = 300) {
+  if (!meta || !regular || !bar || !(bar.c > 0) || !(meta.regularMarketPrice > 0) || !(meta.regularMarketTime < regular.start) || !(bar.t >= regular.start)) return null;
+  return { price: bar.c, time: Math.min(bar.t + barSeconds, regular.end), prevClose: meta.regularMarketPrice };
+}
+module.exports = { staleMeta, last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredLatest, fredQuote, optionChain, tradingPeriods };

@@ -104,3 +104,10 @@ test("1D chart: last 24 h on a weekday, the previous session too after a weekend
   assert.equal(M.last24h(fri, monNow + 5 * 86400).length, 390);
   assert.deepEqual(M.last24h([], monNow), []);
 });
+
+require("node:test").test("a quote still showing the previous close gives way to today's bars, and only then", () => {
+  const assert = require("node:assert/strict"), { staleMeta } = require("../market-data-core.js"), reg = { start: 1797949800, end: 1797973200 }, bar = { t: 1797972900, c: 7318.07 };
+  assert.deepEqual(staleMeta({ regularMarketPrice: 7349.16, regularMarketTime: 1797886800 }, reg, bar), { price: 7318.07, time: 1797973200, prevClose: 7349.16 });
+  assert.equal(staleMeta({ regularMarketPrice: 7318, regularMarketTime: 1797973200 }, reg, bar), null, "current quote is left alone");
+  assert.equal(staleMeta({ regularMarketPrice: 7349.16, regularMarketTime: 1797886800 }, reg, null), null, "before the open there is nothing newer");
+});
