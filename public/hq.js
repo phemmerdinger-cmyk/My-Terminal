@@ -12,7 +12,7 @@
   const tm = (t) => (t ? new Date(t).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
   const when = (t) => (t ? new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
   const get = (p) => fetch(p, { credentials: "same-origin", cache: "no-store" }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); return j; });
-  const D = { raw: {}, bots: [], spider: null, view: "globe", botId: null, sel: "swing", tab: "overview", rule: 0, agent: null, rot: 0.12 };
+  const D = { raw: {}, bots: [], spider: null, view: "board", botId: null, sel: "swing", tab: "overview", rule: 0, agent: null, rot: 0.12 };
   const OR = "#ff991f", UP = "#3ddc84", DN = "#ff5a5a", AM = "#ffb85c", GR = "#cfcfcf";
 
   // ---------------------------------------------------------------- canvas helpers
@@ -47,8 +47,8 @@
     document.querySelectorAll("nav.side [data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
     document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
     document.body.classList.toggle("home", v === "globe");
-    $("backbar").hidden = v === "globe";
-    $("crumb").textContent = ({ overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", room: "Inside the globe", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
+    $("backbar").hidden = v === "board" || v === "globe";
+    $("crumb").textContent = ({ globe: "Globe", overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", room: "Inside the globe", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
     try { history.replaceState(null, "", "#" + v + (v === "bot" && D.botId ? "/" + D.botId : "")); } catch {}
     render();
     if (isFlowView(v)) loadFlow();
@@ -57,15 +57,16 @@
 
   // ---------------------------------------------------------------- data
   async function loadBots() {
-    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor", "hq/desk-work"];
+    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor", "hq/desk-work", "desk-traders?desk=swing&full=1", "desk-traders?desk=day&full=1", "desk-traders?desk=quant&full=1", "robinhood", "mytrader", "hq/flow"];
     const res = await Promise.allSettled(names.map((n) => get("/api/" + n)));
     // a request that fails (e.g. while the public server restarts after an update) keeps the last good answer
-    const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor"], prev = D.raw || {};
+    const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor", "work", "dSwing", "dDay", "dQuant", "rh", "my", "flow"], prev = D.raw || {};
     const v = (i) => (res[i].status === "fulfilled" ? res[i].value : prev[keys[i]] || null);
-    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: res[10].status === "fulfilled" ? res[10].value : null };
+    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: res[10].status === "fulfilled" ? res[10].value : null, dSwing: v(11), dDay: v(12), dQuant: v(13), rh: v(14), my: v(15), flow: v(16) };
+    D.failed = [[0, "Swing bot"], [1, "Day trader"], [2, "Quant trader"], [11, "swing desk"], [12, "day desk"], [13, "quant desk"]].filter(([i]) => res[i].status === "rejected").map(([, n]) => n); D.loadedAt = Date.now();
     const bad = res.filter((r) => r.status === "rejected");
     $("errBox").innerHTML = bad.length === names.length ? `<div class="err">Bot HQ can't reach the bots (${h(bad[0].reason && bad[0].reason.message)}). Keep Market Desk running, or sign in.</div>` : "";
-    D.bots = [C.fromMain("swing", D.raw.swing), C.fromMain("day", D.raw.day), C.fromMain("quant", D.raw.quant), ...C.fromLab(D.raw.lab)].filter(Boolean);
+    D.bots = [C.fromMain("swing", D.raw.swing), C.fromMain("day", D.raw.day), C.fromMain("quant", D.raw.quant), ...C.fromDesk("swing", D.raw.dSwing), ...C.fromDesk("day", D.raw.dDay), ...C.fromDesk("quant", D.raw.dQuant), ...C.fromLab(D.raw.lab)].filter(Boolean);
     render();
   }
   // ---- chat with the Coach (VP of Finance): plain-English instructions the bots obey (coach-orders-core.js on the server)
@@ -154,7 +155,7 @@
   ];
   const OUTPUT_LANES = [
     { key: "research", label: "Indexed research", sub: "research items recorded", color: OR, go: "research" },
-    { key: "signals", label: "Signals", sub: "named research signals", color: OR, go: "research" },
+    { key: "signals", label: "New signals", sub: "new evidence today", color: OR, go: "research" },
     { key: "checks", label: "Pre-buy checks", sub: "paper trade reviews", color: AM, go: "decisions" },
     { key: "trades", label: "Trades", sub: "paper fills", color: UP, go: "paper" },
   ];
@@ -190,7 +191,7 @@
     return [...known, ...extra].map((lane) => {
       const value = values.get(lane.key);
       const kind = lane.kind || (lane.key === "markets" ? "macro" : lane.key === "global" ? "company" : "all");
-      return { ...lane, kind, label: value?.label || lane.label || lane.key, n: value?.count,
+      return { ...lane, kind, label: input ? value?.label || lane.label || lane.key : lane.label || value?.label || lane.key, n: value?.count,
         spark: Array.isArray(value?.spark) ? value.spark : [], color: lane.color || (input ? GR : OR), side };
     });
   }
@@ -260,7 +261,7 @@
   function events() {
     const out = [];
     for (const j of (D.spider && D.spider.recent) || []) out.push({ t: j.ended || j.started, v: j.status === "error" ? "veto" : "read", verb: j.status === "error" ? "FAILED" : "READ", text: `${j.label}${j.summary ? " · " + j.summary : ""}` });
-    for (const b of D.bots.filter((x) => x.group === "main")) for (const t of b.trades.slice(0, 12)) out.push({ t: t.t, v: "trade", verb: t.side, text: `${b.name} · ${t.sym}${t.pnl != null ? ` (${money(t.pnl)})` : ""} · ${String(t.why || "").slice(0, 90)}` });
+    for (const b of D.bots.filter((x) => x.group !== "lab")) for (const t of b.trades.slice(0, 12)) out.push({ t: t.t, v: "trade", verb: t.side, text: `${b.name} · ${t.sym}${t.pnl != null ? ` (${money(t.pnl)})` : ""} · ${String(t.why || "").slice(0, 90)}` });
     for (const c of checks()) out.push({ t: c.t, v: c.verdict === "veto" ? "veto" : "check", verb: c.verdict === "veto" ? "VETO" : "CHECK", text: `${c.sym} · ${c.note}` });
     return out.filter((x) => x.t).sort((a, b) => b.t - a.t);
   }
@@ -273,7 +274,8 @@
   // ---------------------------------------------------------------- render switch
   function render(light) {
     top(); tape(events());
-    if (D.view === "overview") overview(light);
+    if (D.view === "board") { if (!light) boardView(); }
+    else if (D.view === "overview") overview(light);
     else if (D.view === "globe") globeUi(light);
     else if (D.view === "bot") botPage(light);
     else if (D.view === "lab" && !light) lab();
@@ -287,13 +289,34 @@
     else if (D.view === "machines" && !light) machines();
   }
 
+  // ---------------------------------------------------------------- SCOREBOARD (home): every bot, and what needs you
+  function boardView() {
+    const el = $("board"), had = D.bots.length; if (!had && !D.loadedAt) { el.innerHTML = '<div class="empty" role="status">Loading the bots…</div>'; return; }
+    const s = C.board(D.bots), desks = { swing: D.raw.dSwing, day: D.raw.dDay, quant: D.raw.dQuant };
+    const att = C.attention({ rh: D.raw.rh, desks, bots: D.bots.filter((b) => b.group === "desk"), my: D.raw.my, sys: D.raw.sys, doctor: D.raw.doctor, failed: D.failed || [] });
+    const sess = (D.raw.dDay && D.raw.dDay.session) || null, pts = (x) => (x == null ? "—" : `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(2)}`);
+    const flow = D.raw.flow, out = (k) => { const x = flow && (flow.outputs || []).find((y) => y.key === k); return x ? x.count : null; }, read = flow ? (flow.inputs || []).reduce((a, x) => a + (x.count || 0), 0) : null, glob = flow && (flow.inputs || []).find((x) => x.key === "global");
+    const link = (g) => !g ? "" : g.url ? `<br><a href="${h(g.url)}">${h(g.label)}</a>` : `<br><button type="button" data-go="${h(g.view || "")}" data-gb="${h(g.bot || "")}">${h(g.label || "See this bot")}</button>`;
+    const html = `<div class="bd-h"><div><h1>${s.ahead} of ${s.judged} bots ahead of the S&amp;P 500</h1><p>${s.profitable} of ${s.started} making money${s.total > s.started ? ` · ${s.total - s.started} haven't traded yet` : ""} · combined ${money(s.pnl)} on paper · ${s.open} open position${s.open === 1 ? "" : "s"} · ${s.today} trade${s.today === 1 ? "" : "s"} today${sess ? ` · ${h(sess)} session` : ""}</p></div>
+      <div class="bd-nav">${[["globe", "Globe"], ["overview", "Overview"], ["strategies", "Strategies"], ["room", "Agents"], ["research", "Research"], ["paper", "Positions"], ["decisions", "Decisions"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]].map(([v, l]) => `<button type="button" data-go="${v}">${l}</button>`).join("")}</div></div>
+      <div class="bd-g"><div class="card"><div class="ch">Scoreboard <em>· best lead first · paper money, after modeled costs</em></div><div class="bd-t"><table><thead><tr><th>BOT</th><th class="opt">DESK</th><th>PROFIT</th><th>RETURN</th><th class="opt">S&amp;P, SAME DATES</th><th title="Percentage points ahead of the S&amp;P 500">LEAD</th><th class="opt">OPEN</th><th class="opt">TODAY</th></tr></thead><tbody>
+        ${s.rows.map((r) => `<tr data-b="${h(r.id)}" tabindex="0" class="${r.tone === "wait" ? "wait" : ""}"><td>${h(r.name)}<small title="${h(r.status)}">${h(r.started ? r.status : "No trades yet")}</small></td><td class="opt">${h(r.desk)}</td><td class="${r.started ? cls(r.pnl) : ""}">${r.started ? money(r.pnl) : "—"}</td><td class="${r.started ? cls(r.ret) : ""}">${r.started ? pct(r.ret) : "—"}</td><td class="opt">${pct(r.bench)}</td><td class="${cls(r.lead)}">${pts(r.lead)}</td><td class="opt">${r.open}</td><td class="opt">${r.today}</td></tr>`).join("")}</tbody></table></div>
+        <div class="cb"><div class="note" style="margin:0">Each bot is compared with the S&amp;P 500 since that bot started, so rows cover different dates. A few weeks of results can be luck. Click a row for its trades.</div></div></div>
+      <div class="grid bd-a"><div class="card"><div class="ch">Needs attention<span class="r">${att.length || "0"}</span></div><div class="cb">${att.length ? att.map((a) => `<div class="att ${a.level}"><b>${h(a.title)}</b><span>${h(a.text)}</span>${link(a.go)}</div>`).join("") : '<div class="empty">Nothing right now.</div>'}</div></div>
+      <div class="card"><div class="ch">Research today</div><div class="cb">${flow ? `<div class="fun"><span><b>${fmtN(read)}</b> read</span>→<span><b>${out("signals") == null ? "—" : fmtN(out("signals"))}</b> new signals</span>→<span><b>${out("checks") == null ? "—" : fmtN(out("checks"))}</b> pre-buy checks</span>→<span><b>${s.today}</b> trades</span></div><div class="note">${glob && read ? `${Math.round((glob.count / read) * 100)}% of what's read is a worldwide news index, kept for searching. ` : ""}Signals come from the analyst's own research on your stocks. Most bots trade on price rules alone, so trades can happen with no signals.</div>` : '<div class="empty">Research counts are unavailable right now.</div>'}</div></div></div></div>`;
+    if (el._html === html) return; const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.b : null; el.innerHTML = html; el._html = html;
+    const bot = (id) => { if (id === "coach") { D.botId = "coach"; return show("bot"); } D.sel = id; D.tab = "overview"; show("strategies"); };
+    el.querySelectorAll("[data-b]").forEach((r) => { r.onclick = () => bot(r.dataset.b); r.onkeydown = (e) => { if (e.key === "Enter") bot(r.dataset.b); }; if (r.dataset.b === f) r.focus({ preventScroll: true }); });
+    el.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => (b.dataset.gb ? bot(b.dataset.gb) : show(b.dataset.go))));
+  }
+
   // ---------------------------------------------------------------- OVERVIEW
   const brain = { a: 0, left: [], right: [], busy: false, pts: null };
   function overview(light) {
     const sp = D.spider || {}, st = sp.stats || {}, sig = (D.raw.signals && D.raw.signals.items) || [], g = gates(), tested = g.filter((x) => x.checks);
     const passed = tested.filter((x) => x.status === "pass").length, trading = D.bots.filter((b) => !(b.toughness && b.toughness.status === "fail")).length;
     const cell = (k, v, sub, dot, extra = "") => `<div><small>${dot ? `<i style="background:${dot}"></i>` : ""}${k}</small><b>${v}</b><span>${sub}</span>${extra}</div>`;
-    $("strip").innerHTML = cell("RESEARCHED", fmtN(st.total), "spider jobs run") + cell("FINDINGS", fmtN(st.memory), "in research memory") + cell("SIGNALS", fmtN(sig.length), `${sig.filter((s) => s.dir < 0).length} negative`, OR)
+    $("strip").innerHTML = cell("RESEARCHED", fmtN(st.total), "spider jobs run") + cell("FINDINGS", fmtN(st.memory), "in research memory") + cell("SIGNALS IN FORCE", fmtN(sig.length), `found recently · ${sig.filter((s) => s.dir < 0).length} negative`, OR)
       + cell("CHECKED", fmtN(checks().length), `${checks().filter((c) => c.verdict === "veto").length} vetoed`, AM) + cell("PASSED TEST", tested.length ? `${passed}` : "—", tested.length ? `of ${tested.length} tested` : "first test after a close", UP)
       + cell("ON PAPER", String(trading), `of ${D.bots.length} bots`, "", `<div class="bar"><s style="width:${D.bots.length ? (trading / D.bots.length) * 100 : 0}%"></s></div>`)
       + cell("LIVE", "—", "", "", '<div class="wait">paper money only</div>') + cell("AI BUDGET", "$0", "of $0 · free data", "", '<div class="bar"><s style="width:0"></s></div>');
@@ -308,7 +331,7 @@
     add(`<div class="colhead">ITEMS TODAY &nbsp; Σ ${flowTotal(ins)}</div>`, { left: "18px", top: "56px" });
     add('<div class="colhead">OUTPUT TODAY</div>', { right: "18px", top: "56px" });
     const cards = (lanes, input) => lanes.map((lane, i) => {
-      const y = 78 + i * Math.min(92, (H - 105) / lanes.length);
+      const y = 78 + i * Math.min(92, (H - 110) / lanes.length);
       const n = add(`<div class="src${input ? "" : " out"}"><small>${h(lane.label.toUpperCase())}</small><b>${fmtN(lane.n)}</b><canvas></canvas>${lane.sub ? `<div class="sub">${h(lane.sub)}</div>` : ""}</div>`, { [input ? "left" : "right"]: "18px", top: y + "px", width: width + "px" });
       spark(n.querySelector("canvas"), lane.spark, lane.color);
       return { ...lane, x: input ? 18 + width : W - 18 - width, y: y + 26 };
@@ -343,11 +366,11 @@
 
   // ---------------------------------------------------------------- GLOBE (home): sources funnel in, results flow out, agents inside
   const G = { open: false, z: 0, pts: null, a: 0, nodes: [], hover: null, chips: [], uiKey: "" };
-  const PORTS = [["overview", "Overview"], ["strategies", "Strategies"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]];
+  const PORTS = [["board", "Scoreboard"], ["overview", "Overview"], ["strategies", "Strategies"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]];
   const small = (W) => W < 760; // phone: two rows of three buttons, no side panels
-  const portY = (i, W, H) => H - (small(W) ? (i < 3 ? 172 : 112) : 92);
-  const portX = (i, W) => small(W) ? Math.round(W * (i % 3 * 2 + 1) / 6) : Math.round(W / 2 + (i - (PORTS.length - 1) / 2) * Math.min(150, (W - 440) / PORTS.length));
-  const portN = (v) => (v === "strategies" ? D.bots.length : v === "lab" ? gates().filter((g) => g.checks).length : v === "rules" ? RULES.length : v === "costs" ? "$0 AI" : v === "machines" ? (D.raw.sys ? "ok" : "—") : "all numbers");
+  const portY = (i, W, H) => H - (small(W) ? (i < 4 ? 172 : 112) : 92);
+  const portX = (i, W) => small(W) ? Math.round(i < 4 ? W * (i * 2 + 1) / 8 : W * ((i - 4) * 2 + 1) / 6) : Math.round(W / 2 + (i - (PORTS.length - 1) / 2) * Math.min(140, (W - 60) / PORTS.length));
+  const portN = (v) => (v === "strategies" ? D.bots.length : v === "lab" ? gates().filter((g) => g.checks).length : v === "rules" ? RULES.length : v === "costs" ? "$0 AI" : v === "machines" ? (D.raw.sys ? "ok" : "—") : v === "board" ? `${D.bots.filter((b) => b.group !== "lab").length} bots` : v === "overview" ? "report" : "—");
   function globeUi() {
     const ui = $("globeUi"), wrap = ui.parentElement, W = wrap.clientWidth, H = wrap.clientHeight, sp = D.spider || {}, run = sp.running, now = Date.now();
     const sig = (D.raw.signals && D.raw.signals.items) || [], trades7 = D.bots.flatMap((b) => b.trades).filter((t) => t.t && now - t.t < 7 * 864e5);
@@ -552,7 +575,7 @@
   // ---------------------------------------------------------------- STRATEGIES
   function strategies() {
     if (!D.bots.find((b) => b.id === D.sel) && D.bots[0]) D.sel = D.bots[0].id;
-    $("slist").innerHTML = D.bots.map((b) => { const ds = C.dots(b.toughness || gates().find((g) => g.name === b.name)); return `<div class="srow ${b.id === D.sel ? "on" : ""}" data-s="${h(b.id)}"><div><b>${h(b.name)}</b><small>${h(b.group === "main" ? b.detail || b.status : (b.status || "").split(" · ")[0])}</small><div class="dots">${ds.map((x) => `<i class="${x === true ? "y" : x === false ? "n" : ""}"></i>`).join("")}</div></div><canvas data-sp="${h(b.id)}"></canvas><div class="v ${cls(b.ret)}">${pct(b.ret, 1)}</div></div>`; }).join("") || '<div class="cb empty">No bots reported yet.</div>';
+    $("slist").innerHTML = D.bots.map((b) => { const ds = C.dots(b.toughness || gates().find((g) => g.name === b.name)); return `<div class="srow ${b.id === D.sel ? "on" : ""}" data-s="${h(b.id)}"><div><b>${h(b.name)}</b><small>${h(b.group !== "lab" ? b.detail || b.status : (b.status || "").split(" · ")[0])}</small><div class="dots">${ds.map((x) => `<i class="${x === true ? "y" : x === false ? "n" : ""}"></i>`).join("")}</div></div><canvas data-sp="${h(b.id)}"></canvas><div class="v ${cls(b.ret)}">${pct(b.ret, 1)}</div></div>`; }).join("") || '<div class="cb empty">No bots reported yet.</div>';
     document.querySelectorAll("[data-s]").forEach((el) => (el.onclick = () => { D.sel = el.dataset.s; D.tab = "overview"; strategies(); }));
     document.querySelectorAll("[data-sp]").forEach((cv) => { const b = D.bots.find((x) => x.id === cv.dataset.sp); if (b && b.equity.length > 1) spark(cv, b.equity.map((p) => p.v), b.ret >= 0 ? UP : DN); });
     const b = D.bots.find((x) => x.id === D.sel); if (!b) { $("sdetail").innerHTML = ""; return; }
@@ -570,15 +593,15 @@
         <div><small>WIN RATE</small><b>${st.winRate == null ? "—" : (st.winRate * 100).toFixed(1) + "%"}</b><span>${wins.length} won · ${losses.length} lost</span><div class="bar"><s style="width:${(st.winRate || 0) * 100}%"></s><u style="width:${st.winRate == null ? 0 : (1 - st.winRate) * 100}%"></u></div></div>
         <div><small>AVG WIN : LOSS</small><b>${avgW && avgL ? "1 : " + (avgW / avgL).toFixed(2) : "—"}</b><span>win ${money(avgW)} · loss ${money(avgL)}</span></div>
         <div><small>EXPECTANCY</small><b class="${cls(closed.length ? st.net / closed.length : null)}">${closed.length ? money(st.net / closed.length) : "—"}</b><span>per trade, after costs</span></div>
-        <div><small>TRADES</small><b>${b.trades.length || b.closed || 0}</b><span>${b.group === "main" ? "fills recorded" : `${b.openCount || 0} open · ${b.queued || 0} queued`}</span></div>
+        <div><small>TRADES</small><b>${b.trades.length || b.closed || 0}</b><span>${b.group !== "lab" ? "fills recorded" : `${b.openCount || 0} open · ${b.queued || 0} queued`}</span></div>
         <div><small>MAX DRAWDOWN</small><b class="${dd ? "down" : ""}">${dd == null ? (b.drawdown != null ? "−" + (b.drawdown * 100).toFixed(1) + "%" : "—") : (dd * 100).toFixed(1) + "%"}</b><span>${hi ? "below its high of " + money(hi) : "from its own high"}</span></div></div></div>
-      <div class="card" style="margin-top:12px"><div class="ch">Equity curve <em>· paper dollars, after costs · grey: S&amp;P 500</em><span class="r ${cls(b.ret)}">${pct(b.ret)}${b.benchRet != null ? ` · S&amp;P ${pct(b.benchRet)}` : ""}</span></div><div class="cb">${b.group === "main" ? '<canvas class="chart sEq"></canvas><canvas class="chart sm sDd" style="margin-top:6px"></canvas>' : '<div class="empty">Strategy Lab books record a daily snapshot; their curve shows in the main site\'s Strategy Lab table after two sessions.</div>'}</div></div>
+      <div class="card" style="margin-top:12px"><div class="ch">Equity curve <em>· paper dollars, after costs · grey: S&amp;P 500</em><span class="r ${cls(b.ret)}">${pct(b.ret)}${b.benchRet != null ? ` · S&amp;P ${pct(b.benchRet)}` : ""}</span></div><div class="cb">${b.group !== "lab" ? '<canvas class="chart sEq"></canvas><canvas class="chart sm sDd" style="margin-top:6px"></canvas>' : '<div class="empty">Strategy Lab books record a daily snapshot; their curve shows in the main site\'s Strategy Lab table after two sessions.</div>'}</div></div>
       <div class="grid g2" style="margin-top:12px"><div class="card"><div class="ch">Monthly robustness <em>· win or loss per month</em></div><div class="cb">${months.length ? `<div class="months">${months.map((m) => `<div class="${m.ret > 0 ? "w" : m.ret < 0 ? "l" : ""}">${h(m.m.slice(2))}<br>${pct(m.ret, 1)}</div>`).join("")}</div>` : '<div class="empty">Waiting for data: twelve boxes, green a winning month, red a losing one.</div>'}</div></div>
         <div class="card"><div class="ch">When does it work <em>· New York time</em></div><div class="cb">${closed.length ? bar(wk.weekday, (x) => x) + bar(wk.hour, (x) => (x > 12 ? x - 12 : x) + (x >= 12 ? "p" : "a")) : '<div class="empty">Waiting for data: results per weekday and hour appear after closed trades.</div>'}</div></div></div>
       ${t ? `<div class="card" style="margin-top:12px"><div class="ch">Toughness test <em>· ${h(t.label || t.status)}</em></div><div class="cb">${(t.checks || []).map((x) => `<div class="row"><span>${x.ok ? '<span class="tag ok">✓</span>' : '<span class="tag bad">✗</span>'}${h(x.label)}</span><span class="mono">${h(x.value)}</span></div>`).join("") || `<div class="muted">${h(t.detail || t.why || "")}</div>`}<div class="note">${h(t.gate || "")}</div></div></div>` : ""}
       <div class="grid g2" style="margin-top:12px"><div class="card"><div class="ch">Holding now</div><div class="cb">${b.positions.length ? `<table><tr><th>STOCK</th><th>VALUE</th><th>P&amp;L</th></tr>${b.positions.map((p) => `<tr><td>${h(p.sym)}</td><td>${money(p.value)}</td><td class="${cls(p.pnl)}">${money(p.pnl)}</td></tr>`).join("")}</table>` : '<div class="empty">No open positions.</div>'}</div></div>
         <div class="card"><div class="ch">Working on next</div><div class="cb">${b.plans.length ? b.plans.slice(0, 10).map((o) => `<div class="row"><span><span class="tag ${o.side === "BUY" ? "ok" : "bad"}">${h(o.side)}</span>${h(o.sym)} ${o.amount ? money(o.amount) : ""}<div class="note" style="margin:2px 0 0">${h(String(o.why || "").slice(0, 160))}</div></span><span class="dim">${h(o.when)}</span></div>`).join("") : '<div class="empty">Nothing queued right now.</div>'}</div></div></div>`;
-    root.innerHTML = `<div class="card"><div class="cb head"><h2>${h(b.name)}</h2><p>${h(b.group === "main" ? "Main bot · paper account racing the S&P 500" : "Strategy Lab experiment · $30,000 paper book")}${b.detail ? " · " + h(b.detail) : ""}</p></div></div>
+    root.innerHTML = `<div class="card"><div class="cb head"><h2>${h(b.name)}</h2><p>${h(b.group === "main" ? "Main bot · paper account racing the S&P 500" : b.group === "desk" ? "Desk trader · $30,000 paper account racing the S&P 500" : "Strategy Lab experiment · $30,000 paper book")}${b.detail ? " · " + h(b.detail) : ""}</p></div></div>
       <div class="tabs"><button data-t="overview" class="${D.tab === "overview" ? "on" : ""}">OVERVIEW</button><button data-t="trades" class="${D.tab === "trades" ? "on" : ""}">TRADES · ${b.trades.length}</button></div>${D.tab === "trades" ? trades : over}`;
     root.querySelectorAll("[data-t]").forEach((x) => (x.onclick = () => { D.tab = x.dataset.t; rerender(); }));
     if (D.tab === "overview" && root.querySelector(".sEq")) {
@@ -963,7 +986,7 @@
   }
   function costs() {
     const sum = (j) => ((j && j.trades) || []).reduce((a, t) => a + (Number.isFinite(t.cost) ? t.cost : 0), 0);
-    const rows = [["Swing bot", sum(D.raw.swing)], ["Day trader", sum(D.raw.day)], ["Quant trader", sum(D.raw.quant)], ...((D.raw.lab && D.raw.lab.experiments) || []).map((e) => [e.label, e.costs])];
+    const rows = [["Swing bot", sum(D.raw.swing)], ["Day trader", sum(D.raw.day)], ["Quant trader", sum(D.raw.quant)], ...D.bots.filter((b) => b.group === "desk").map((b) => [b.name, b.costs]), ...((D.raw.lab && D.raw.lab.experiments) || []).map((e) => [e.label, e.costs])];
     const total = rows.reduce((a, r) => a + (r[1] || 0), 0), box = (k, v, s) => `<div class="card"><div class="cb"><div class="dim mono" style="font-size:10px;letter-spacing:.14em">${k}</div><div class="mono" style="font-size:26px">${v}</div><div class="dim" style="font-size:11.5px">${s}</div></div></div>`;
     $("costs").innerHTML = `<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">${box("AI MODEL SPEND", "$0", "no paid AI in the bots or the analyst")}${box("DATA", "$0", "SEC, FRED, Treasury, Yahoo, Finnhub free tiers")}${box("TRADING COSTS (MODELED)", money(total), "spread + slippage on paper fills")}</div>
       ${rows.map(([n, c]) => `<div class="row"><span>${h(n)}</span><span class="mono">${money(c, 2)}</span></div>`).join("")}`;
@@ -989,9 +1012,9 @@
   window.addEventListener("resize", () => render());
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(v)) { if (D.view !== "bot" || D.botId !== v.slice(4)) { D.botId = v.slice(4); show("bot"); } } else if (v !== D.view && document.getElementById("v-" + v)) show(v); });
   get("/api/health").then((x) => { if (x.duty) { D.duty = x.duty; try { top(); } catch {} } if (x.mainUrl && /^https?:\/\//.test(x.mainUrl)) { $("backLink").href = x.mainUrl; $("backLink").hidden = false; } if (x.mode === "local") $("signOut").hidden = true; }).catch(() => {});
-  $("homeBtn").onclick = () => { G.open = false; show("globe"); };
-  $("toGlobe").onclick = () => show("globe");
-  const start = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["globe", "overview", "lab", "research", "strategies", "rules", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("globe");
+  $("homeBtn").onclick = () => { G.open = false; show("board"); };
+  $("toGlobe").onclick = () => show("board");
+  const start = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["board", "globe", "overview", "lab", "research", "strategies", "rules", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("board");
   loadBots(); loadSpider(); loadCoach(); loadPm(); loadGh(); setInterval(loadCoach, 10 * 60_000); setInterval(loadBots, 30_000); setInterval(loadSpider, 5_000); setInterval(loadFlow, 1_000); // live research stream: new arrivals and results light the globe about every second
   requestAnimationFrame(frame);
 })();

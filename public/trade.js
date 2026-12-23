@@ -6,7 +6,7 @@
  * Layout, favorites and drawings are saved in the personal store (MDDesk "prefs".trade). */
 (function () {
   "use strict";
-  const T = window.MDTrade, I = window.MDInstruments, LC = window.LightweightCharts, $ = (id) => document.getElementById(id);
+  const T = window.MDTrade, TB = window.MDTickBars, J = window.MDJournalCore, I = window.MDInstruments, LC = window.LightweightCharts, $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const cls = (n) => (n > 0 ? "up" : n < 0 ? "down" : "dim");
   // [key, plain name, color, what it means]
@@ -18,13 +18,14 @@
     ["ema9", "9-bar fast average", "#21c3c3", "Like the 9-bar average but weights the newest bars more (EMA 9), so it turns sooner."],
     ["vwap", "Average price paid today", "#d9d9d9", "VWAP: today's average price weighted by volume. Above it = buyers in control today. Intraday charts only."],
     ["rsi", "Momentum (RSI 14)", "#ffb340", "Lower panel, 0–100. Above 70 = rose fast, may be stretched. Below 30 = fell fast, may bounce."],
+    ["sr", "Resistance & support", "#ffb340", "Dashed lines where the price turned back before. Resistance is above the price, support below. ×3 means it turned there three times. They describe the past; price can go straight through."],
     ["ext", "Pre-market & after-hours", "#7a7a7a", "Also show trading before 9:30 AM and after 4 PM ET (extended hours)."],
   ];
   const INDN = Object.fromEntries(IND.map(([k, n]) => [k, n]));
   const TYPES = [["candle", "Candles", "🕯"], ["bar", "Bars", "┃"], ["line", "Line", "〰"], ["area", "Area", "◢"]];
   const RANGES = [["1d", "1m"], ["5d", "5m"], ["1M", "15m"], ["3M", "1H"], ["1y", "1D"], ["5y", "1W"], ["All", "1Mo"]];
   const DEF = { sym: "SPY", tf: "5m", ctype: "candle", scale: "auto", cat: "US ETFs", fav: ["SPY", "EURUSD=X", "BTC-USD", "GC=F"], panels: { markets: true, order: true, account: true }, scroll: false,
-    ind: { vol: true, sma9: true, sma20: true, sma50: false, ema9: false, vwap: false, rsi: true, ext: false }, draw: {} };
+    ind: { vol: true, sma9: true, sma20: true, sma50: false, ema9: false, vwap: false, rsi: true, sr: true, ext: false }, draw: {} };
 
   // ---- saved layout (personal store when available, else this browser)
   const store = {
@@ -90,6 +91,8 @@
 
   // ---- chart (New York time on the axis)
   const nyT = (t, d) => new Date(t * 1000).toLocaleString("en-US", { timeZone: "America/New_York", ...(d ? { month: "short", day: "numeric" } : {}), hour: "numeric", minute: "2-digit" });
+  const nyS = (t) => new Date(t * 1000).toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const isLive = () => !!T.TIMEFRAMES[S.tf].live;
   const nyD = (t) => new Date(t * 1000).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "2-digit" });
   const intraday = () => T.TIMEFRAMES[S.tf].intraday;
   const base = (el) => LC.createChart(el, {
@@ -97,7 +100,7 @@
     grid: { vertLines: { color: "#181818" }, horzLines: { color: "#181818" } },
     crosshair: { mode: LC.CrosshairMode.Normal, vertLine: { color: "#ff991f66", labelBackgroundColor: "#ff991f" }, horzLine: { color: "#ff991f66", labelBackgroundColor: "#ff991f" } },
     rightPriceScale: { borderColor: "#222" }, timeScale: { borderColor: "#222", timeVisible: true, secondsVisible: false, rightOffset: 6 },
-    localization: { timeFormatter: (t) => (intraday() ? nyT(t, true) : nyD(t)), priceFormatter: (p) => (loadedChart?.usd ? fus(p) : fpx(chartSymbol(), p)) },
+    localization: { timeFormatter: (t) => (isLive() ? nyS(t) : intraday() ? nyT(t, true) : nyD(t)), priceFormatter: (p) => (loadedChart?.usd ? fus(p) : fpx(chartSymbol(), p)) },
   });
   const main = base($("chartMain")), sub = base($("chartRsi"));
   main.applyOptions({ timeScale: { tickMarkFormatter: (t) => (intraday() ? nyT(t) : nyD(t)) } });
@@ -132,12 +135,13 @@
 
   // ---- legend
   function legend(c) {
+    const lt = isLive() && loadedChart?.live;
     const q = S.quotes[chartSymbol()], nm = q && q.name ? q.name : "", bars = S.candles, bar = c || bars[bars.length - 1], i = bar ? bars.indexOf(bar) : -1, prev = i > 0 ? bars[i - 1] : null;
     const ch = bar && prev ? bar.close - prev.close : null, chp = ch != null ? (ch / prev.close) * 100 : null, f = (v) => (loadedChart?.usd ? fus(v) : fpx(chartSymbol(), v));
     const cl = bars.map((x) => x.close), at = (arr) => (i >= 0 && arr[i] != null ? f(arr[i]) : "—");
     const lines = []; if (S.ind.sma9) lines.push([INDN.sma9, at(T.sma(cl, 9)), "#4aa3ff"]); if (S.ind.sma20) lines.push([INDN.sma20, at(T.sma(cl, 20)), "#ffb340"]); if (S.ind.sma50) lines.push([INDN.sma50, at(T.sma(cl, 50)), "#e46cff"]);
     if (S.ind.ema9) lines.push([INDN.ema9, at(T.ema(cl, 9)), "#21c3c3"]); if (S.ind.vwap && intraday()) lines.push([INDN.vwap, at(T.vwap(bars)), "#d9d9d9"]); if (S.ind.vol && bar) lines.push(["Vol", T.vol(bar.volume), "#8b8b8b"]);
-    $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}${loadedChart?.usd ? ` · US$ (from ${esc(loadedChart.usd)})` : loadedChart?.local ? ` · ${esc(loadedChart.local)}: US$ rate unavailable` : ""}</span>`
+    $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}${lt ? ` · real trades from ${esc(lt.source)}${lt.since ? `, recording since ${nyT(lt.since / 1000)}` : ""}${lt.lastTrade && Date.now() - lt.lastTrade > 60_000 ? ` · last trade ${nyS(lt.lastTrade / 1000)}` : ""}` : ""}${loadedChart?.usd ? ` · US$ (from ${esc(loadedChart.usd)})` : loadedChart?.local ? ` · ${esc(loadedChart.local)}: US$ rate unavailable` : ""}</span>`
       + (bar ? `<span><i>O</i>${f(bar.open)}</span><span><i>H</i>${f(bar.high)}</span><span><i>L</i>${f(bar.low)}</span><span><i>C</i><b class="${cls(ch)}">${f(bar.close)}</b></span>${ch != null ? `<span class="${cls(ch)}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))} (${T.pct(chp)})</span>` : ""}${bar.ext ? `<span class="amb">${bar.ext === "pre" ? "PRE" : bar.ext === "night" ? "NIGHT · RH" : "POST"}</span>` : ""}` : "") + (!c ? nightTxt(q) : "") + `</div>`
       + (lines.length ? `<div class="l2">${lines.map(([n, v, col]) => `<span>${n} <b style="color:${col}">${v}</b></span>`).join("")}</div>` : "");
   }
@@ -155,7 +159,7 @@
     $("indPop").innerHTML = IND.map(([k, n, c, d]) => `<label title="${d}"><input type="checkbox" data-ind="${k}" ${S.ind[k] ? "checked" : ""}><i style="background:${c}"></i><span class="ind-txt"><b>${n}</b><small>${d}</small></span></label>`).join("");
   }
   $("indBtn").onclick = (e) => { e.stopPropagation(); renderIndPop(); $("indPop").hidden = !$("indPop").hidden; };
-  $("indPop").onchange = (e) => { const k = e.target.dataset.ind; if (!k) return; S.ind[k] = e.target.checked; save(); if (k === "ext") loadChart(true); else { drawIndicators(); legend(null); } };
+  $("indPop").onchange = (e) => { const k = e.target.dataset.ind; if (!k) return; S.ind[k] = e.target.checked; save(); if (k === "ext") loadChart(true); else { drawIndicators(); drawLevels(); legend(null); } };
   document.addEventListener("click", (e) => { if (!e.target.closest(".ind-wrap")) $("indPop").hidden = true; if (!e.target.closest(".cmd")) $("sugg").hidden = true; });
 
   // ---- drawings with undo / redo (saved per symbol)
@@ -169,7 +173,25 @@
       if (d.type === "h") S.lines.price.push(price.createPriceLine({ price: d.price, color: "#ff991f", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: "" }));
       if (d.type === "t" && d.a.time !== d.b.time) { const sr = main.addLineSeries({ color: "#ff991f", lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }); sr.setData([d.a, d.b].sort((x, y) => x.time - y.time).map((p) => ({ time: p.time, value: p.price }))); S.lines.trend.push(sr); }
     }
-    drawPosLines();
+    drawPosLines(); drawLevels();
+  }
+  // resistance above the price, support below (tick-bars-core.js). The 10-second chart also uses today's 1-minute bars, so
+  // levels from before it was opened show too.
+  function drawLevels() {
+    const L = S.lines, c = S.candles, on = S.ind.sr && c.length && loadedChart?.sym === chartSymbol();
+    let rows = [];
+    if (on) {
+      const px = c[c.length - 1].close, sets = [TB.levels(c.slice(-600), { price: px })];
+      if (isLive() && loadedChart.minutes) sets.push(TB.levels(loadedChart.minutes, { price: px }));
+      const tol = Math.max(...sets.map((s) => s.tol || 0));
+      const near = (k, sign) => sets.flatMap((s) => s[k]).sort((a, b) => sign * (a.price - b.price) || b.touches - a.touches)
+        .reduce((a, x) => { const e = a[a.length - 1]; if (e && Math.abs(e.price - x.price) <= tol) { e.touches = Math.max(e.touches, x.touches); return a; } a.push({ ...x }); return a; }, []).slice(0, 2);
+      rows = [...near("resistance", 1).map((x, i) => ["R" + (i + 1), x, "#ffb340"]), ...near("support", -1).map((x, i) => ["S" + (i + 1), x, "#8b8b8b"])];
+    }
+    const key = JSON.stringify(rows.map(([n, x]) => [n, x.price, x.touches]));
+    if (L.lv && L.lvKey === key && L.lvOn === price) return;
+    for (const pl of L.lv || []) try { L.lvOn.removePriceLine(pl); } catch {}
+    L.lv = rows.map(([n, x, color]) => price.createPriceLine({ price: x.price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `${n} ×${x.touches}` })); L.lvKey = key; L.lvOn = price;
   }
   // the open position's entry, stop loss and take profit on the chart, with their P&L
   function drawPosLines() {
@@ -216,8 +238,31 @@
   $("undo").onclick = () => undoRedo(S.undo, S.redo); $("redo").onclick = () => undoRedo(S.redo, S.undo);
 
   // ---- chart data
-  let seq = 0;
+  let seq = 0, ticking = false;
+  // Ten-second candles: bars the server built from real trades. The first load takes all it has, then every 2 seconds the
+  // newest bar and anything after it.
+  async function loadTicks(fit) {
+    if (!fit && ticking) return; ticking = true;
+    const n = fit ? ++seq : seq, sym = chartSymbol(), msg = $("chartMsg"), same = !fit && loadedChart?.sym === sym && loadedChart.frame === "10s";
+    if (fit) { msg.hidden = false; msg.textContent = `Loading ${disp(sym)} 10s…`; }
+    try {
+      const last = same && S.candles.length ? S.candles[S.candles.length - 1].time : 0;
+      const j = await api(`/api/ticks10?symbol=${encodeURIComponent(sym)}${last ? `&after=${last}` : ""}`);
+      if (n !== seq || sym !== chartSymbol() || S.tf !== "10s") return;
+      let minutes = same ? loadedChart.minutes : null, at = same ? loadedChart.minutesAt : 0;
+      if (j.ready && Date.now() - at > 60_000) { at = Date.now(); try { const h = await api(`/api/history?symbol=${encodeURIComponent(sym)}&range=1d&interval=1m&ext=1`); minutes = (h.candles || []).filter((x) => [x.high, x.low, x.close].every(Number.isFinite)); } catch {} if (n !== seq || S.tf !== "10s") return; }
+      const ts = main.timeScale(), edge = !fit && ts.scrollPosition() > -2;
+      S.candles = same ? TB.merge(S.candles, j.bars) : j.bars;
+      loadedChart = { sym, frame: "10s", usd: null, local: null, live: j, minutes, minutesAt: at };
+      price.setData(seriesData(S.candles)); drawIndicators(); drawLines(); drawBotMarkers(); legend(null);
+      if (fit) ts.setVisibleLogicalRange({ from: Math.max(0, S.candles.length - 120), to: Math.max(40, S.candles.length) + 6 }); else if (edge) ts.scrollToRealTime();
+      msg.hidden = S.candles.length > 0;
+      if (!S.candles.length) msg.textContent = j.why || (j.connected ? `Waiting for the next ${disp(sym)} trade. Ten-second candles build from live trades, starting now.` : "Connecting to the live trade feed…");
+    } catch (e) { if (n === seq && fit) { msg.hidden = false; msg.textContent = `Chart unavailable: ${e.message}`; } }
+    finally { ticking = false; }
+  }
   async function loadChart(fit = true) {
+    if (isLive()) return loadTicks(fit);
     const n = ++seq, sym = chartSymbol(), frame = S.tf, tf = T.TIMEFRAMES[frame], msg = $("chartMsg");
     if (fit) { msg.hidden = false; msg.textContent = `Loading ${disp(sym)} ${frame}…`; }
     try {
@@ -346,6 +391,9 @@
       const sb = document.querySelector("#pOrder .side.sell b"), bb = document.querySelector("#pOrder .side.buy b"); if (fp && sb && bb) { sb.textContent = fu(S.sym, fp.sell); bb.textContent = fu(S.sym, fp.buy); } }
   }
 
+  // Ten-second chart: a new look every 2 seconds
+  setInterval(() => { if (!document.hidden && isLive() && loadedChart?.live?.ready !== false) loadTicks(false); }, 2000);
+
   // ---- order panel: new order (Buy / Sell) or edit an open position (stop loss / take profit)
   const posOf = (sym) => (S.acct ? S.acct.positions.find((p) => p.sym === sym) : null);
   // Buy covers a short you hold, otherwise buys; Sell closes a long you hold, otherwise opens a short
@@ -357,10 +405,12 @@
       <div class="oinst"><span>${badge(S.sym)} <b>${esc(disp(S.sym))}</b></span><span>${esc((q && q.name) || "")}</span></div>
       ${idx ? `<div class="omsg dim">${inst(S.sym).assetClass === "index" ? `${esc(disp(S.sym))} is an index, which can't be traded directly. Pick its future or an ETF from the markets list.` : `${esc(disp(S.sym))} is quoted in ${esc(curOf(S.sym))}, so this US-dollar account can't value it correctly. Trade dollar-quoted pairs instead (Forex Majors / Forex vs USD).`}</div>` : `
       <div class="sides"><button type="button" class="side sell ${S.side === "SELL" ? "on" : ""}" data-side="SELL"><small>SELL${cc ? " US$" : ""}</small><b>${fp ? fu(S.sym, fp.sell) : "—"}</b></button><button type="button" class="side buy ${S.side === "BUY" ? "on" : ""}" data-side="BUY"><small>BUY${cc ? " US$" : ""}</small><b>${fp ? fu(S.sym, fp.buy) : "—"}</b></button></div>
-      <div class="row2"><div class="fld"><span>Size in</span><div class="seg" id="mode"><button type="button" data-m="shares" class="${S.mode === "shares" ? "on" : ""}">${inst(S.sym).assetClass === "future" ? "Contracts" : "Units"}</button><button type="button" data-m="amount" class="${S.mode === "amount" ? "on" : ""}">US$</button>${posOf(S.sym) && /SELL|COVER/.test(act) ? `<button type="button" data-m="all" class="${S.mode === "all" ? "on" : ""}">All</button>` : ""}</div></div>
-        <label class="fld" ${S.mode === "all" ? "hidden" : ""}><span>${S.mode === "amount" ? "Amount (US$)" : "Quantity"}</span><input id="qty" inputmode="decimal" value="${esc(S.qty || "")}"></label></div>
+      <div class="row2"><div class="fld"><span>Size in</span><div class="seg" id="mode"><button type="button" data-m="shares" class="${S.mode === "shares" ? "on" : ""}">${inst(S.sym).assetClass === "future" ? "Contracts" : "Units"}</button><button type="button" data-m="amount" class="${S.mode === "amount" ? "on" : ""}">US$</button>${/BUY|SHORT/.test(act) ? `<button type="button" data-m="risk" class="${S.mode === "risk" ? "on" : ""}" title="Set how much of the account you are willing to lose; the size comes from your stop">Risk %</button>` : ""}${posOf(S.sym) && /SELL|COVER/.test(act) ? `<button type="button" data-m="all" class="${S.mode === "all" ? "on" : ""}">All</button>` : ""}</div></div>
+        <label class="fld" ${S.mode === "all" ? "hidden" : ""}><span>${S.mode === "amount" ? "Amount (US$)" : S.mode === "risk" ? "Risk, % of account" : "Quantity"}</span><input id="qty" inputmode="decimal" value="${esc((S.mode === "risk" ? S.risk : S.qty) || "")}"></label></div>
       ${bracketsHtml(/BUY|SHORT/.test(act) ? (act === "BUY" ? "long" : "short") : null)}
+      ${/BUY|SHORT/.test(act) ? `<label class="fld"><span>Why this trade? Saved to your Decision Journal</span><input id="why" maxlength="280" autocomplete="off" placeholder="One line, like: broke above $151 on heavy volume" value="${esc(S.why || "")}"></label>` : ""}
       <div class="est" id="est"></div>
+      ${S.review && S.checks ? checksHtml(S.checks) : ""}
       <div class="acts"><button type="button" class="act" id="oReset">Reset</button><button type="button" class="act go ${S.review ? (S.side === "BUY" ? "buy" : "sell") : ""}" id="oGo" ${S.busy ? "disabled" : ""}>${S.busy ? "Sending…" : S.review ? `Confirm ${act}` : "Review"}</button></div>`}
       <div class="omsg" id="oMsg">${S.msg || ""}</div></div>`;
     wireNew(); renderEst();
@@ -377,21 +427,43 @@
     for (const id of ["slOn", "tpOn", "slPx", "tpPx"]) if ($(id)) $(id).addEventListener(id.endsWith("On") ? "change" : "input", sync);
   }
   function wireNew() {
-    document.querySelectorAll("#pOrder [data-side]").forEach((b) => (b.onclick = () => { S.side = b.dataset.side; S.review = false; S.mode = S.mode === "all" ? "shares" : S.mode; renderNew(); }));
-    if ($("mode")) $("mode").onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; S.mode = b.dataset.m; S.review = false; renderNew(); };
-    if ($("qty")) $("qty").addEventListener("input", () => { S.qty = $("qty").value; S.review = false; renderEst(); const g = $("oGo"); if (g) { g.textContent = "Review"; g.className = "act go"; } });
+    document.querySelectorAll("#pOrder [data-side]").forEach((b) => (b.onclick = () => { S.side = b.dataset.side; S.review = false; S.mode = S.mode === "all" || S.mode === "risk" ? "shares" : S.mode; renderNew(); }));
+    if ($("mode")) $("mode").onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; S.mode = b.dataset.m; S.review = false; if (S.mode === "risk") { S.risk = S.risk || "1"; S.sl.on = true; } renderNew(); };
+    if ($("why")) $("why").addEventListener("input", () => { S.why = $("why").value; });
+    if ($("qty")) $("qty").addEventListener("input", () => { if (S.mode === "risk") S.risk = $("qty").value; else S.qty = $("qty").value; S.review = false; renderEst(); const g = $("oGo"); if (g) { g.textContent = "Review"; g.className = "act go"; } });
     if ($("slOn")) wireBrackets();
-    if ($("oReset")) $("oReset").onclick = () => { S.qty = ""; S.sl = { on: false, px: "" }; S.tp = { on: false, px: "" }; S.review = false; S.msg = ""; renderNew(); };
+    if ($("oReset")) $("oReset").onclick = () => { S.qty = ""; S.sl = { on: false, px: "" }; S.tp = { on: false, px: "" }; S.review = false; S.msg = ""; S.why = ""; renderNew(); };
     if ($("oGo")) $("oGo").onclick = placeOrder;
+  }
+  const checksHtml = (list) => `<ul class="chk">${list.length ? list.map((x) => `<li class="${x.level}">${esc(x.text)}</li>`).join("") : '<li class="ok">Checked size, stop, earnings and overlap: nothing to flag.</li>'}</ul>`;
+  // The order's size. Risk mode works it out from the stop; the rest is what you typed.
+  function sized(act, usd, p) {
+    const mult = (p && p.mult) || (I.multiplierOf ? I.multiplierOf(inst(S.sym)) : 1) || 1;
+    if (S.mode !== "risk") return { ...T.estimate({ side: act, mode: S.mode, qty: S.qty, price: usd, cost: cost(), held: p ? p.shares : 0 }), mult };
+    const r = T.riskSize({ equity: S.acct && S.acct.value, riskPct: S.risk, entry: usd, stop: S.sl.on ? S.sl.px : null, dir: act === "SHORT" ? "short" : "long", cost: cost(), mult, buyingPower: S.acct ? S.acct.buyingPower ?? S.acct.cash : 0, whole: inst(S.sym).assetClass === "future" });
+    return r.ok ? { ok: true, shares: r.shares, value: r.shares * usd, fees: r.shares * usd * cost(), risk: r.risk, capped: r.capped, mult } : { ...r, mult };
+  }
+  // Facts to see before opening a position: size, stop, earnings date, and how closely it moves with what you hold
+  const preCache = new Map();
+  async function preFacts(sym) {
+    const hit = preCache.get(sym), held = ((S.acct && S.acct.positions) || []).map((x) => x.sym).filter((x) => x !== sym).slice(0, 8), key = held.join();
+    if (hit && hit.key === key && Date.now() - hit.t < 30 * 60_000) return hit.v;
+    const hist = (s) => api(`/api/history?symbol=${encodeURIComponent(s)}&range=6mo&interval=1d`).then((h) => h.candles || []).catch(() => []);
+    const stock = inst(sym).assetClass === "equity" || inst(sym).assetClass === "stock";
+    const work = Promise.all([stock ? api(`/api/earnings?symbols=${encodeURIComponent(sym)}`).then((e) => (e.yours || []).find((x) => x.symbol === sym) || null).catch(() => undefined) : null, held.length ? hist(sym) : [], ...held.map(hist)]);
+    const res = await Promise.race([work, new Promise((r) => setTimeout(r, 7000, null))]);
+    if (!res) return { earnings: stock ? undefined : null, overlap: [] };
+    const [earnings, mine, ...others] = res, v = { earnings, overlap: held.map((s, i) => ({ sym: disp(s), corr: T.correlation(mine, others[i]) })).filter((x) => x.corr != null) };
+    if (earnings !== undefined) preCache.set(sym, { t: Date.now(), key, v }); return v;
   }
   function renderEst() {
     const el = $("est"); if (!el) return;
     const q = S.quotes[S.sym], act = action(S.side), p = posOf(S.sym);
-    const usd = q && q.price > 0 ? usdOf(S.sym, q.price) : null;
-    const e = T.estimate({ side: act, mode: S.mode, qty: S.qty, price: usd, cost: cost(), held: p ? p.shares : 0 });
+    const usd = q && q.price > 0 ? usdOf(S.sym, livePx(q)) : null;
+    const e = sized(act, usd, p);
     if (q && q.price > 0 && usd == null) { el.innerHTML = `<span>Waiting for the ${esc(curOf(S.sym))} → US$ rate…</span>`; return; }
-    const bp = S.acct ? S.acct.buyingPower ?? S.acct.cash : null, mult = (p && p.mult) || (I.multiplierOf ? I.multiplierOf(inst(S.sym)) : 1) || 1;
-    el.innerHTML = e.ok ? `${act} ≈ <b>${T.num(e.shares, e.shares % 1 ? 4 : 0)}</b> × ${curOf(S.sym) && !isFx(S.sym) ? `US${fus(usd)} <span class="dim">(${fpx(S.sym, q.price)} ${esc(curOf(S.sym))})</span>` : fpx(S.sym, q.price)}${mult > 1 ? ` × ${mult}` : ""} = <b>${T.usd(e.value * mult)}</b> · costs ${T.usd(e.fees * mult)}<br>Buying power ${T.usd(bp, 0)}${p ? ` · you hold ${T.num(p.shares, p.shares % 1 ? 4 : 0)} ${p.dir}` : ""}` : `<span>${esc(e.why)}</span>`;
+    const bp = S.acct ? S.acct.buyingPower ?? S.acct.cash : null, mult = e.mult;
+    el.innerHTML = e.ok ? `${act} ≈ <b>${T.num(e.shares, e.shares % 1 ? 4 : 0)}</b> × ${curOf(S.sym) && !isFx(S.sym) ? `US${fus(usd)} <span class="dim">(${fpx(S.sym, q.price)} ${esc(curOf(S.sym))})</span>` : fpx(S.sym, livePx(q))}${mult > 1 ? ` × ${mult}` : ""} = <b>${T.usd(e.value * mult)}</b> · costs ${T.usd(e.fees * mult)}<br>${e.risk ? `Stopped out, you lose about <b class="down">${T.usd(e.risk)}</b> (${T.pct(e.risk / S.acct.value * 100).slice(1)} of the account)${e.capped ? ". Your cash, not the risk, limited the size" : ""}<br>` : ""}Buying power ${T.usd(bp, 0)}${p ? ` · you hold ${T.num(p.shares, p.shares % 1 ? 4 : 0)} ${p.dir}` : ""}` : `<span>${esc(e.why)}</span>`;
     // P&L at the stop / target for the size being opened
     if ($("slVal")) { const entry = usd, sh = e.ok ? e.shares : 0, dir = act === "SHORT" ? "short" : "long";
       const put = (id, on, px) => { const x = on && +px > 0 && sh ? T.levelPnl({ dir, entry, shares: sh, mult, level: +px }) : null; $(id).innerHTML = x ? `<span class="${cls(x.usd)}">${T.usd(x.usd)}</span><span class="${cls(x.usd)}">${T.pct(x.pct)}</span>` : "—"; };
@@ -399,17 +471,30 @@
   }
   async function placeOrder() {
     const q = S.quotes[S.sym], act = action(S.side), p = posOf(S.sym);
-    if (!S.review) { const e = T.estimate({ side: act, mode: S.mode, qty: S.qty, price: q && q.price, cost: 0, held: p ? p.shares : 0 });
-      if (!e.ok && q && q.price) { S.msg = `<span class="down">${esc(e.why)}</span>`; renderNew(); return; }
-      S.review = true; S.msg = `<span class="amb">${act} ${S.mode === "all" ? "the whole position" : S.mode === "amount" ? T.usd(+S.qty) : S.qty} of ${esc(disp(S.sym))} at the next fresh quote${S.sl.on || S.tp.on ? ", then attach your stop / target" : ""}. Press Confirm.</span>`; renderNew(); return; }
-    const body = { side: act, sym: S.sym, note: "Trade Desk" }; if (S.mode === "all") body.all = true; else body[S.mode] = +S.qty;
+    const usd = q && q.price > 0 ? usdOf(S.sym, livePx(q)) : null, e = sized(act, usd, p), opens = /BUY|SHORT/.test(act);
+    if (!S.review) {
+      if (!e.ok && (S.mode === "risk" || (q && q.price))) { S.msg = `<span class="down">${esc(e.why)}</span>`; renderNew(); return; }
+      S.checks = null;
+      if (opens) {
+        const sym = S.sym, sig = JSON.stringify([S.side, S.mode, S.qty, S.risk, S.sl]); S.busy = true; S.msg = '<span class="dim">Checking size, earnings and overlap…</span>'; renderNew();
+        const facts = await preFacts(sym); S.busy = false;
+        if (sym !== S.sym || sig !== JSON.stringify([S.side, S.mode, S.qty, S.risk, S.sl])) { S.msg = ""; renderNew(); return; }
+        S.checks = T.preTrade({ sym: disp(sym), dir: act === "SHORT" ? "short" : "long", orderValue: e.ok ? e.value * e.mult : 0, held: p ? Math.abs(p.value || 0) : 0, equity: S.acct && S.acct.value, stop: S.sl.on ? +S.sl.px : null, ...facts, today: T.nyDay(Date.now() / 1000) });
+      }
+      S.review = true; S.msg = `<span class="amb">${act} ${S.mode === "risk" ? T.num(e.shares, 4) : S.mode === "all" ? "the whole position" : S.mode === "amount" ? T.usd(+S.qty) : S.qty} of ${esc(disp(S.sym))} at the next fresh quote${S.sl.on || S.tp.on ? ", then attach your stop / target" : ""}. Press Confirm.</span>`; renderNew(); { const o = $("oGo"); let box = o && o.parentElement; while (box && box.scrollHeight <= box.clientHeight + 2 && box.id !== "pOrder") box = box.parentElement; if (box) box.scrollTop = box.scrollHeight; } return; }
+    const why = opens ? String(S.why || "").trim() : "";
+    const body = { side: act, sym: S.sym, note: why || "Trade Desk" }; if (S.mode === "risk") { if (!e.ok) { S.review = false; S.msg = `<span class="down">${esc(e.why)}</span>`; renderNew(); return; } body.shares = e.shares; } else if (S.mode === "all") body.all = true; else body[S.mode] = +S.qty;
     S.busy = true; renderNew();
     try {
       const r = await post("/api/mytrader/order", body);
       if (r.filled) { S.msg = `<span class="up">FILLED</span> ${esc(r.trade.side)} ${T.num(r.trade.shares, r.trade.shares % 1 ? 4 : 0)} ${esc(disp(r.trade.sym))} @ ${fq(r.trade.sym, r.trade.price)}${r.trade.pnl != null ? ` · <span class="${cls(r.trade.pnl)}">${T.usd(r.trade.pnl)}</span>` : ""}`;
+        if (why && J && window.MDDesk) { // the reason goes to the Decision Journal with the real fill
+          const made = J.make({ symbol: r.trade.sym, dir: act === "SHORT" ? "short" : "long", entry: r.trade.price, stop: S.sl.on ? S.sl.px : null, target: S.tp.on ? S.tp.px : null, why, wrong: S.sl.on ? "" : "No stop was set when this was opened.", tradeId: r.trade.id, at: r.trade.t });
+          if (made.error) S.msg += ` · <span class="dim">reason not saved to the journal: ${esc(made.error)}</span>`; else { window.MDDesk.set("journal", J.add(window.MDDesk.get("journal", []), made.entry)); S.msg += " · reason saved to your journal"; }
+        }
         if (/BUY|SHORT/.test(act) && (S.sl.on || S.tp.on)) { try { await post("/api/mytrader/brackets", { sym: S.sym, stop: S.sl.on ? S.sl.px : null, target: S.tp.on ? S.tp.px : null }); S.msg += " · stop/target set"; } catch (e) { S.msg += ` · <span class="down">stop/target not set: ${esc(e.message)}</span>`; } } }
-      else S.msg = `<span class="amb">QUEUED</span> ${esc(r.why || r.message || "Waits for the first fresh quote after your order.")}${S.sl.on || S.tp.on ? " Set the stop/target from Positions once it fills." : ""}`;
-      S.qty = ""; S.sl = { on: false, px: "" }; S.tp = { on: false, px: "" };
+      else S.msg = `<span class="amb">QUEUED</span> ${esc(r.why || r.message || "Waits for the first fresh quote after your order.")}${S.sl.on || S.tp.on ? ' <b class="down">Your stop is not set yet:</b> add it from Positions once this fills.' : ""}`;
+      S.qty = ""; S.why = ""; S.checks = null; if (S.mode === "risk") S.mode = "shares"; S.sl = { on: false, px: "" }; S.tp = { on: false, px: "" };
     } catch (err) { S.msg = `<span class="down">${esc(err.message || "Order failed")}</span>`; }
     S.busy = false; S.review = false; await loadAcct(); renderOrder();
   }
@@ -456,9 +541,10 @@
       .map(([k, n, c]) => `<button data-t="${k}" class="${S.tab === k ? "on" : ""}">${n}${c != null ? `<em>${c}</em>` : ""}</button>`).join("");
     $("sums").innerHTML = [["CASH", T.usd(d.cash), ""], ["OPEN P&L", T.usd(pnl), cls(pnl)], ["EQUITY", T.usd(d.value), ""], ["IN POSITIONS", T.usd(d.value - bp), ""], ["BUYING POWER", T.usd(bp), ""]].map(([l, v, c]) => `<div><span>${l}</span><b class="${c}">${v}</b></div>`).join("");
     let h = "";
-    if (S.tab === "pos") h = d.positions.length ? `<table><thead><tr><th class="l">Instrument</th><th class="l">Side</th><th>Size</th><th>Entry → Market</th><th>Stop Loss</th><th>Take Profit</th><th>Exposure</th><th>Opened (ET)</th><th>Today</th><th>Profit &amp; Loss</th><th>Actions</th></tr></thead><tbody>${d.positions.map((p) => `<tr class="${p.sym === S.edit ? "on" : ""}">
+    const bare = T.unprotected(d.positions, d.value);
+    if (S.tab === "pos") h = d.positions.length ? `${bare.count ? `<div class="bare" role="status"><b>${bare.count === d.positions.length ? (bare.count === 1 ? "Your position has" : `None of your ${bare.count} positions have`) : `${bare.count} of ${d.positions.length} positions have`} ${bare.count === d.positions.length && bare.count > 1 ? "a" : "no"} stop loss.</b> That is ${T.usd(bare.value, 0)}${bare.weight != null ? `, ${Math.round(bare.weight * 100)}% of the account` : ""}.</div>` : ""}<table><thead><tr><th class="l">Instrument</th><th class="l">Side</th><th>Size</th><th>Entry → Market</th><th>Stop Loss</th><th>Take Profit</th><th>Exposure</th><th>Opened (ET)</th><th>Today</th><th>Profit &amp; Loss</th><th>Actions</th></tr></thead><tbody>${d.positions.map((p) => `<tr class="${p.sym === S.edit ? "on" : ""}">
         <td class="l"><span class="sym ins" data-go="${esc(p.sym)}">${badge(p.sym)}${esc(disp(p.sym))}</span></td><td class="l ${p.dir === "short" ? "down" : "up"}">${p.dir === "short" ? "SELL" : "BUY"}</td><td>${shn(p.shares)}</td>
-        <td>${fq(p.sym, p.cost)} → <span class="${cls(p.pnl)}">${p.priced ? fq(p.sym, p.price) : "unavailable"}</span></td><td>${p.stop != null ? fq(p.sym, p.stop) : "—"}</td><td>${p.target != null ? fq(p.sym, p.target) : "—"}</td>
+        <td>${fq(p.sym, p.cost)} → <span class="${cls(p.pnl)}">${p.priced ? fq(p.sym, p.price) : "unavailable"}</span></td><td>${p.stop != null ? fq(p.sym, p.stop) : `<button type="button" class="nostop" data-edit="${esc(p.sym)}" data-stop="1">No stop · set</button>`}</td><td>${p.target != null ? fq(p.sym, p.target) : "—"}</td>
         <td>${T.usd(p.value)}</td><td>${when(p.at)}</td><td class="${cls(p.dayPct)}">${T.pct(p.dayPct)}</td><td class="${cls(p.pnl)}">${T.usd(p.pnl)}</td>
         <td><button class="ibtn" data-edit="${esc(p.sym)}" title="Stop loss / take profit">✎</button><button class="ibtn" data-close="${esc(p.sym)}" title="Close">✕</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty">No open positions. Pick a market, choose Buy or Sell, and review your order.</div>`;
     if (S.tab === "pend") h = d.pending.length ? `<table><thead><tr><th class="l">Placed (ET)</th><th class="l">Side</th><th class="l">Instrument</th><th>Size</th><th class="l">Note</th><th></th></tr></thead><tbody>${d.pending.map((o) => `<tr><td class="l">${when(o.at)}</td><td class="l ${/BUY|COVER/.test(o.side) ? "up" : "down"}">${esc(o.side)}</td><td class="l"><span class="sym" data-go="${esc(o.sym)}">${esc(disp(o.sym))}</span></td><td>${o.all ? "All" : o.shares != null ? shn(o.shares) : T.usd(o.amount, 0)}</td><td class="l why">${esc(o.note || "")}</td><td><button class="ibtn" data-cancel="${esc(o.id)}">Cancel</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty">No pending orders. Orders placed while a market is closed wait here for the first fresh quote.</div>`;
@@ -472,7 +558,7 @@
   $("tabs").onclick = (e) => { const b = e.target.closest("[data-t]"); if (b) { S.tab = b.dataset.t; renderAcct(); } };
   $("abody").onclick = async (e) => {
     const g = e.target.closest("[data-go]"); if (g) return setSym(g.dataset.go);
-    const ed = e.target.closest("[data-edit]"); if (ed) return editPos(ed.dataset.edit);
+    const ed = e.target.closest("[data-edit]"); if (ed) { editPos(ed.dataset.edit); if (ed.dataset.stop) { S.sl.on = true; renderOrder(); $("slPx")?.focus(); } return; }
     const c = e.target.closest("[data-close]"); if (c) return closePositions([posOf(c.dataset.close)].filter(Boolean));
     const x = e.target.closest("[data-cancel]"); if (x) { x.disabled = true; try { await post("/api/mytrader/cancel", { id: x.dataset.cancel }); } catch (err) { alert(err.message); } loadAcct(); }
   };
@@ -651,8 +737,8 @@
 
   // Robinhood overnight-price login (owner-only /api/robinhood; the server keeps the login and never returns it)
   async function rhRefreshState() {
-    try { const r = await api("/api/robinhood"); $("rhState").innerHTML = r.connected ? `<b>Connected</b>${r.lastOk ? ` · last overnight read ${detailTime(r.lastOk)}` : ""}${r.lastError ? ` · <span class="down">${esc(r.lastError)}</span>` : ""}${r.overnightNow ? " · overnight session now" : " · outside 8 PM–4 AM ET"}` : "Not connected.";
-      $("rhOff").hidden = !r.connected; showRh(!r.connected); }
+    try { const r = await api("/api/robinhood"); $("rhState").innerHTML = r.connected ? `${r.expired ? '<b class="down">Login expired</b> · it tries to renew itself at 8 PM ET; if no overnight read shows after that, paste a fresh one' : "<b>Connected</b>"}${r.lastOk ? ` · last overnight read ${detailTime(r.lastOk)}` : ""}${r.lastError ? ` · <span class="down">${esc(r.lastError)}</span>` : ""}${r.overnightNow ? " · overnight session now" : " · outside 8 PM–4 AM ET"}` : "Not connected.";
+      $("rhOff").hidden = !r.connected; showRh(!r.connected || r.expired || !!r.lastError); }
     catch (e) { $("rhState").textContent = e.message; }
   }
   $("rhBtn").onclick = () => { $("rhMsg").textContent = ""; $("rhLogin").value = ""; $("rhDlg").showModal(); rhRefreshState(); };
@@ -665,9 +751,9 @@
     $("rhGo").disabled = false; rhRefreshState();
   };
   $("rhOff").onclick = async () => { try { await post("/api/robinhood", { disconnect: true }); $("rhMsg").textContent = "Disconnected; the login was deleted from the server."; } catch (e) { $("rhMsg").innerHTML = `<span class="down">${esc(e.message)}</span>`; } rhRefreshState(); };
-  // the RH button only shows while Robinhood isn't connected (owner's choice); the dialog stays open until closed
+  // the RH button shows only when Robinhood needs you: not connected, login expired, or the last read failed
   function showRh(on) { $("rhLab").hidden = !on; $("rhGrp").hidden = !on; }
-  api("/api/robinhood").then((r) => showRh(!r.connected)).catch(() => {});
+  api("/api/robinhood").then((r) => showRh(!r.connected || r.expired || !!r.lastError)).catch(() => {});
 
   // Strategy menu: the strategy this trader runs now, and the others it can run (server: strategy-menu-core.js).
   const stratState = { busy: false, msg: "" };
@@ -857,7 +943,10 @@
   renderCats(); markBars(); applyScale(); applyPanels(); applyScrollLayout(); renderOrder(); renderMarkets(); $("fav").textContent = S.fav.includes(S.sym) ? "★" : "☆";
   const linkedBot = new URLSearchParams(location.search).get("bot");
   if (Object.hasOwn(BOT_NAMES, linkedBot)) selectBot(botButtons.querySelector(`[data-bot="${linkedBot}"]`), false);
-  else { loadChart(true); loadAcct().then(() => { if (!watchedBot) { loadQuotes(); renderOrder(); } }); }
+  else {
+    const first = Promise.race([loadAcct(), new Promise((r) => setTimeout(r, 4000))]); // open on something you hold
+    first.then(() => { if (watchedBot) return; const s = T.startSymbol(S.sym, S.acct?.positions); if (s !== S.sym) { S.sym = s; $("fav").textContent = S.fav.includes(s) ? "★" : "☆"; renderMarkets(); } loadChart(true); loadQuotes(); renderOrder(); });
+  }
   setInterval(() => { if (!document.hidden) loadQuotes(); }, 15_000);
   setInterval(() => { if (!document.hidden && watchedBot?.data) loadChart(false); }, 5_000); // live price on the trader's open trades
   setInterval(() => { if (!document.hidden && !watchedBot) loadAcct().then(() => { if (S.edit) renderEditVals(); }); }, 15_000);

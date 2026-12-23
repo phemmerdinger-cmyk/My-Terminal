@@ -9,6 +9,7 @@
 
   // timeframe button → /api/history range + interval (enough bars for the 50-period average where possible)
   const TIMEFRAMES = Object.freeze({
+    "10s": { range: "1d", interval: "10s", intraday: true, live: true }, // from /api/ticks10, not the history feed
     "1m": { range: "1d", interval: "1m", intraday: true },
     "5m": { range: "5d", interval: "5m", intraday: true },
     "15m": { range: "1mo", interval: "15m", intraday: true },
@@ -61,7 +62,7 @@
   // Put a recorded fill on its own candle. Wait for the data feed when that candle has not arrived.
   // The candle a unix time (seconds) falls in for this timeframe, or null while the feed has no such candle yet.
   function candleAt(candles, at, timeframe) {
-    const span = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600 }[timeframe];
+    const span = { "10s": 10, "1m": 60, "5m": 300, "15m": 900, "1H": 3600 }[timeframe];
     if (span) return candles.findLast((c) => c.time <= at && at < c.time + span)?.time ?? null;
     const period = timeframe === "1Mo" ? (time) => new Date(time * 1000).toISOString().slice(0, 7) : timeframe === "1W" ? week : nyDay;
     const p = period(at);
@@ -99,7 +100,7 @@
   const tripPnl = (trip, px) => trip.entryPx != null && px > 0 ? (trip.dir === "short" ? -1 : 1) * (px - trip.entryPx) * trip.shares : null;
 
   function paperFillMarkers(candles, fills, symbol, timeframe) {
-    const span = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600 }[timeframe];
+    const span = { "10s": 10, "1m": 60, "5m": 300, "15m": 900, "1H": 3600 }[timeframe];
     const period = timeframe === "1W" ? week : nyDay;
     const buckets = span ? null : new Map(candles.map((c) => [period(c.time), c.time]));
     const markers = [];
@@ -146,6 +147,47 @@
     const q = +qty; if (!(q > 0)) return { ok: false, why: mode === "amount" ? "Enter a dollar amount" : "Enter a number of shares" };
     const shares = mode === "amount" ? q / price : q, value = shares * price;
     return { ok: true, shares, value, fees: value * cost, side };
+  }
+
+  // ---- risk
+  // Shares to trade so that being stopped out loses about riskPct of the account, costs on both sides included. Never more
+  // than free cash buys; capped = true says the cash limit, not the risk, set the size.
+  function riskSize({ equity, riskPct, entry, stop, dir = "long", cost = 0, mult = 1, buyingPower = Infinity, whole = false }) {
+    const pct = +riskPct, st = +stop; if (!(entry > 0)) return { ok: false, why: "No live price for this symbol yet" };
+    if (!(pct > 0 && pct <= 100)) return { ok: false, why: "Enter the percent of your account to risk, like 1" };
+    if (!(st > 0)) return { ok: false, why: "Set a stop loss price: the size comes from the distance to it" };
+    if (dir === "long" ? st >= entry : st <= entry) return { ok: false, why: `For a ${dir === "long" ? "buy, the stop goes below" : "short, the stop goes above"} the price` };
+    if (!(equity > 0)) return { ok: false, why: "Account value unavailable" };
+    const per = (Math.abs(entry - st) + (entry + st) * cost) * mult, want = equity * pct / 100 / per, room = Math.max(0, buyingPower) / (entry * (1 + cost) * mult);
+    const cut = (x) => (whole ? Math.floor(x + 1e-9) : Math.floor(x * 1e4) / 1e4), shares = cut(Math.min(want, room));
+    if (!(shares > 0)) return { ok: false, why: room < want ? "Not enough buying power" : "That risk is too small for one contract at this stop" };
+    return { ok: true, shares, risk: +(shares * per).toFixed(2), capped: room < want };
+  }
+  // Open positions without a stop loss, and what share of the account they are
+  function unprotected(positions, equity) {
+    const list = (positions || []).filter((p) => p.stop == null), value = list.reduce((a, p) => a + Math.abs(p.value || 0), 0);
+    return { list, count: list.length, value, weight: equity > 0 ? value / equity : null };
+  }
+  // Correlation of daily returns on the days both have; null under 30 shared days
+  function correlation(a, b) {
+    const by = new Map((b || []).map((x) => [nyDay(x.time), x.close])), rows = (a || []).map((x) => [x.close, by.get(nyDay(x.time))]).filter((x) => x[0] > 0 && x[1] > 0), ra = [], rb = [];
+    for (let i = 1; i < rows.length; i++) { ra.push(rows[i][0] / rows[i - 1][0] - 1); rb.push(rows[i][1] / rows[i - 1][1] - 1); }
+    if (ra.length < 30) return null;
+    const m = (x) => x.reduce((p, q) => p + q, 0) / x.length, ma = m(ra), mb = m(rb); let ab = 0, aa = 0, bb = 0;
+    for (let i = 0; i < ra.length; i++) { ab += (ra[i] - ma) * (rb[i] - mb); aa += (ra[i] - ma) ** 2; bb += (rb[i] - mb) ** 2; }
+    return aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : null;
+  }
+  // What to know before opening a position. Facts only; unknown inputs are named, not guessed.
+  // earnings: { date, hour } or null (none in 30 days) or undefined (couldn't check); overlap: [{ sym, corr }]
+  function preTrade({ sym, dir, orderValue, held = 0, equity, stop, earnings, overlap, today }) {
+    const out = [], w = equity > 0 ? (held + orderValue) / equity : null;
+    if (w != null && w > 0.2) out.push({ level: w > 0.35 ? "high" : "med", text: `${sym} would be ${Math.round(w * 100)}% of your account.` });
+    if (!(stop > 0)) out.push({ level: "med", text: "No stop loss on this order." });
+    if (earnings && earnings.date) { const d = Math.round((Date.parse(earnings.date) - Date.parse(today)) / 864e5); if (d >= 0 && d <= 10) out.push({ level: d <= 2 ? "high" : "med", text: `${sym} reports earnings ${d === 0 ? "today" : d === 1 ? "tomorrow" : `in ${d} days`}${earnings.hour === "bmo" ? ", before the open" : earnings.hour === "amc" ? ", after the close" : ""}. A stop can't protect you from an overnight gap.` }); }
+    else if (earnings === undefined) out.push({ level: "info", text: "Couldn't check the earnings date." });
+    const near = (overlap || []).filter((x) => x.corr >= 0.7).sort((a, b) => b.corr - a.corr);
+    if (near.length) out.push({ level: "med", text: `Moves closely with ${near.slice(0, 3).map((x) => `${x.sym} (${x.corr.toFixed(2)})`).join(", ")}, which you ${dir === "short" ? "have open" : "already hold"}: over the last 6 months of daily moves, 1 is identical.` });
+    return out;
   }
 
   // Markets panel: instrument lists by category (Yahoo symbols, the same ones the paper account trades). Search reaches
@@ -203,5 +245,10 @@
     return { usd, pct: (usd / (entry * shares * mult)) * 100 };
   }
 
-  return { CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl, usdCandles };
+  // Trade Desk opens on a holding: the last chart if it's one you hold, otherwise your largest position
+  function startSymbol(saved, positions) {
+    const p = [...(positions || [])].sort((a, b) => Math.abs(b.value || 0) - Math.abs(a.value || 0));
+    return !p.length || p.some((x) => x.sym === saved) ? saved : p[0].sym;
+  }
+  return { startSymbol, riskSize, unprotected, correlation, preTrade, CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl, usdCandles };
 });

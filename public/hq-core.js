@@ -37,6 +37,60 @@
       toughness: e.toughness || null, shadowReturn: num(e.shadowReturn), drawdown: num(e.drawdown) }));
   }
 
+  // the nine desk traders (/api/desk-traders); equity comes from its return curve against the S&P over the same dates
+  function fromDesk(desk, j) {
+    return ((j && j.traders) || []).filter((t) => !t.main).map((t) => ({ id: t.id, name: t.name, group: "desk", desk, value: num(t.value), start: num(t.start) || 30000, ret: num(t.ret), benchRet: num(t.spxRet),
+      equity: (t.curve || []).filter((p) => num(p.r) != null).map((p) => ({ d: p.d, v: t.start * (1 + p.r), b: num(p.s) == null ? null : 1 + p.s })),
+      positions: (t.positions || []).map((p) => ({ sym: p.sym, value: num(p.value), pnl: num(p.pnl), weight: null, note: p.shares < 0 ? "short" : null })),
+      trades: (t.log || []).map((x) => ({ t: num(x.t), side: x.side, sym: x.sym, shares: num(x.shares), price: num(x.price), pnl: num(x.pnl), why: x.why || "", cost: num(x.cost) })),
+      plans: (t.pending || []).map((o) => ({ side: o.weight === 0 ? "EXIT" : o.weight < 0 ? "SHORT" : "BUY", sym: o.sym, amount: null, why: o.why, when: o.openDay ? "next real price in its limit, or the open" : "next price" })),
+      fills: num(t.trades), status: t.error || t.note || (t.trades ? "Running" : "No trades yet"), detail: t.style || null, costs: num(t.costs), guard: num(t.guard) ?? 1, stoppedToday: !!t.stoppedToday, stale: !!t.stale, error: t.error || null }));
+  }
+  const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+  // ---- the scoreboard: every bot on one line, best lead over the S&P 500 first; bots that never traded go last
+  function board(bots, now = Date.now()) {
+    const today = DAY.format(now), deskOf = { swing: "Swing", day: "Day", quant: "Quant" };
+    const rows = bots.filter((b) => b.group !== "lab").map((b) => { const started = (b.fills ?? b.trades.length) > 0, pnl = b.value != null ? b.value - b.start : null;
+      return { id: b.id, name: b.name, desk: deskOf[b.desk || b.id] || "", main: b.group === "main", started, value: b.value, pnl, ret: b.ret, bench: b.benchRet, lead: started && b.ret != null && b.benchRet != null ? b.ret - b.benchRet : null,
+        open: b.positions.length, today: b.trades.filter((t) => t.t && /^(BUY|SELL|SHORT|COVER)$/.test(t.side) && DAY.format(t.t) === today).length, status: b.status,
+        tone: !started || pnl == null ? "wait" : pnl >= 0.5 ? "up" : pnl <= -0.5 ? "down" : "flat" }; });
+    rows.sort((a, b) => (b.started - a.started) || ((b.lead ?? -9) - (a.lead ?? -9)));
+    const on = rows.filter((r) => r.started);
+    return { rows, total: rows.length, started: on.length, profitable: on.filter((r) => r.tone === "up").length, ahead: on.filter((r) => r.lead > 0).length, judged: on.filter((r) => r.lead != null).length,
+      pnl: on.reduce((a, r) => a + (r.pnl || 0), 0), open: rows.reduce((a, r) => a + r.open, 0), today: rows.reduce((a, r) => a + r.today, 0) };
+  }
+  // ---- what needs the owner, worst first. Only problems the servers actually reported.
+  const RANK = { high: 0, med: 1, info: 2 };
+  function attention({ rh, desks = {}, bots = [], my, sys, doctor, failed = [] } = {}, now = Date.now()) {
+    const out = [], add = (level, title, text, go) => out.push({ level, title, text, go: go || null }), day = (t) => new Date(t).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
+    if (failed.length) add("high", "Some bots can't be reached", `No answer from: ${failed.join(", ")}. Figures shown for them are the last ones received.`);
+    if (rh) {
+      const recent = rh.lastOk && now - rh.lastOk < 20 * 60e3;
+      if (!rh.connected) add("info", "Overnight trading is off", "Robinhood isn't connected, so no bot can trade 9 PM to 4 AM. They trade every other hour.", { url: "/trade", label: "Connect on Trade Desk" });
+      else if (rh.lastError) add("high", "Robinhood login isn't working", `${rh.lastError} Until then no bot can trade 9 PM to 4 AM.`, { url: "/trade", label: "Open Trade Desk, then RH" });
+      else if (rh.overnightNow && !recent) add("high", "No overnight prices arriving", "Robinhood is connected but hasn't sent a price in 20 minutes, so the bots are waiting.", { url: "/trade", label: "Open Trade Desk, then RH" });
+      else if (rh.expiresAt && rh.expiresAt < now && !recent) add("med", "Robinhood login has expired", `It ran out ${day(rh.expiresAt)}. The server tries to renew it at 8 PM; if that fails, paste a fresh one.`, { url: "/trade", label: "Open Trade Desk, then RH" });
+    }
+    for (const [d, j] of Object.entries(desks)) if (j && j.fault) add("med", `${d[0].toUpperCase() + d.slice(1)} desk had a problem on its last check`, String(j.fault).slice(0, 240));
+    for (const b of bots) {
+      if (b.error) add("med", b.name, b.error, { bot: b.id });
+      if (b.stoppedToday) add("med", `${b.name} stopped for today`, "It lost 3% today, its daily limit. It starts again next session.", { bot: b.id });
+      if (b.guard < 1) add("med", `${b.name} is trading at ${Math.round(b.guard * 100)}% size`, "Its account is at least 10% below its peak.", { bot: b.id });
+      if (b.stale) add("info", `${b.name}: old price`, "A live price is missing for something it holds, so its value may be out of date.", { bot: b.id });
+    }
+    const bare = ((my && my.positions) || []).filter((p) => p.stop == null), w = my && my.value > 0 ? bare.reduce((a, p) => a + Math.abs(p.value || 0), 0) / my.value : null;
+    if (bare.length) add("med", `My Trader: ${bare.length} position${bare.length > 1 ? "s" : ""} without a stop loss`, `${bare.map((p) => p.sym).join(", ")}${w != null ? `, ${Math.round(w * 100)}% of your paper account` : ""}.`, { url: "/trade", label: "Set stops" });
+    const down = ((sys && sys.sources) || []).filter((s) => s.lastFail && now - s.lastFail < 30 * 60e3 && (!s.lastOk || s.lastFail > s.lastOk));
+    if (down.length) add("med", "Data sources failing", `${down.map((s) => s.name).join(", ")}. The last request to each failed in the past 30 minutes.`, { view: "machines", label: "Machines" });
+    if (sys && sys.scheduler && sys.scheduler.error) add("med", "The analyst's scheduler reported an error", String(sys.scheduler.error).slice(0, 240), { view: "machines", label: "Machines" });
+    if (sys && sys.config && sys.config.durableStorage === false) add("high", "Bot records aren't being saved", "Durable storage is off, so a restart can lose them.", { view: "machines", label: "Machines" });
+    const hf = doctor && doctor.headOfFinance && doctor.headOfFinance.status;
+    if (hf && hf.level === "owner") add("high", "Head of Finance needs you", hf.text, { bot: "coach", label: "Open" });
+    for (const f of ((doctor && doctor.findings) || []).filter((x) => x.fix !== "auto").slice(0, 5)) add("med", f.fix === "code" ? "Needs a code fix" : "System check", String(f.text).slice(0, 260));
+    if (sys && sys.config && sys.config.fredKey === false) add("info", "Some economic data is missing", "GDP, core PCE and credit spreads need a free FRED_API_KEY on the server.");
+    return out.sort((a, b) => RANK[a.level] - RANK[b.level]);
+  }
+
   // ---- breakdowns
   function drawdowns(eq) { let hi = -Infinity; return eq.map((p) => { hi = Math.max(hi, p.v); return { d: p.d, dd: hi > 0 ? p.v / hi - 1 : 0 }; }); }
   function monthly(eq) {
@@ -125,5 +179,5 @@
   // the five toughness checks as dots (true / false / null = not run)
   const dots = (t) => (t && Array.isArray(t.checks) ? t.checks.map((c) => !!c.ok) : [null, null, null, null, null]);
 
-  return { fromMain, fromLab, drawdowns, monthly, whenItWorks, stats, pipeline, feed, WEEKDAYS, buckets, sourceCounts, SOURCES, flowPulses, fan, dots };
+  return { fromDesk, board, attention, fromMain, fromLab, drawdowns, monthly, whenItWorks, stats, pipeline, feed, WEEKDAYS, buckets, sourceCounts, SOURCES, flowPulses, fan, dots };
 });

@@ -128,3 +128,24 @@ test("foreign charts convert to US$ bar by bar at each bar's own exchange rate",
   close(u[1].close, 20, 1e-9);
   assert.equal(T.usdCandles(c, [], 100), null, "no rate → no made-up conversion");
 });
+
+test("risk sizing: being stopped out loses the chosen percent, costs included, and cash is a hard limit", () => {
+  const r = T.riskSize({ equity: 30000, riskPct: 1, entry: 100, stop: 95, cost: 0.001, buyingPower: 30000 });
+  assert.ok(r.ok); const lose = r.shares * (5 + 0.195); assert.ok(Math.abs(lose - 300) < 0.01); assert.ok(Math.abs(r.risk - 300) < 0.01); assert.equal(r.capped, false);
+  const c = T.riskSize({ equity: 30000, riskPct: 2, entry: 100, stop: 99.5, buyingPower: 5000 }); assert.equal(c.capped, true); assert.equal(c.shares, 50); assert.equal(c.risk, 25);
+  assert.ok(T.riskSize({ equity: 30000, riskPct: 1, entry: 100, stop: 105, dir: "short", buyingPower: 30000 }).ok);
+  for (const bad of [{ stop: null }, { stop: 101 }, { stop: 95, riskPct: 0 }, { stop: 95, entry: null }, { stop: 95, equity: null }]) assert.equal(T.riskSize({ equity: 30000, riskPct: 1, entry: 100, buyingPower: 1e6, ...bad }).ok, false);
+  assert.match(T.riskSize({ equity: 30000, riskPct: 1, entry: 5000, stop: 4900, mult: 50, whole: true, buyingPower: 1e6 }).why, /too small/);
+});
+test("positions without a stop, and the opening chart", () => {
+  const p = [{ sym: "A", value: 5000, stop: null }, { sym: "B", value: 9000, stop: 10 }, { sym: "C", value: 1000 }], u = T.unprotected(p, 30000);
+  assert.equal(u.count, 2); assert.equal(u.value, 6000); assert.equal(u.weight, 0.2);
+  assert.equal(T.startSymbol("1299.HK", p), "B"); assert.equal(T.startSymbol("C", p), "C"); assert.equal(T.startSymbol("SPY", []), "SPY");
+});
+test("pre-trade facts: size, stop, earnings and overlap, with gaps named instead of guessed", () => {
+  const f = T.preTrade({ sym: "NVDA", dir: "long", orderValue: 9000, held: 3000, equity: 30000, stop: null, earnings: { date: "2026-12-24", hour: "amc" }, overlap: [{ sym: "AMD", corr: 0.81 }, { sym: "KO", corr: 0.1 }], today: "2026-12-22" }).map((x) => x.text).join("|");
+  assert.match(f, /40% of your account/); assert.match(f, /No stop loss/); assert.match(f, /in 2 days, after the close/); assert.match(f, /AMD \(0\.81\)/); assert.doesNotMatch(f, /KO/);
+  assert.deepEqual(T.preTrade({ sym: "X", orderValue: 1000, equity: 30000, stop: 9, earnings: null, overlap: [], today: "2026-12-22" }), []);
+  assert.match(T.preTrade({ sym: "X", orderValue: 1000, equity: 30000, stop: 9, earnings: undefined, today: "2026-12-22" })[0].text, /Couldn't check/);
+  const c = (k) => Array.from({ length: 60 }, (_, i) => ({ time: 1.79e9 + i * 86400, close: 100 + k * Math.sin(i) })); assert.ok(T.correlation(c(1), c(2)) > 0.99); assert.equal(T.correlation(c(1).slice(0, 20), c(2)), null);
+});
