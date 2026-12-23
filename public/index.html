@@ -2165,6 +2165,7 @@ function setTab(t){
   if(t==="home") t="data"; // legacy Home bookmarks open Markets Overview
   if(VIEW&&(t==="health"||t==="journal"||STUDIO_ROUTES[t])) t="data";
   if(S.tab==="global"&&t!=="global") MDGlobalGlobe.close();
+  if(S.tab!==t) scrollTo(0,0); // every page opens at its top
   S.tab=t; document.body.classList.toggle("overview-open",t==="data"||t==="global"); try{history.replaceState(null,"","#"+t)}catch{}
   navSync(t);
   TABS.forEach(k=>{ if(STUDIO_ROUTES[k]) return; const panel=$("tab-"+k); if(panel) panel.hidden=k!==t; });
@@ -2676,11 +2677,14 @@ function renderPortfolio(){
     const d2=d!=null?Math.round(d*100)/100+0:null;
     if(v!=null) val+=v; cost+=c; if(d2!=null) day+=d2; return {...h,q,px,v,c,d:d2};});
   day=Math.round(day*100)/100+0;
-  const tot=Math.round((val-cost)*100)/100+0, totPct=cost?tot/cost*100:0, dayPct=val-day?day/(val-day)*100:0;
+  // gains only compare holdings that have a price: one that is still loading is not a loss
+  const waiting=rows.filter(r=>r.v==null), none=rows.length>0&&waiting.length===rows.length, pricedCost=rows.reduce((a,r)=>a+(r.v!=null?r.c:0),0);
+  const wait=waiting.length&&!none?`<small style="color:var(--dim)">${waiting.length} of ${rows.length} without a price: ${waiting.slice(0,4).map(r=>esc(r.symbol)).join(", ")}</small>`:"";
+  const tot=Math.round((val-pricedCost)*100)/100+0, totPct=pricedCost?tot/pricedCost*100:0, dayPct=val-day?day/(val-day)*100:0;
   $("kpis").innerHTML=[
-    ["Portfolio value",`$${fmt(val)}`,""],
-    ["Today",`<span class="${cls(day)}">${day>=0?"+":"−"}$${fmt(Math.abs(day))}</span>`,`<small class="${cls(day)}">${pct(dayPct)}</small>${rows.some(r=>r.q&&r.q.extSession==="pre")?'<small class="xh"> · pre-market</small>':""}`],
-    ["Total gain / loss",`<span class="${cls(tot)}">${tot>=0?"+":"−"}$${fmt(Math.abs(tot))}</span>`,`<small class="${cls(tot)}">${pct(totPct)}</small>`],
+    ["Portfolio value",none?"—":`$${fmt(val)}`,none?'<small style="color:var(--dim)">Loading prices…</small>':wait],
+    none?["Today","—",""]:["Today",`<span class="${cls(day)}">${day>=0?"+":"−"}$${fmt(Math.abs(day))}</span>`,`<small class="${cls(day)}">${pct(dayPct)}</small>${rows.some(r=>r.q&&r.q.extSession==="pre")?'<small class="xh"> · pre-market</small>':""}`],
+    none?["Total gain / loss","—",""]:["Total gain / loss",`<span class="${cls(tot)}">${tot>=0?"+":"−"}$${fmt(Math.abs(tot))}</span>`,`<small class="${cls(tot)}">${pct(totPct)}</small>`],
     ["Amount invested",`$${fmt(cost)}`,`<small style="color:var(--dim)">${S.port.length} holding${S.port.length===1?"":"s"}</small>`],
   ].map(([k,v,s])=>`<div class="kpi"><span>${k}</span><b>${v}</b>${s}</div>`).join("");
   // Allocation by sector
@@ -3578,12 +3582,12 @@ function apRender(d){
   const started=!!d.trades.length, sig=d.lastScan, plan=d.plan;
   const busts=(d.runs||[]).filter(r=>r.busted).length;
   const runRow=(r,cur)=>{ const rr=(r.endValue/r.startValue-1)*100; return `<tr${cur?' class="cur"':""}><td>#${r.run}${cur?" <span class=\"ap-tag own\">live</span>":""}</td><td>${new Date(r.start).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}</td><td>${cur?"—":new Date(r.end).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}</td><td>${r.days||0}</td><td>${r.trades}</td><td>${$m(r.peak)}</td><td>${$m(r.endValue)}</td><td class="${cls(rr)}">${pct(rr)}</td><td class="${cls(r.spxRet)}">${r.spxRet==null?"—":pct(r.spxRet)}</td><td>${cur?"running":r.busted?'<b class="down">💀 Busted</b>':"ended"}${!cur&&(r.reason||r.strategy)?`<br><small class="dim">${esc(r.reason||"")}${r.strategy?` · strategy v${r.strategy.version}`:""}</small>`:""}</td></tr>`; };
-  const liveLine=`<div class="ap-live ${d.marketOpen?"on":""}"><i></i><b>Test run #${d.run}</b> · <span class="ap-tag risk">80% risk</span> ${(()=>{const r=d.positions.filter(p=>p.sleeve!=="safe").reduce((a,p)=>a+p.value,0),f=d.positions.filter(p=>p.sleeve==="safe").reduce((a,p)=>a+p.value,0);return d.value?`${Math.round(r/d.value*100)}% high-risk · ${Math.round(f/d.value*100)}% safe · ${Math.round(d.cash/d.value*100)}% cash · `:""})()}${esc(d.status)}${sig?` · last scan ${ago(sig.t)}`:""}</div>${botHealth(d,"swing")}
+  const liveLine=`<div class="ap-live ${d.marketOpen?"on":""}"><i></i><b>Test run #${d.run}</b> · ${d.value?`${Math.round((1-d.cash/d.value)*100)}% invested · ${Math.round(d.cash/d.value*100)}% cash · `:""}${esc(d.status)}${sig?` · last scan ${ago(sig.t)}`:""}</div>${botHealth(d,"swing")}
   ${sig&&sig.stress?`<div class="ap-warn">🛡 Defense mode: ${esc(sig.stress)} — the bot cuts to 50% invested and makes no new buys.</div>`:""}`;
   $("apVs").innerHTML=`
   <div class="ap-vs">
     <div class="ap-side ai ${lead>=0&&started?"lead":""}"><span>🤖 Swing bot</span><b data-lv="v">${$m(d.value)}</b><small data-lv="r" class="${cls(ret)}">${pct(ret)}</small></div>
-    <div class="ap-mid">${started?`<b data-lv="who" class="${cls(lead)}">${esc(apLead(ret,lead))}</b><small data-lv="by">${apBy(lead)}</small>`:`<b>VS</b><small>starts at the opening bell</small>`}</div>
+    <div class="ap-mid">${started?`<b data-lv="who" class="${cls(lead)}">${esc(apLead(ret,lead))}</b><small data-lv="by">${apBy(lead)}</small>`:`<b>VS</b><small>starts with its first trade</small>`}</div>
     <div class="ap-side sp ${lead<0&&started?"lead":""}"><span>📈 S&amp;P 500</span><b data-lv="sv">${$m(spxV)}</b><small data-lv="sr" class="${cls(spxRet)}">${pct(spxRet)}</small></div>
   </div>${liveLine}`;
   $("apBox").innerHTML=`
@@ -3597,22 +3601,17 @@ function apRender(d){
     <div class="bt-card"><h4>📰 News moving the bot <em>${sig?`market tone ${sig.macro>0?"+":""}${(sig.macro||0).toFixed(1)}`:""}</em></h4>${sig&&sig.news&&sig.news.length?sig.news.map(x=>apSigRow(x,"news")).join(""):`<div class="ap-note">No strong headlines about its stocks right now.</div>`}</div>
     <div class="bt-card"><h4>📅 Earnings watch <em>beats get bought, misses get sold, no buys right before a report</em></h4>${sig&&sig.earnings&&sig.earnings.length?sig.earnings.map(x=>apSigRow(x,"earn")).join(""):`<div class="ap-note">None of its stocks report in the next two days.</div>`}</div>
   </div>
-  <div class="bt-card"><h4>Holdings <em>${d.positions.length} of 10 slots</em></h4>${d.positions.length?`<div class="ap-wrap"><table class="ap-tbl"><thead><tr><th>Stock</th><th>Value</th><th>Bought at</th><th>Now</th><th>Gain</th><th>Today</th><th>Stop</th></tr></thead><tbody>${d.positions.map(p=>`<tr><td class="n"><b>${esc(p.sym)}</b> <span class="ap-tag ${p.sleeve==="safe"?"safe":"risk"}">${p.sleeve==="safe"?"safe":"risk"}</span><small>${esc(p.name||"")}</small></td><td>${$m(p.value)}</td><td>${$m(p.cost)}</td><td>${$m(p.price)}</td><td class="${cls(p.pnl)}">${pct(p.pnlPct)}</td><td class="${cls(p.dayPct)}">${pct(p.dayPct)}</td><td>${$m(p.stop)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="ap-note">No positions yet — it buys at the next opening bell.</div>`}</div>
+  <div class="bt-card"><h4>Holdings <em>${d.positions.length} of 10 slots</em></h4>${d.positions.length?`<div class="ap-wrap"><table class="ap-tbl"><thead><tr><th>Stock</th><th>Value</th><th>Bought at</th><th>Now</th><th>Gain</th><th>Today</th><th>Stop</th></tr></thead><tbody>${d.positions.map(p=>`<tr><td class="n"><b>${esc(p.sym)}</b> <span class="ap-tag ${p.sleeve==="safe"?"safe":"risk"}">${p.sleeve==="safe"?"safe":"risk"}</span><small>${esc(p.name||"")}</small></td><td>${$m(p.value)}</td><td>${$m(p.cost)}</td><td>${$m(p.price)}</td><td class="${cls(p.pnl)}">${pct(p.pnlPct)}</td><td class="${cls(p.dayPct)}">${pct(p.dayPct)}</td><td>${$m(p.stop)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="ap-note">No positions yet. It buys when one of its stocks gives a signal.</div>`}</div>
   <div class="bt-card"><h4>Trade log <em>${d.trades.length} trades · newest first</em></h4>${d.trades.length?`<div class="ap-wrap ap-tl"><table class="ap-tbl"><thead><tr><th>When</th><th>Action</th><th>Stock</th><th>Price</th><th>Size</th><th>Why</th><th>Signal</th><th>Account after</th><th>Since then</th></tr></thead><tbody>${d.trades.slice(0,150).map(t=>`<tr><td class="n" style="white-space:nowrap">${ago(t.t)}</td><td><span class="sd ${t.side}">${t.side}</span></td><td class="n"><b>${esc(t.sym)}</b></td><td>${$m(t.price)}</td><td>${$m(t.amount)}<small style="display:block;color:var(--muted)">${(+t.shares).toFixed(2)} sh</small></td><td class="n ap-why">${esc(t.why)}${t.rule?`<small>${esc(t.rule)}</small>`:""}</td><td>${t.score!=null?Math.round(t.score*100):"—"}</td><td>${t.after!=null?$m(t.after):"—"}</td><td class="${t.since==null?"":t.side==="BUY"?cls(t.since):cls(-t.since)}" title="${t.side==="BUY"?"Price change since this buy":"Price change since this sale (green = selling was right)"}">${t.since!=null?pct(t.since*100):"—"}</td></tr>`).join("")}</tbody></table></div>
-  <p class="ap-note" style="margin:8px 0 0">Every signal here is <b>deterministic</b>: “Signal” is the rules-based ranking score (0–100) at the time of the trade, not an AI-generated recommendation. New paper fills use a fresh post-decision trade print with a 7.5 bps adverse cost allowance. Historical fills used the earlier model. “Since then” compares the trade price with the latest price; for a sale, green means the stock fell after it was sold.</p>`:`<div class="ap-note">Nothing yet — the bot makes its first trades when the market opens (weekdays 9:30 AM–4 PM ET).</div>`}</div>
+  <p class="ap-note" style="margin:8px 0 0">Every signal here is <b>deterministic</b>: “Signal” is the rules-based ranking score (0–100) at the time of the trade, not an AI-generated recommendation. New paper fills use a fresh post-decision trade print with a 7.5 bps adverse cost allowance. Historical fills used the earlier model. “Since then” compares the trade price with the latest price; for a sale, green means the stock fell after it was sold.</p>`:`<div class="ap-note">Nothing yet. It trades 9 PM–8 PM ET when one of its stocks gives a signal.</div>`}</div>
   ${sig?`<div class="bt-card"><h4>Live rankings <em>${ago(sig.t)}${sig.riskOff?" · ⚠ S&amp;P below its 200-day average: 20% cash":""}</em></h4><div class="ap-wrap"><table class="ap-tbl"><thead><tr><th>#</th><th>Stock</th><th>Score</th><th>News</th><th>3-mo</th><th>Today</th><th>Analysts</th><th>Trend</th><th title="10-K health grade from the filing crawler's scorecard">Health</th></tr></thead><tbody>${sig.top.map((x,i)=>`<tr><td>${i+1}</td><td class="n"><b>${esc(x.sym)}</b> <span class="ap-tag ${x.sleeve==="safe"?"safe":"risk"}">${x.sleeve||"risk"}</span>${x.held?' <span class="ap-tag own">held</span>':""}<small>${esc(x.name||"")}</small></td><td>${Math.round(x.score*100)}</td><td class="${cls(x.news)}">${x.news>0?"+":""}${x.news.toFixed(1)}</td><td class="${cls(x.mom)}">${pct(x.mom*100)}</td><td class="${cls(x.day)}">${pct(x.day)}</td><td>${x.adj==null?"—":x.adj.toFixed(2)}</td><td>${x.trend===1?"▲▲":x.trend?"▲":"▼"}</td><td>${x.grade?`<b class="${/[AB]/.test(x.grade)?"up":/[DF]/.test(x.grade)?"down":""}">${x.grade}</b>`:"—"}</td></tr>`).join("")}</tbody></table></div></div>`:""}
   <div class="bt-card"><h4>How the swing bot trades <em>paper money only · not financial advice</em></h4>
   <ul class="ap-rules">
     <li><b>Who decides?</b> The server follows fixed rules around the clock. They trade 23 hours a day, 9 PM to 8 PM ET, and only on a real, fresh price.</li>
-    <li><b>All day, every trading day:</b> stops are checked every minute and about 70 stocks are re-scored every 10 minutes.</li>
-    <li><b>10-K health grade:</b> every candidate is graded A–F with a 10-K scorecard (up to 15 checks on its last two 10-Ks: cash backing profit, margins, debt, dilution, and more). A and B add a little to a stock's score, D takes some off, and an F is never bought — and is sold if the bot holds it.</li>
-    <li><b>Uses the whole site:</b> analyst ratings from the Best Buys scan (30%), 3-month momentum (20%), trend vs 50/200-day averages (20%), <b>news</b> from all five outlets, trending top stories, Smart Money and each stock's own headlines (20%), and today's strength vs the S&amp;P (10%).</li>
-    <li><b>Earnings:</b> a company that beats estimates gets a boost (even if it reported at night — it buys at the opening bell); a miss is sold right away; it won't open a new position the day before a report.</li>
+    <li><b>What it buys:</b> large caps above their 200-day average that dropped sharply for two days (2-day RSI under 10), deepest drop first. You can switch its strategy on Trade Desk.</li>
+    <li><b>Size:</b> 10 equal slots of 10% each. Unused slots stay in cash.</li>
+    <li><b>What it sells:</b> a close back above the 5-day average, 7 trading days held, or an 8% loss. The stop is checked every minute.</li>
     <li><b>All 23 hours:</b> it checks once per session (9 PM, 4 AM, 9:30 AM and 4:25 PM ET). Outside 9:30–4 an order fills only at a real price within 1% of the signal's close. 9 PM–4 AM needs Robinhood connected.</li>
-    <li><b>80% risk:</b> 10 equal slots — <b>8 high-risk</b> (the most volatile, fastest-moving names that score well) and <b>2 safe</b> (the calmest well-rated stocks). It stays fully invested instead of sitting in cash.</li>
-    <li><b>Pace — about 2 trades a day (~14 a week):</b> once a day it swaps its weakest holding for a better-ranked stock in the same group (a sell and a buy = 2 trades), and catches up later in the week if it's behind. Never more than 4 trades a day or 14 in 7 days from swaps, swaps at least 90 minutes apart, and nothing bought less than an hour ago is swapped. Stop-losses and bad-news sells always happen right away, whatever the pace.</li>
-    <li><b>Sells on:</b> very bad news or an earnings miss. High-risk picks get room to swing — sold at −15% from the buy price or −20% from their high, or when they fall below both their 50- and 200-day averages. Safe picks: −8%, −10% from the high, or below the 200-day average.</li>
-    <li><b>Market filters:</b> S&amp;P below its 200-day average → 80% invested. Market stress (VIX 35+, S&amp;P down 3%+ in a day, or a black-swan headline) → 50% invested and no new buys.</li>
     <li><b>Busting:</b> if the account falls below $3,000 (a 90% loss) the run ends, is saved below as a test run, and a new run starts with a fresh $30,000.</li>
     <li>Fills at the live price plus 0.05% slippage, no commissions, fractional shares. The S&amp;P 500 side is the same $30,000 put into the index on the run's first day.</li>
   </ul>
@@ -3671,7 +3670,7 @@ function botRet(d){ if(!d) return null; return d.value/d.startValue-1; }
 function botSwitch(){
   const sw=BOTS.d.swing, dy=BOTS.d.day, spx=d=>d&&d.spx0&&d.spxNow?d.spxNow/d.spx0-1:null, apSince=d=>d&&d.firstTrade?" (since "+new Date(d.firstTrade).toLocaleDateString("en-US",{month:"short",day:"numeric"})+")":"";
   const card=(k,icon,name,sub,d)=>{const r=botRet(d),s=spx(d),started=d&&d.trades&&d.trades.some(t=>/^(BUY|SHORT)$/.test(t.side));
-    return `<button type="button" data-bot="${k}" class="${BOTS.sel===k?"on":""}" aria-pressed="${BOTS.sel===k}"><span>${icon} ${name}</span><b data-lv="swr" class="${started?cls(r):""}">${started?pct(r*100):"—"}</b><small>${sub}${started&&s!=null?`<br>S&amp;P ${pct(s*100)} over the same dates${apSince(d)}`:started?"":" · starts at the bell"}</small></button>`;};
+    return `<button type="button" data-bot="${k}" class="${BOTS.sel===k?"on":""}" aria-pressed="${BOTS.sel===k}"><span>${icon} ${name}</span><b data-lv="swr" class="${started?cls(r):""}">${started?pct(r*100):"—"}</b><small>${sub}${started&&s!=null?`<br>S&amp;P ${pct(s*100)} over the same dates${apSince(d)}`:started?"":" · no trades yet"}</small></button>`;};
   $("apSwitch").innerHTML=card("swing","🤖","Swing Trader",`<span data-lv="sw">${sw?$m(sw.value):"$30,000"}</span> · holds for days`,sw)+card("day","⚡","Day Trader",`<span data-lv="sw">${dy?$m(dy.value):"$30,000"}</span> · same-day ETF trades`,dy)+card("quant","📐","Quant Trader",`<span>${BOTS.d.quant?$m(BOTS.d.quant.value):"$30,000"}</span> · systematic, rebalances daily`,BOTS.d.quant)+(window.__VISITOR?"":(()=>{const me=BOTS.d.me,r=me?me.value/me.startValue-1:null,s=me&&me.spx0&&me.spxNow?me.spxNow/me.spx0-1:null,st=!!(me&&me.firstTrade);
     return `<button type="button" data-bot="me" class="${BOTS.sel==="me"?"on":""}" aria-pressed="${BOTS.sel==="me"}"><span>🧑 My Trader</span><b class="${st?cls(r):""}">${st?pct(r*100):"—"}</b><small>${me?$m(me.value):"$30,000"} · you pick the trades${st&&s!=null?`<br>S&amp;P ${pct(s*100)} over the same dates${apSince(me)}`:st?"":" · starts with your first trade"}</small></button>`;})());
   if(window.MDTraders) MDTraders.show($("deskTeam"),BOTS.sel);
@@ -3687,7 +3686,7 @@ function dtRender(d){
   $("apVs").innerHTML=`
   <div class="ap-vs">
     <div class="ap-side ai ${lead>=0&&started?"lead":""}"><span>⚡ Day Trader</span><b data-lv="v">${$m(d.value)}</b><small data-lv="r" class="${cls(ret)}">${pct(ret*100)}</small></div>
-    <div class="ap-mid">${started?`<b data-lv="who" class="${cls(lead)}">${esc(apLead(ret,lead))}</b><small data-lv="by">${apBy(lead)}</small>`:`<b>VS</b><small>starts at the opening bell</small>`}</div>
+    <div class="ap-mid">${started?`<b data-lv="who" class="${cls(lead)}">${esc(apLead(ret,lead))}</b><small data-lv="by">${apBy(lead)}</small>`:`<b>VS</b><small>starts with its first trade</small>`}</div>
     <div class="ap-side sp ${lead<0&&started?"lead":""}"><span>📈 S&amp;P 500</span><b data-lv="sv">${$m(spxV)}</b><small data-lv="sr" class="${cls(spxRet)}">${pct(spxRet*100)}</small></div>
   </div>
   <div class="ap-live ${d.marketOpen?"on":""}"><i></i><b>Day Trader · run #${d.run}</b> · <span class="ap-tag risk">Momentum + ETF reversals · paper</span> ${esc(d.status)}</div>${botHealth(d,"day")}`;
@@ -3708,7 +3707,7 @@ function dtRender(d){
   $("apMore").innerHTML=`
   ${d.model?(()=>{const M=d.model,ws=[...M.weights].sort((x,y)=>Math.abs(y.w)-Math.abs(x.w)),mx=Math.max(.01,...ws.map(x=>Math.abs(x.w))),hr=x=>x==null?"—":(x*100).toFixed(1)+"%";
     return `<div class="bt-card"><h4>🧠 Forecast research <em>inputs for the separate Volume Test</em></h4>
-    <div class="ap-mini">${[["Predictions scored",M.n.toLocaleString(),M.today?`${M.today.n.toLocaleString()} today`:"starts at the opening bell"],
+    <div class="ap-mini">${[["Predictions scored",M.n.toLocaleString(),M.today?`${M.today.n.toLocaleString()} today`:"none yet"],
       ["Direction right",hr(M.hitRate),M.today?`today ${hr(M.today.hitRate)} · 50% = coin flip`:"50% = coin flip"],
       ["Information coefficient",M.n?(M.ic>=0?"+":"")+M.ic.toFixed(3):"—","forecast vs outcome, last ~500 · above +0.02 is useful"],
       ["Typical forecast",M.absMu.toFixed(3),"in scaled range units"]].map(([l,v,x])=>`<div><span>${l}</span><b>${v}</b><small>${x}</small></div>`).join("")}</div>

@@ -3,6 +3,13 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Audit fixes: false prices, loading totals, SEC contact, shock betas (2026-12-22, owner request)
+- **False after-hours prints** (`bad-print-core.js`): Yahoo mixes late-reported trades into extended-hours bars and its stream (SPY $690.85 while trading at $729). Bars must agree with their neighbours, live trades with the last accepted one (three agreeing trades confirm a real jump), before any chart, quote or bot sees them. Regular-session bars are untouched. Nothing is invented: a bar keeps only its own believable prices.
+- **My Portfolio** shows a dash while prices load; gains compare only holdings that have a price.
+- **SEC EDGAR** refuses requests without a contact email. Data Health → "Set contact email" (`POST /api/sec-contact`, owner only) stores one on the server; it is sent only to sec.gov and never returned.
+- **Shock Simulator** uses each holding's one-year beta to SPY and proper fund sectors.
+- `marketStatus` has a NIGHT code (9 PM–4 AM ET). Old "opening bell" and swing-rule wording replaced. Pages open at their top.
+
 ### 23-hour trading for the whole site, real screens in Bot HQ (2026-12-22, owner request)
 - **One trading day** runs 9 PM to 8 PM ET: overnight, pre-market, regular, after-hours. 8–9 PM is the pause: no new orders, bots review. (The daily pause used to be 9:00–9:30 AM.) Calendar and price rules: `phaseAt`, `sessionQuote`, `withinLimit`, `asDaySession` in `desk-traders-hours.js`.
 - **Swing** decides once per session on finished daily closes. **Day** trades each session's own opening range. **Quant** plans at 4:25 PM and fills at the next session. Outside 9:30–4 a fill needs a real trade after the decision, within 1% of the signal's close for swing and quant, and pays 8 bps (overnight) or 3 bps (pre/after) extra per side. None of this was tested on past extended-hours prices.

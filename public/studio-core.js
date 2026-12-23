@@ -27,12 +27,14 @@
   }
   function shockPortfolio(snapshot, opts) {
     const o = opts || {}, market = clamp(Number(o.market) || 0, -100, 300), tech = clamp(Number(o.tech) || 0, -100, 300),
-      custom = clamp(Number(o.custom) || 0, -100, 300), target = symbol(o.symbol), rows = [];
+      custom = clamp(Number(o.custom) || 0, -100, 300), target = symbol(o.symbol), betas = o.betas || {}, rows = [];
     for (const p of (snapshot && snapshot.rows) || []) {
       const techExtra = /^(Information Technology|Technology)$/i.test(p.sector) ? tech : 0;
       const specific = p.symbol === target ? custom : 0;
-      const move = clamp(market + techExtra + specific, -100, 300);
-      rows.push({ ...p, shockPct: move, pnl: p.value * move / 100, future: p.value * (1 + move / 100) });
+      // each holding moves with its own measured sensitivity to the S&P 500; without one it is assumed to move with the market
+      const known = finite(betas[p.symbol]), beta = known ? betas[p.symbol] : 1;
+      const move = clamp(market * beta + techExtra + specific, -100, 300);
+      rows.push({ ...p, beta, betaKnown: known, shockPct: move, pnl: p.value * move / 100, future: p.value * (1 + move / 100) });
     }
     const pnl = rows.reduce((a, r) => a + r.pnl, 0), value = rows.reduce((a, r) => a + r.value, 0);
     return { rows: rows.sort((a, b) => a.pnl - b.pnl), before: value, after: value + pnl, pnl,

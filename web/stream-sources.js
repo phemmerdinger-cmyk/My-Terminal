@@ -212,6 +212,7 @@ async function readBounded(response, limit, signal) {
 }
 
 function createStreamSources({ fetchImpl = fetch, now = Date.now, userAgent = "MarketDeskResearch/1.0", secUserAgent = "" } = {}) {
+  const secAgent = () => String(typeof secUserAgent === "function" ? secUserAgent() : secUserAgent); // may be set while running
   const budgets = new Map(), conditional = new Map(), due = new Map(), lastState = new Map();
   let latest = null, running = false;
 
@@ -267,10 +268,10 @@ function createStreamSources({ fetchImpl = fetch, now = Date.now, userAgent = "M
     }
     due.set(feed.id, at + feed.intervalMs);
     const out = (state, count = 0, scanned = 0, note, entries = []) => ({ entries, state: status(feed, state, at, count, scanned, note) });
-    if (feed.id.startsWith("sec") && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(secUserAgent)) return out("idle", 0, 0, "EDGAR requires a contact address in the app's SEC user agent.");
+    if (feed.id.startsWith("sec") && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(secAgent())) return out("idle", 0, 0, "EDGAR requires a contact address in the app's SEC user agent.");
     try {
       const response = await get(feed.url, { hosts: feed.hosts, limit: MAX_FEED, accept: "application/rss+xml, application/atom+xml, application/xml, text/xml", useConditional: true,
-        ...(feed.id.startsWith("sec") ? { headers: secUserAgent } : {}) });
+        ...(feed.id.startsWith("sec") ? { headers: secAgent() } : {}) });
       if (response.unchanged) return out("idle", 0, 0, "Published feed unchanged.");
       const text = response.body.toString("utf8");
       if (!/<(?:rss|feed|rdf:RDF)\b/i.test(text)) throw new Error("source did not return an RSS or Atom feed");

@@ -429,7 +429,7 @@ async function govFetch(url) {
   for (let hop = 0; hop < 4; hop++) {
     if (u.protocol !== "https:" || !fullHost(u.hostname)) throw new Error("not an allowed host");
     const sec = /(^|\.)sec\.gov$/i.test(u.hostname);
-    const r = await fetch(u.href, { redirect: "manual", headers: { "User-Agent": sec ? SEC_UA : UA, Accept: "text/html,application/xhtml+xml,text/plain" }, signal: AbortSignal.timeout(12000) });
+    const r = await fetch(u.href, { redirect: "manual", headers: { "User-Agent": sec ? secUa() : UA, Accept: "text/html,application/xhtml+xml,text/plain" }, signal: AbortSignal.timeout(12000) });
     if (r.status >= 300 && r.status < 400 && r.headers.get("location")) { u = new URL(r.headers.get("location"), u); continue; }
     if (!r.ok) throw new Error("HTTP " + r.status);
     const ct = r.headers.get("content-type") || ""; if (!/text\/html|text\/plain|application\/xhtml/.test(ct)) throw new Error("not a text page");
@@ -684,6 +684,7 @@ async function rhAttach(quotes, now = Date.now()) {
   for (const s of syms) { const o = RH.overnightOf(rh[s], { now, refClose: quotes[s].price }); if (o) quotes[s] = { ...quotes[s], overnight: o }; }
 }
 // ---- overnight candles (robinhood-core addPrint / mergeNight): minute bars from sampled prints + Robinhood 5-minute bars
+const BP = require("./bad-print-core.js"), TICK_GATE = BP.createGate(); // false after-hours prints never reach a chart, quote or bot
 const RH_BARS = new Map();  // sym → { [minuteSec]: bar, _last }
 const RH_TRACK = new Map(); // sym → last time the owner looked at it (quotes or chart)
 const RH_HIST = new Map();  // sym → { t, bars } (5 min; a failed fetch is remembered for 30 min)
@@ -801,6 +802,7 @@ async function history(sym, range = "6mo", interval, ext = false) {
     // with extended hours: mark candles outside the 9:30–4:00 regular session (US stocks/ETFs) so charts can shade them
     if (pp && res.meta.currentTradingPeriod && res.meta.currentTradingPeriod.pre && /^America\/New_York$/.test(res.meta.exchangeTimezoneName || "America/New_York"))
       for (const c of candles) { const m = etParts(new Date(c.time * 1000)).min; if (m < 570 || m >= 960) c.ext = m < 570 ? "pre" : "post"; }
+    if (candles.some((c) => c.ext)) candles.splice(0, candles.length, ...BP.cleanBars(candles, { check: (c) => !!c.ext, tol: iv === "1m" ? 0.015 : 0.02 }));
     if (last24 && candles.length) candles.splice(0, candles.length, ...MDC.last24h(candles, Math.floor(Date.now() / 1000)));
     const out = { symbol: res.meta.symbol, name: res.meta.shortName || res.meta.symbol, range: last24 ? "24h" : r, interval: iv, candles, ...(pp ? { extended: true } : {}) };
     HIST_LAST.set(key, out); if (HIST_LAST.size > 400) HIST_LAST.delete(HIST_LAST.keys().next().value);
@@ -1535,7 +1537,7 @@ function ysConnect() {
   const end = () => { if (done) return; done = true; if (ys.ws === ws) { ys.ws = null; ys.open = false; ys.subs.clear(); } clearTimeout(ys.timer); ys.timer = setTimeout(ysSync, ys.retry); if (ys.timer.unref) ys.timer.unref(); ys.retry = Math.min(ys.retry * 2, 60_000); };
   ws.onopen = () => { ys.open = true; ys.heardAt = Date.now(); ys.subs.clear(); ysSync(); };
   ws.onmessage = (ev) => {
-    const now = Date.now(); ys.heardAt = now; const x = YS.parse(ev.data, now); if (!x) return; ys.retry = 1000; ys.tradeAt = Math.max(ys.tradeAt || 0, x.t);
+    const now = Date.now(); ys.heardAt = now; const x = YS.parse(ev.data, now); if (!x) return; ys.retry = 1000; if (!TICK_GATE.accept(x.sym, x.p, x.t)) return; ys.tradeAt = Math.max(ys.tradeAt || 0, x.t);
     T10.heard.set(x.sym, now);
     if (now - (ysFinnhub.get(x.sym) || 0) > 20_000) { T10.src.set(x.sym, "Yahoo Finance"); t10Add(x.sym, x.p, x.t, x.v); }
     const prev = live.last.get(x.sym); if (!prev || x.t >= prev.t) { live.last.set(x.sym, { p: x.p, t: x.t }); live.dirty.add(x.sym); }
@@ -1599,6 +1601,7 @@ function connectFinnhub() {
       if (typeof t?.s !== "string" || !Number.isFinite(t.p) || t.p <= 0 || !Number.isFinite(t.t) || t.t <= 0 || !(t.v > 0)) continue;
       const sym = fromFeed(t.s);
       live.providerTradeAt = Math.max(live.providerTradeAt || 0, t.t);
+      if (!TICK_GATE.accept(sym, t.p, t.t)) continue;
       ysFinnhub.set(sym, Date.now()); T10.src.set(sym, "Finnhub"); t10Add(sym, t.p, t.t, t.v);
       const prev = live.last.get(sym);
       if (!prev || t.t >= prev.t) { live.last.set(sym, { p: t.p, t: t.t }); live.dirty.add(sym); }
@@ -1919,7 +1922,7 @@ async function apMarketOpen() {
   const t = etParts();
   if (process.env.AP_TEST) return { open: process.env.AP_TEST !== "closed", t: { ...t, wd: "Tue", min: process.env.AP_TEST === "closed" ? 20 * 60 : 11 * 60 } };
   const BOT = BOTDIAG.market;
-  if (t.wd === "Sat" || t.wd === "Sun" || t.min < 9 * 60 + 30 || t.min >= 16 * 60) { Object.assign(BOT, { at: Date.now(), open: false, why: "outside 9:30 AM–4 PM ET on a weekday" }); return { open: false, t }; }
+  if (t.wd === "Sat" || t.wd === "Sun" || t.min < 9 * 60 + 30 || t.min >= 16 * 60) { Object.assign(BOT, { at: Date.now(), open: false, why: "regular session closed; 23-hour trading runs 9 PM–8 PM ET" }); return { open: false, t }; }
   if (NYSE_HOLIDAYS.has(t.day)) { Object.assign(BOT, { at: Date.now(), open: false, why: "NYSE holiday" }); return { open: false, t }; }
   if (NYSE_EARLY.has(t.day) && t.min >= 13 * 60) { Object.assign(BOT, { at: Date.now(), open: false, why: "early close (1 PM)" }); return { open: false, t }; }
   try {
@@ -3165,7 +3168,8 @@ async function dtBars(sym) {
       if (DTC.validMinuteBar(bar) && (t + 60) * 1000 <= requestedAt) bars.set(t, bar);
     }
     if (!bars.size) throw new Error("no completed bars");
-    return [...bars.values()].sort((a, b) => a.t - b.t);
+    // outside 9:30-4 a minute must agree with its neighbours before a bot may see it (bad-print-core.js)
+    return BP.cleanBars([...bars.values()].sort((a, b) => a.t - b.t), { keys: ["o", "h", "l", "c"], check: (b) => b.m < 570 || b.m >= 960 });
   });
 }
 async function dtPrev(sym, today) {
@@ -4405,10 +4409,11 @@ const deskTradeClock = () => { const t = etParts(); return DTH.tradeClock({ day:
 const deskNightBars = async (sym) => { // finished minutes built from Robinhood's real overnight prints; asking keeps the symbol sampled
     const at = Date.now(); if (!RH.inOvernight(at)) return [];
     RH_TRACK.set(sym, at);
-    return Object.entries(RH_BARS.get(sym) || {}).filter(([k, b]) => k !== "_last" && (b.time + 60) * 1000 <= at).map(([, b]) => {
+    const bars = Object.entries(RH_BARS.get(sym) || {}).filter(([k, b]) => k !== "_last" && (b.time + 60) * 1000 <= at).map(([, b]) => {
       const e = etParts(new Date(b.time * 1000)), late = e.min >= 1200;
       return { t: b.time, d: late ? DTH.addDay(e.day, 1) : e.day, m: late ? e.min - 1440 : e.min, o: b.open, h: b.high, l: b.low, c: b.close, v: 0 };
     }).sort((a, b) => a.t - b.t);
+    return BP.cleanBars(bars, { keys: ["o", "h", "l", "c"] });
 };
 const deskLive = async (syms) => { // freshest real price for the cards: overnight print, else the latest pre/post minute, else the quote
     const q = withLive((await getQuotes(syms)).quotes), sess = DTH.sessionAt(deskTradeClock()), out = {};
@@ -4428,7 +4433,8 @@ const deskTraders = createDeskTraders({
   halfHoursExt: async (sym) => cached(`desk:ext30:${sym}`, 30 * 60e3, async () => { // a month of half-hours with pre-market and after-hours
     const j = JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1mo&interval=30m&includePrePost=true`, "application/json"));
     const r = j.chart && j.chart.result && j.chart.result[0], q = r && r.indicators && r.indicators.quote && r.indicators.quote[0]; if (!q || !r.timestamp) throw new Error("no half-hour bars");
-    return r.timestamp.map((t, i) => { const e = etParts(new Date(t * 1000)); return { d: e.day, m: e.min, o: q.open[i], c: q.close[i] }; }).filter((b) => b.o > 0 && b.c > 0);
+    const half = r.timestamp.map((t, i) => { const e = etParts(new Date(t * 1000)); return { d: e.day, m: e.min, o: q.open[i], h: Math.max(q.open[i], q.close[i]), l: Math.min(q.open[i], q.close[i]), c: q.close[i] }; }).filter((b) => b.o > 0 && b.c > 0);
+    return BP.cleanBars(half, { keys: ["o", "h", "l", "c"], check: (b) => b.m < 570 || b.m >= 960, tol: 0.03 });
   }),
   live: deskLive,
   nextSession: (day) => adjacentSession(day, 1), prevSession: (day) => adjacentSession(day, -1),
@@ -4618,7 +4624,19 @@ function botsLive() {
 // SEC fair-access rules: at most 10 requests/second and a User-Agent naming a contact
 // (set SEC_USER_AGENT in Render, e.g. "Market Desk research your@email"). We stay far below
 // the limit: one SEC request at a time, results cached for 12 hours.
-const SEC_UA = process.env.SEC_USER_AGENT || "Market Desk personal research project (github.com/phemmerdinger-cmyk/My-Terminal)";
+// SEC EDGAR refuses requests without a contact email. The owner can type one on Data Health; it is stored on the server,
+// sent only to sec.gov, and never returned to a browser or a log.
+const SEC_DEFAULT = "Market Desk personal research project (github.com/phemmerdinger-cmyk/My-Terminal)", SEC_MAIL = /^[^\s@"<>()]{1,64}@[^\s@"<>()]{1,120}\.[A-Za-z]{2,24}$/;
+let secMail = null; const secStore = paperStore("site-settings-v1", { url: UP_URL, token: UP_TOKEN });
+const secUa = () => process.env.SEC_USER_AGENT || (secMail ? `Market Desk ${secMail}` : SEC_DEFAULT);
+const secReady = secStore.get("sec").then((v) => { if (v && SEC_MAIL.test(v.email || "")) secMail = v.email; }).catch(() => {});
+async function secContact(b) {
+  if (b && b.clear) { secMail = null; await secStore.set("sec", {}); return { ok: true, set: !!process.env.SEC_USER_AGENT }; }
+  const email = String(b && b.email || "").trim(); if (!SEC_MAIL.test(email)) return { ok: false, error: "Enter a valid email address." };
+  await secStore.set("sec", { email }); secMail = email;
+  let works = false; try { works = (await fetch("https://data.sec.gov/submissions/CIK0000320193.json", { headers: { "User-Agent": secUa() }, signal: AbortSignal.timeout(12_000) })).ok; } catch {}
+  return { ok: true, set: true, works };
+}
 // ---- research stream for the Bot HQ globe: GDELT's worldwide news index (every 15 min, thousands of articles a batch)
 // plus Fed, BLS, BEA, EIA and SEC feeds go into a small local queue (node:sqlite, 3 days kept). Each item that comes in
 // lights an input lane; each item indexed, trade filled or pre-buy check made lights an output lane. Nothing is invented:
@@ -4626,7 +4644,7 @@ const SEC_UA = process.env.SEC_USER_AGENT || "Market Desk personal research proj
 let researchStream = null; const SIG_ROWS = { at: 0, rows: [] };
 try {
   const { createResearchStream } = require("./web/research-stream.js"), { createStreamSources } = require("./web/stream-sources.js");
-  const sources = createStreamSources({ secUserAgent: SEC_UA });
+  const sources = createStreamSources({ secUserAgent: secUa });
   researchStream = createResearchStream({ filename: path.join(require("os").tmpdir(), "md-research-stream", "stream.db"), scan: sources.scan,
     outcomes: async () => {
       const rows = [], trades = (bot, list) => { for (const t of (list || []).slice(0, 200)) if (Number.isFinite(t.t) && /^(BUY|SELL|SHORT|COVER)$/.test(t.side)) rows.push({ key: "trades", id: `${bot}:${t.id || t.t}:${t.sym}:${t.side}`, t: t.t }); };
@@ -4654,7 +4672,7 @@ async function secFetch(url, accept, timeout) {
   for (let a = 0; a < 3; a++) {
     if (a) await new Promise((ok) => setTimeout(ok, 1200 * a));
     try {
-      const r = await fetch(url, { headers: { "User-Agent": SEC_UA, Accept: accept, "Accept-Encoding": "gzip, deflate" }, signal: AbortSignal.timeout(timeout) });
+      const r = await fetch(url, { headers: { "User-Agent": secUa(), Accept: accept, "Accept-Encoding": "gzip, deflate" }, signal: AbortSignal.timeout(timeout) });
       if (r.status >= 500 || r.status === 429) { last = new Error(`SEC returned ${r.status}`); continue; }
       return r;
     } catch (e) { const c = e && e.cause; last = new Error(c ? `${e.message}: ${c.code || c.name || ""} ${c.message || ""}`.trim() : String(e.message || e)); }
@@ -5543,7 +5561,7 @@ async function systemHealth() {
   const red = (l) => (l || []).map((e) => ({ t: e.t, e: redact(e.e) }));
   return {
     now: Date.now(), deployed: { commit: DEPLOYED_COMMIT, node: process.version, startedAt: hv.started, uptimeSec: hv.uptimeSec },
-    config: { finnhub: !!FINNHUB, fredKey: !!FRED_KEY, durableStorage: !!(UP_URL && UP_TOKEN), spider: !!SPIDER, secUserAgent: !!process.env.SEC_USER_AGENT },
+    config: { finnhub: !!FINNHUB, fredKey: !!FRED_KEY, durableStorage: !!(UP_URL && UP_TOKEN), spider: !!SPIDER, secUserAgent: !!process.env.SEC_USER_AGENT || !!secMail, secFromEnv: !!process.env.SEC_USER_AGENT },
     sources: hv.sources, errors: hv.errors,
     freshness: { quotes: await integrityStatus(), news: { at: feedAt || null }, macro: macro && macro.data ? { at: macro.at, complete: !!macro.data.complete } : null, sec: { lastOk: sec ? sec.lastOk : null, lastFail: sec ? sec.lastFail : null }, analystScan: { rated: Object.keys(BB.ratings || {}).length, universe: (BB.universe || []).length } },
     scheduler: st ? { state: st.state, running: st.running ? st.running.label : null, lastTick: st.scheduler.lastTick, error: st.scheduler.error ? redact(st.scheduler.error) : null, jobsToday: st.stats.jobs, errorsToday: st.stats.errors, queued: st.queued, budget: st.stats.budget, memory: st.stats.memory, storage: st.storage.backend, durable: st.storage.durable, nextBriefing: st.scheduler.nextBriefing,
@@ -5748,6 +5766,10 @@ async function handle(req, res) {
       if (u.pathname === "/api/pub/integrity") {
         const [sym] = parseList(u.searchParams.get("symbol"), 1); if (!sym) return send(res, 400, { error: "symbol required" });
         try { return send(res, 200, await integrityReport(sym)); } catch (e) { return send(res, 502, { error: "Couldn't validate " + sym + " right now (" + String(e.message || e) + ")." }); }
+      }
+      if (u.pathname === "/api/sec-contact") { // owner-only (not public): the contact SEC EDGAR asks for
+        if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 405, { error: "Use Data Health to set this." });
+        const r = await secContact(await readBody(req, 2000).catch(() => null)); return send(res, r.ok ? 200 : 400, r);
       }
       if (u.pathname === "/api/system/health") return send(res, 200, await systemHealth()); // owner-only (not public)
       if (u.pathname === "/api/pub/macro") return send(res, 200, await macroData());

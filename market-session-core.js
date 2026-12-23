@@ -1,4 +1,5 @@
 "use strict";
+const { lastGood } = require("./bad-print-core.js");
 
 const DAY_SECONDS = 86_400;
 const positive = (value) => Number.isFinite(value) && value > 0;
@@ -24,14 +25,14 @@ function sessionDates(meta, regular) {
 
 function priceIn(segment, timestamps, bars, asOf, requireVolume = false) {
   if (!segment) return null;
-  let latest = null;
+  let latest = null; const seen = [];
   for (let i = 0; i < timestamps.length; i++) {
     const time = timestamps[i], price = bars.close?.[i], volume = bars.volume?.[i];
     if (!timestamp(time) || time > asOf || time < segment.start || time >= segment.end ||
         !positive(price) || (requireVolume && !positive(volume)) || (latest && time <= latest.time)) continue;
-    latest = { time, price };
+    latest = { time, price }; seen.push(latest);
   }
-  return latest;
+  return requireVolume ? latest : lastGood(seen); // extended prints carry no volume: a lone odd one is skipped
 }
 
 function asQuote(print, reference) {

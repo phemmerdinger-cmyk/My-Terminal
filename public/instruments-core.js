@@ -47,7 +47,7 @@
   };
   const MONTH_CODE = { F: "Jan", G: "Feb", H: "Mar", J: "Apr", K: "May", M: "Jun", N: "Jul", Q: "Aug", U: "Sep", V: "Oct", X: "Nov", Z: "Dec" };
   const HOURS = {
-    us_equity: { tz: "America/New_York", label: "Pre 4:00–9:30 · Regular 9:30–16:00 · After 16:00–20:00 ET, Mon–Fri" },
+    us_equity: { tz: "America/New_York", label: "Pre 4:00–9:30 · Regular 9:30–16:00 · After 16:00–20:00 · Overnight 21:00–4:00 ET, Sun night–Fri" },
     us_index: { tz: "America/New_York", label: "Regular 9:30–16:00 ET, Mon–Fri" },
     us_option: { tz: "America/New_York", label: "Regular 9:30–16:00 ET, Mon–Fri" },
     forex: { tz: "America/New_York", label: "24h from Sun 17:00 to Fri 17:00 ET" },
@@ -215,6 +215,8 @@
   const H = (h, m = 0) => h * 60 + m;
   // periods: the provider's own session times for today (ms), e.g. Yahoo's currentTradingPeriod {pre, regular, post}.
   // They win when present because they know holidays and foreign exchanges.
+  // US stocks also trade overnight, 9 PM-4 AM ET Sunday night to Friday morning (this site trades 9 PM-8 PM).
+  function overnightNow(now) { const { wd, min } = etNow(now); return (min >= H(21) && wd <= 4) || (min < H(4) && wd >= 1 && wd <= 5); }
   function marketStatus(inst, now = Date.now(), periods = null) {
     const cls = inst && inst.assetClass;
     if (cls === "crypto") return { code: "LIVE", label: "LIVE 24/7" };
@@ -223,6 +225,7 @@
       if (inP(periods.regular)) return { code: "OPEN", label: "OPEN" };
       if (cls !== "index" && cls !== "option" && inP(periods.pre)) return { code: "PRE", label: "PRE-MARKET" };
       if (cls !== "index" && cls !== "option" && inP(periods.post)) return { code: "AFTER", label: "AFTER HOURS" };
+      if ((cls === "equity" || cls === "etf") && hoursKey(inst) === "us_equity" && overnightNow(now)) return { code: "NIGHT", label: "OVERNIGHT" };
       return { code: "CLOSED", label: "CLOSED" };
     }
     const { wd, min } = etNow(now), wkday = wd >= 1 && wd <= 5;
@@ -242,6 +245,7 @@
     }
     if (key === "livestock") return wkday && min >= H(9, 30) && min < H(14, 5) ? { code: "OPEN", label: "OPEN" } : { code: "CLOSED", label: "CLOSED" };
     if (key === "us_equity") {
+      if (overnightNow(now)) return { code: "NIGHT", label: "OVERNIGHT" };
       if (!wkday) return { code: "CLOSED", label: "CLOSED" };
       if (min >= H(9, 30) && min < H(16)) return { code: "OPEN", label: "OPEN" };
       if (min >= H(4) && min < H(9, 30)) return { code: "PRE", label: "PRE-MARKET" };

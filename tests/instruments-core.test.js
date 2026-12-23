@@ -72,7 +72,9 @@ test("market status: crypto is always live; equities, futures and FX follow thei
   assert.equal(st("AAPL", "2026-11-24T15:00:00Z"), "OPEN");   // Tue 10:00 ET
   assert.equal(st("AAPL", "2026-11-24T12:00:00Z"), "PRE");    // 07:00 ET
   assert.equal(st("AAPL", "2026-11-24T22:00:00Z"), "AFTER");  // 17:00 ET
-  assert.equal(st("AAPL", "2026-11-25T03:00:00Z"), "CLOSED"); // 22:00 ET
+  assert.equal(st("AAPL", "2026-11-25T01:30:00Z"), "CLOSED"); // 20:30 ET, the daily pause
+  assert.equal(st("AAPL", "2026-11-25T03:00:00Z"), "NIGHT"); // 22:00 ET, overnight session
+  assert.equal(st("AAPL", "2026-11-28T03:00:00Z"), "CLOSED"); // Friday 22:00 ET
   assert.equal(st("ES=F", "2026-11-24T22:30:00Z"), "CLOSED"); // 17:30 ET daily break
   assert.equal(st("ES=F", "2026-11-25T03:00:00Z"), "OPEN");   // 22:00 ET overnight session
   assert.equal(st("ES=F", "2026-11-28T15:00:00Z"), "CLOSED"); // Saturday

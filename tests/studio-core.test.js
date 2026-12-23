@@ -95,3 +95,9 @@ test("navigation loads Studio core before UI and opens the appropriate page",()=
   assert.ok(html.includes('if(t==="studio") t="studio-strategies";'), "old #studio links still work");
   assert.ok(ui.includes('body:JSON.stringify({question:q})'));
 });
+
+test("shock simulator moves each holding by its own beta and says when a beta is assumed", () => {
+  const snap = { rows: [{ symbol: "BND", sector: "Bonds", value: 1000 }, { symbol: "NVDA", sector: "Information Technology", value: 1000 }, { symbol: "NEWCO", sector: "Unclassified", value: 1000 }], unpriced: [] };
+  const r = D.shockPortfolio(snap, { market: -10, betas: { BND: 0.05, NVDA: 1.8, NEWCO: null } }), by = Object.fromEntries(r.rows.map((x) => [x.symbol, x]));
+  assert.ok(Math.abs(by.BND.shockPct + 0.5) < 1e-9); assert.equal(by.NVDA.shockPct, -18); assert.equal(by.NEWCO.shockPct, -10); assert.equal(by.NEWCO.betaKnown, false);
+});

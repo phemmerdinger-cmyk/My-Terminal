@@ -252,13 +252,25 @@
     setTimeout(()=>{if(S.tab==="studio-strategies"&&E.tab==="strategies")runStrategyBatch(5);},350);
   }
 
+  // A year of daily prices gives each holding's sensitivity (beta) to the S&P 500, the same measure Risk & Stress uses.
+  E.beta = {};
+  async function loadBetas(list) {
+    const need = list.filter((s) => !(s in E.beta)); if (!need.length || E.betaBusy) return; E.betaBusy = true;
+    try {
+      const from = isoDay(Date.now() - 370 * 864e5), to = isoDay(Date.now()), spy = await hist("SPY", from, to, "1d");
+      await Promise.all(need.map(async (s) => { E.beta[s] = null; try { const h = await hist(s, from, to, "1d"), a = alignRets({ [s]: h, SPY: spy }, [s, "SPY"]); if (a.rets[0].length >= 60) { const b = FIN.beta(a.rets[0], a.rets[1]); if (Number.isFinite(b)) E.beta[s] = b; } } catch {} }));
+    } catch {} finally { E.betaBusy = false; }
+    renderScenario();
+  }
+  function sectorFor(rows) { const out = { ...E.sec }; for (const h of rows) { const s = h.symbol; out[s] = ETF_SECTOR[s] || (/-USD$/.test(s) ? "Crypto" : out[s] || (S.sectors && S.sectors[s]) || "Unclassified"); } return out; }
   function renderScenario() {
     if (!E.mounted) return;
     const options = portfolios().map((p) => `<option value="${clean(p.id)}"${p.id === (activePf() || {}).id ? " selected" : ""}>${clean(p.name)}</option>`).join("");
     if (byId("mdsPf").innerHTML !== options) byId("mdsPf").innerHTML = options;
     byId("mdsSym").value = E.symbol;
     for (const [k, val] of [["Market",E.market],["Tech",E.tech],["Custom",E.custom]]) { byId("mds"+k).value = val; byId("mds"+k+"Val").textContent = pct(val); }
-    const snap = Core.holdings(activePf(), S.quotes, E.sec), res = Core.shockPortfolio(snap, E);
+    const snap = Core.holdings(activePf(), S.quotes, sectorFor((activePf() || {}).holdings || [])), res = Core.shockPortfolio(snap, { ...E, betas: E.beta });
+    if (E.tab === "scenario" && snap.rows.length) loadBetas(snap.rows.map((r) => r.symbol));
     const out = byId("mdsScenarioOut");
     if (!snap.rows.length) { out.innerHTML = `<p class="mds-empty">No currently priced positions in this portfolio. Add holdings or let prices load.${snap.unpriced.length ? " Missing: " + clean(snap.unpriced.join(", ")) : ""}</p>
       <div class="mds-example-panel"><h4>Illustrative scenario: a 12% market decline</h4><p>A purely hypothetical $10,000 equity portfolio exposed to a uniform −12% shock would lose $1,200 and finish at $8,800. This is an arithmetic example, <b>not</b> your holdings or a market prediction.</p>
@@ -268,8 +280,8 @@
     const curr = (v) => fmt(v);
     out.innerHTML = `<div class="mds-kpis"><div><small>Priced positions</small><strong>${snap.rows.length} / ${snap.totalPositions}</strong></div><div><small>Quoted exposure</small><strong>${curr(res.before)}</strong></div><div><small>Scenario P&amp;L</small><strong class="${res.pnl < 0 ? "mds-down" : "mds-up"}">${curr(res.pnl)}</strong></div><div><small>Scenario return</small><strong class="${res.pnl < 0 ? "mds-down" : "mds-up"}">${pct(res.pct)}</strong></div></div>
       ${res.partial ? `<p class="mds-warning">Partial result — no valid quote for ${clean(res.unpriced.join(", "))}; excluded from totals. This is not the whole portfolio.</p>` : ""}
-      <div class="mds-tablewrap"><table><thead><tr><th>Ticker</th><th>Sector</th><th>Quoted exposure</th><th>Combined shock</th><th>Hypothetical P&amp;L</th></tr></thead><tbody>${res.rows.map((r) => `<tr><td><b>${clean(r.symbol)}</b></td><td>${clean(r.sector)}</td><td>${curr(r.value)}</td><td>${pct(r.shockPct)}</td><td class="${r.pnl < 0 ? "mds-down" : "mds-up"}">${curr(r.pnl)}</td></tr>`).join("")}</tbody></table></div>
-      <p class="mds-caption">Combined shock = broad market + technology add-on (if applicable) + selected ticker add-on, floored at −100%. Other sectors receive only the broad-market shock. This is a deterministic what-if, not a beta forecast or a statistical VaR estimate. Open Risk &amp; stress for the historical models.</p>
+      <div class="mds-tablewrap"><table><thead><tr><th>Ticker</th><th>Sector</th><th>Quoted exposure</th><th>Beta</th><th>Combined shock</th><th>Hypothetical P&amp;L</th></tr></thead><tbody>${res.rows.map((r) => `<tr><td><b>${clean(r.symbol)}</b></td><td>${clean(r.sector)}</td><td>${curr(r.value)}</td><td>${r.betaKnown ? r.beta.toFixed(2) : E.betaBusy ? "…" : "1.00 assumed"}</td><td>${pct(r.shockPct)}</td><td class="${r.pnl < 0 ? "mds-down" : "mds-up"}">${curr(r.pnl)}</td></tr>`).join("")}</tbody></table></div>
+      <p class="mds-caption">Combined shock = broad market × the holding's beta (its past year of daily moves against SPY) + technology add-on (if applicable) + selected ticker add-on, floored at −100%. A bond fund with a beta near zero barely moves. This is a what-if, not a forecast: betas change in a crisis. Open Risk &amp; stress for the historical models.</p>
       <button type="button" class="mds-inline" data-msrisk="1">Open full risk models →</button>`;
     out.querySelector("[data-msrisk]").onclick = () => setTab("risk");
   }

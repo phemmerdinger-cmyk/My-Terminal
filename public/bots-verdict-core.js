@@ -46,7 +46,7 @@
     const races = (entries || []).map(([name, d]) => botRace(name, d)).filter(Boolean);
     const live = races.filter((r) => r.started && r.gap != null);
     if (!live.length) {
-      return { headline: "The race hasn't started yet — the bots make their first trades at the opening bell.", lines: races.map(raceLine), early: true, days: 0 };
+      return { headline: "The race hasn't started yet — no bot has made its first trade.", lines: races.map(raceLine), early: true, days: 0 };
     }
     const n = live.length, up = live.filter((r) => r.ret > 0).length, beat = live.filter((r) => r.gap > 0).length;
     const all = (k) => (k === n ? (n === 1 ? "The bot" : n === 2 ? "Both accounts" : "All " + n + " accounts") : k + " of " + n);
