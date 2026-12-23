@@ -58,7 +58,12 @@
   const dec = (sym, px) => { try { return I.decimals(inst(sym), px); } catch { return 2; } };
   const fpx = (sym, px) => (Number.isFinite(px) ? T.num(px, Math.max(2, dec(sym, px))) : "—");
   const badge = (sym) => { const a = inst(sym).assetClass || "stock", lab = { forex: "FX", crypto: "CRY", future: "FUT", index: "IDX", etf: "ETF", fund: "ETF", option: "OPT", stock: "STK", equity: "STK" }[a] || a.slice(0, 3).toUpperCase(); return `<span class="badge ${esc(a)}">${lab}</span>`; };
-  const cost = () => (S.acct && S.acct.rules ? S.acct.rules.cost : 0.00075);
+  // What a fill costs per side for this stock right now, from how much it normally trades (cost-core.js; the server uses the same rule)
+  const LQ = new Map(); LQ.busy = 0;
+  function cost(sym = S.sym, dollars = 0) {
+    const hit = LQ.get(sym); if (sym && LQ.busy < 3 && (!hit || Date.now() - hit.at > 10 * 60_000)) { LQ.busy++; LQ.set(sym, { at: Date.now(), v: hit && hit.v }); api("/api/liquidity?symbol=" + encodeURIComponent(sym)).then((v) => { if (v && v.cls) { LQ.set(sym, { at: Date.now(), v }); if (S.sym === sym) renderEst(); } }).catch(() => {}).finally(() => { LQ.busy--; }); }
+    const q = S.quotes[sym]; return hit && hit.v ? window.MDCost.rate({ ...hit.v, price: q && q.price, dollars }) : S.acct && S.acct.rules ? S.acct.rules.cost : 0.00075;
+  }
   // the account is in US dollars: foreign quotes convert at the live rate (1 ÷ USDxxx); forex pairs not quoted in USD are view-only
   const curOf = (sym) => { const q = S.quotes[sym]; return q && q.currency && q.currency !== "USD" ? q.currency : null; };
   const usdPer = (cur) => { const m = T.majorOf(cur); if (!m) return 1; const r = S.quotes["USD" + m.ccy + "=X"]; return r && r.price > 0 ? 1 / r.price : null; };
@@ -80,7 +85,11 @@
   let lastAuto = 0;
   const nightNow = () => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", weekday: "short", hour: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value])), h = +p.hour;
     return h >= 20 ? ["Sun", "Mon", "Tue", "Wed", "Thu"].includes(p.weekday) : h < 4 ? ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(p.weekday) : false; };
-  const livePx = T.newestPrice;
+  // The newest real price: the chart's last trade when it is newer than anything on the quote, so the ticket and the chart agree
+  const livePx = (q) => {
+    const c = q && q === S.quotes[S.sym] && !watchedBot && loadedChart?.sym === S.sym && !loadedChart.usd && !curOf(S.sym) && S.candles.length ? S.candles[S.candles.length - 1] : null;
+    return c && c.close > 0 && c.time * 1000 > Math.max(...[q, q.preMarket, q.postMarket, q.overnight].map((x) => (x && x.marketTime) || 0)) ? c.close : T.newestPrice(q);
+  };
   const nightTxt = (q) => { const o = q && q.overnight; if (!o) return ""; const t = new Date(o.marketTime).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
     return `<span class="amb" title="Robinhood 24 Hour Market, last trade ${t} ET${o.fresh ? "" : " (no trade in the last 15 minutes)"}">OVERNIGHT ${fpx(chartSymbol(), o.price)}${o.changePct != null ? ` (${T.pct(o.changePct)})` : ""} · ${t} ET</span>`; };
   // ---- clock + market status
@@ -437,8 +446,8 @@
   function listSyms() { if (S.cat === "★ Favorites") return S.fav; if (S.cat === "Search results" && S.search) return S.search.map((r) => r.symbol); return T.CATALOG[S.cat] || T.CATALOG["US ETFs"]; }
   function renderCats() { $("mCat").innerHTML = cats().map((c) => `<option ${c === S.cat ? "selected" : ""}>${esc(c)}</option>`).join(""); }
   function renderMarkets() {
-    const syms = listSyms(), c = cost();
-    $("mRows").innerHTML = syms.length ? syms.map((s) => { const q = S.quotes[s], ok = q && !q.error && q.price > 0, idx = viewOnly(s), fp = ok && !idx ? T.fillPrices(livePx(q), c) : null;
+    const syms = listSyms();
+    $("mRows").innerHTML = syms.length ? syms.map((s) => { const q = S.quotes[s], ok = q && !q.error && q.price > 0, idx = viewOnly(s), fp = ok && !idx ? T.fillPrices(livePx(q), cost(s)) : null;
       return `<tr data-s="${esc(s)}" class="${s === S.sym ? "on" : ""}" title="${esc((q && q.name) || s)}"><td><span class="ins">${badge(s)}${esc(disp(s))}${curTag(s)}</span></td>
         <td class="down">${fp ? fu(s, fp.sell) : idx ? '<span class="dim">view</span>' : "—"}</td><td class="up">${fp ? fu(s, fp.buy) : idx ? '<span class="dim">only</span>' : "—"}</td>
         <td class="dim">${fp ? fu(s, fp.spread) : "—"}</td><td>${ok ? fu(s, q.dayHigh) : "—"}</td><td class="${ok ? cls(q.changePct) : "dim"}">${ok && q.changePct != null ? T.pct(q.changePct) : "—"}</td></tr>`; }).join("")
@@ -587,9 +596,9 @@
   // The order's size. Risk mode works it out from the stop; the rest is what you typed.
   function sized(act, usd, p) {
     const mult = (p && p.mult) || (I.multiplierOf ? I.multiplierOf(inst(S.sym)) : 1) || 1;
-    if (S.mode !== "risk") return { ...T.estimate({ side: act, mode: S.mode, qty: S.qty, price: usd, cost: cost(), held: p ? p.shares : 0 }), mult };
+    if (S.mode !== "risk") return { ...T.estimate({ side: act, mode: S.mode, qty: S.qty, price: usd, cost: cost(S.sym, S.mode === "amount" ? +S.qty || 0 : (S.mode === "all" ? (p ? p.shares : 0) : +S.qty || 0) * (usd || 0) * mult), held: p ? p.shares : 0 }), mult };
     const r = T.riskSize({ equity: S.acct && S.acct.value, riskPct: S.risk, entry: usd, stop: S.sl.on ? S.sl.px : null, dir: act === "SHORT" ? "short" : "long", cost: cost(), mult, buyingPower: S.acct ? S.acct.buyingPower ?? S.acct.cash : 0, whole: inst(S.sym).assetClass === "future" });
-    return r.ok ? { ok: true, shares: r.shares, value: r.shares * usd, fees: r.shares * usd * cost(), risk: r.risk, capped: r.capped, mult } : { ...r, mult };
+    return r.ok ? { ok: true, shares: r.shares, value: r.shares * usd, fees: r.shares * usd * cost(S.sym, r.shares * usd * mult), risk: r.risk, capped: r.capped, mult } : { ...r, mult };
   }
   // Facts to see before opening a position: size, stop, earnings date, and how closely it moves with what you hold
   const preCache = new Map();
@@ -709,8 +718,8 @@
     if (S.tab === "trades") h = d.trades.length ? `<table><thead><tr><th class="l">Time (ET)</th><th class="l">Action</th><th class="l">Instrument</th><th>Size</th><th>Price</th><th>Amount</th><th class="l">Note</th></tr></thead><tbody>${d.trades.slice(0, 300).map((t) => `<tr><td class="l">${when(t.t)}</td><td class="l ${/BUY|COVER/.test(t.side) ? "up" : /SELL|SHORT/.test(t.side) ? "down" : "dim"}">${esc(t.side)}</td><td class="l"><span class="sym" data-go="${esc(t.sym)}">${esc(disp(t.sym))}</span></td><td>${t.shares != null ? shn(t.shares) : "—"}</td><td>${fpx(t.sym, t.price)}</td><td>${T.usd(t.amount)}</td><td class="l why">${esc(t.auto || t.note || "")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No trades yet.</div>`;
     if (S.tab === "prog") h = progressHtml(d);
     if (S.tab === "bal") { const s = d.stats || {}, ret = d.value / d.startValue - 1, spx = d.spx0 && d.spxNow ? d.spxNow / d.spx0 - 1 : null;
-      h = `<div class="bal">${[["EQUITY", T.usd(d.value)], ["START", T.usd(d.startValue, 0)], ["RETURN", T.pct(ret * 100)], ["S&P 500 SAME DATES", spx != null ? T.pct(spx * 100) : "—"], ["CASH", T.usd(d.cash)], ["BUYING POWER", T.usd(bp)], ["CLOSED TRADES", String(s.closed || 0)], ["WIN RATE", s.winRate != null ? Math.round(s.winRate * 100) + "%" : "—"], ["REALIZED P&L", T.usd(s.realized)], ["COSTS PAID", T.usd((s.costs || 0) + (s.borrow || 0))]].map(([l, v]) => `<div><span>${l}</span><b>${v}</b></div>`).join("")}</div>
-        <div class="rules">Paper money with the bots' rules: fills at a live quote at most ${Math.round(d.rules.maxQuoteAge / 60000)} min old (otherwise the first fresh quote after your order), ${(d.rules.cost * 1e4).toFixed(1)} bps modeled costs per side, no leverage (futures fully cash-backed), shorts reserve 2× their value with a ${(d.rules.borrowYr * 100).toFixed(0)}%/yr borrow fee and an automatic buy-back ${Math.round(d.rules.shortStop * 100)}% above entry. Stops and targets are compared with every live trade and fill at the price after the level is reached, which can be worse than the level.${d.durable ? "" : ' <span class="down">Not saved between server restarts.</span>'}</div>`; }
+      h = `<div class="bal">${[["EQUITY", T.usd(d.value)], ["START", T.usd(d.startValue, 0)], ["RETURN", T.pct(ret * 100)], ["S&P 500 SAME DATES", spx != null ? T.pct(spx * 100) : "—"], ["CASH", T.usd(d.cash)], ["BUYING POWER", T.usd(bp)], ["CLOSED TRADES", String(s.closed || 0)], ["WIN RATE", s.winRate != null ? Math.round(s.winRate * 100) + "%" : "—"], ["REALIZED P&L", T.usd(s.realized)], ["COSTS PAID", T.usd((s.costs || 0) + (s.borrow || 0))], ["DIVIDENDS", T.usd(s.dividends || 0)]].map(([l, v]) => `<div><span>${l}</span><b>${v}</b></div>`).join("")}</div>
+        <div class="rules">Paper money with the bots' rules: fills at a live quote at most ${Math.round(d.rules.maxQuoteAge / 60000)} min old (otherwise the first fresh quote after your order), costs estimated from how much each stock trades (more for thin stocks, large orders and hours outside 9:30–4), no leverage (futures fully cash-backed), shorts reserve 2× their value with a modeled borrow fee (0.5%/yr for heavily traded stocks, up to 30% for thin ones), pay dividends, and an automatic buy-back ${Math.round(d.rules.shortStop * 100)}% above entry. Stops and targets are compared with every live trade and fill at the price after the level is reached, which can be worse than the level.${d.durable ? "" : ' <span class="down">Not saved between server restarts.</span>'}</div>`; }
     $("abody").innerHTML = h;
   }
   function progressHtml(d) {

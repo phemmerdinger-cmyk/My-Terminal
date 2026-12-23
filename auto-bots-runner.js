@@ -5,8 +5,8 @@
 //   every 30 min in every session, plus finished closes at 4:25 PM: the S&P 500 scan. 8-9 PM, while trading pauses: the day's review.
 "use strict";
 const C = require("./auto-bots-core.js"), H = require("./desk-traders-hours.js");
-const BS = require("./bot-size-core.js");
-const { freshBook, value, trade, summarize, guard } = require("./desk-traders-runner.js");
+const BS = require("./bot-size-core.js"), DIV = require("./dividend-core.js");
+const { freshBook, value, trade, summarize, guard, plainBench } = require("./desk-traders-runner.js");
 
 const positive = (x) => Number.isFinite(x) && x > 0;
 const KEEP_NEWS = 200, NEWS_EVERY = 20_000, PLAN_EVERY = 60_000, RESCAN = 30 * 60_000, LAPSE = 5 * 60_000, STALE_ORDER = 10 * 60_000, BAN = 24 * 3600_000, DAY_STOP = 0.03, DAYS = 800, PORT_LIMIT = 0.01, END = 1200;
@@ -17,7 +17,7 @@ const weightsOf = (b) => { const t = value(b); return t > 0 ? Object.fromEntries
 // deps: store; clock() → { day, min, trading, close }; prevSession(day); news() → [{ id, title, link, source, time, tag }];
 // rows() → S&P 500 [symbol, name, sector]; print(sym) → { price, at } newest real trade; quotes(syms) → { SYM: { price, prev } };
 // closes(syms, day) → { SYM: [closes through day] }; liveAll() → { SYM: price } for the whole index
-function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, closes, liveAll = async () => ({}), sizing = false, now = Date.now }) {
+function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, closes, liveAll = async () => ({}), sizing = false, now = Date.now, bench = plainBench }) {
   let state = null, serial = Promise.resolve(), busy = false, fault = null, index = null, indexN = 0;
   const feed = [], seen = new Map(), flow = [], at = { news: 0, plan: 0, scan: 0, scanFail: 0 };
   let scan = { day: null, closes: null, ranking: null, at: null }, newsState = { at: null, error: null, read: 0, matched: 0 };
@@ -29,6 +29,7 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
   const pass = (from, to, what) => { flow.unshift({ t: now(), from, to, what: String(what).slice(0, 160) }); flow.length = Math.min(flow.length, 80); };
   const names = () => { const r = rows(); if (!index || indexN !== r.length) { index = C.companyIndex(r); indexN = r.length; } return index; };
   const sectors = () => Object.fromEntries(names().list.map((x) => [x.sym, x.sector]));
+  const sizeOf = (b) => { const m = bench(b.spx0, b.since, b.equity); return BS.ofBook({ ...b, equity: m.points }, b.start, m.spx0); };
   const session = (t) => H.sessionAt(t);
   const pfs = C.BOTS.filter((b) => b.desk === "portfolio");
 
@@ -106,7 +107,7 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
           const d = !sess ? { no: "Trading is paused" } : b.today && b.today.stopped && b.today.d === t.day ? { no: "Stopped for today after losing 3%" } : C.newsDecision({ read, item, quote: q[read.sym], book: b, now: now(), paused: s.paused, day: t.day });
           if (d.no) result = d.no;
           else {
-            const o = { sym: read.sym, weight: d.exit ? 0 : d.side * C.NEWS.size * guard(b) * (sizing ? BS.ofBook(b, b.start, b.spx0).x : 1), why: `${d.exit ? "Opposite news: " : ""}“${item.title.slice(0, 140)}” (${item.source})`, decidedAt: now(), ref: q[read.sym] ? q[read.sym].price : null, cat: d.exit ? b.positions[read.sym].cat : read.cat, link: item.link };
+            const o = { sym: read.sym, weight: d.exit ? 0 : d.side * C.NEWS.size * guard(b) * (sizing ? sizeOf(b).x : 1), why: `${d.exit ? "Opposite news: " : ""}“${item.title.slice(0, 140)}” (${item.source})`, decidedAt: now(), ref: q[read.sym] ? q[read.sym].price : null, cat: d.exit ? b.positions[read.sym].cat : read.cat, link: item.link };
             b.pending = b.pending.filter((x) => x.sym !== read.sym); b.pending.push(o); c = true; result = d.exit ? "Closing its position" : d.side > 0 ? "Buying" : "Shorting"; pass("news", "news-wire", `${result} ${read.sym}: ${item.title}`);
           }
         }
@@ -178,7 +179,7 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
   async function recordTick(t) {
     const syms = await run((s) => (Object.values(s.books).every((b) => b.equity.at(-1)?.d === t.day) ? null : ["^GSPC", ...new Set(Object.values(s.books).flatMap((b) => Object.keys(b.positions)))]));
     if (!syms) return; const q = await quotes(syms); if (syms.some((s) => !(q[s] && positive(q[s].price)))) return;
-    await update((s) => { for (const b of Object.values(s.books)) { for (const [k, p] of Object.entries(b.positions)) p.mark = q[k].price; if (b.equity.at(-1)?.d !== t.day) b.equity = [...b.equity, { d: t.day, v: +value(b).toFixed(2), s: q["^GSPC"].price, ...(sizing && b === s.books["news-wire"] ? { x: BS.ofBook(b, b.start, b.spx0).x } : {}) }].slice(-DAYS); } return true; });
+    await update((s) => { for (const b of Object.values(s.books)) { for (const [k, p] of Object.entries(b.positions)) p.mark = q[k].price; if (b.equity.at(-1)?.d !== t.day) b.equity = [...b.equity, { d: t.day, v: +value(b).toFixed(2), s: q["^GSPC"].price, ...(sizing && b === s.books["news-wire"] ? { x: sizeOf(b).x } : {}) }].slice(-DAYS); } return true; });
   }
 
   async function tick() {
@@ -222,12 +223,12 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
     try { q = await quotes(["^GSPC", ...new Set(Object.values(s.books).flatMap((b) => Object.keys(b.positions)))]); } catch { /* saved marks, flagged below */ }
     const spx = q["^GSPC"] && positive(q["^GSPC"].price) ? q["^GSPC"].price : null, t = clock(), sess = t.trading ? session(t) : null;
     const traders = C.BOTS.map((bot) => {
-      const b = s.books[bot.id], px = Object.fromEntries(Object.entries(q).map(([k, x]) => [k, x.price])), v = value(b, px), sum = summarize({ id: bot.id, name: bot.name, value: v, start: b.start, spx0: b.spx0, spx, trades: b.fills, closed: b.closed, wins: b.wins, since: b.since });
+      const b = s.books[bot.id], m = bench(b.spx0, b.since, b.equity), px = Object.fromEntries(Object.entries(q).map(([k, x]) => [k, x.price])), v = value(b, px), sum = summarize({ id: bot.id, name: bot.name, value: v, start: b.start, spx0: m.spx0, spx, trades: b.fills, closed: b.closed, wins: b.wins, since: b.since });
       const pos = Object.entries(b.positions).map(([sym, p]) => { const m = positive(px[sym]) ? px[sym] : p.mark; return { sym, shares: +p.shares.toFixed(4), entry: p.entry, price: m, value: p.shares * m, pnl: p.shares * (m - p.entry), weight: v > 0 ? p.shares * m / v : null, safe: C.isSafe(sym), cat: p.cat || null }; }).sort((x, y) => Math.abs(y.value) - Math.abs(x.value));
       const share = bot.stock ? pos.filter((p) => !p.safe).reduce((a, p) => a + p.weight, 0) : null;
       return { ...sum, desk: bot.desk, style: bot.style, summary: bot.summary, rules: bot.rules, caveat: bot.caveat, costBps: bot.cost * 1e4, stockTarget: bot.stock ?? null, stockShare: share, mixRet: bot.stock && sum.spxRet != null ? bot.stock * sum.spxRet : null, link: b.link,
-        profitFactor: b.lost > 0 ? b.won / b.lost : null, costs: +b.costs.toFixed(2), note: b.note, error: b.error, guard: bot.desk === "news" ? guard(b) : 1, size: sizing && bot.desk === "news" ? BS.ofBook(b, b.start, b.spx0) : null, stoppedToday: !!(b.today && b.today.stopped && b.today.d === t.day), stale: pos.some((p) => !positive(px[p.sym])),
-        positions: pos, pending: b.pending.map((o) => ({ sym: o.sym, weight: o.weight, openDay: null, why: o.why })), log: full ? b.trades : b.trades.slice(0, 15), curve: b.equity.map((p) => ({ d: p.d, r: p.v / b.start - 1, s: b.spx0 ? p.s / b.spx0 - 1 : null })).slice(-260) };
+        profitFactor: b.lost > 0 ? b.won / b.lost : null, costs: +b.costs.toFixed(2), dividends: b.divTotal || 0, note: b.note, error: b.error, guard: bot.desk === "news" ? guard(b) : 1, size: sizing && bot.desk === "news" ? sizeOf(b) : null, stoppedToday: !!(b.today && b.today.stopped && b.today.d === t.day), stale: pos.some((p) => !positive(px[p.sym])),
+        positions: pos, pending: b.pending.map((o) => ({ sym: o.sym, weight: o.weight, openDay: null, why: o.why })), log: full ? b.trades : b.trades.slice(0, 15), curve: m.points.map((p) => ({ d: p.d, r: p.v / b.start - 1, s: m.spx0 ? p.s / m.spx0 - 1 : null })).slice(-260) };
     });
     return { at: now(), session: sess ? sess.name : null, traders, fault, flow: flow.slice(0, 40), review: s.review, paused: s.paused,
       scan: { day: scan.day, at: scan.at, live: !!scan.live, scanned: scan.ranking ? scan.ranking.scanned : null, uptrend: scan.ranking ? scan.ranking.rows.length : null, top: scan.ranking ? scan.ranking.rows.slice(0, 15).map(({ sym, sector, r3, r6, vol, rank }) => ({ sym, sector, r3, r6, vol, rank })) : [] }, news: { ...newsState } };
@@ -236,6 +237,10 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
   // symbols whose next trade matters: they get a place on the live price stream
   const watch = () => (state ? [...new Set(Object.values(state.books).flatMap((b) => [...b.pending.map((o) => o.sym), ...Object.keys(b.positions)]))] : []);
   const fills = () => run((s) => Object.fromEntries(C.BOTS.map((b) => [b.id, s.books[b.id].trades.map((x) => ({ t: x.t, sym: x.sym, side: x.side }))])));
-  return { tick, view, latest, link, watch, fills };
+  async function credit(divsOf, today) {
+    const divs = await divsOf(await run((s) => [...new Set(Object.values(s.books).flatMap(DIV.symbolsOf))]));
+    return update((s) => Object.values(s.books).map((b) => DIV.credit(b, { divs, since: b.since, today }).length).some(Boolean));
+  }
+  return { tick, view, latest, link, watch, fills, credit };
 }
 module.exports = { createAutoBots };

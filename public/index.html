@@ -1378,7 +1378,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <link rel="stylesheet" href="/terminal.css?v=9a">
 <link rel="stylesheet" href="/global-globe.css?v=2">
 <link rel="stylesheet" href="/desk-extras.css?v=1">
-<link rel="stylesheet" href="/desk-pages.css?v=1">
+<link rel="stylesheet" href="/desk-pages.css?v=2">
 <link rel="stylesheet" href="/layout.css?v=1">
 </head>
 <body>
@@ -1764,9 +1764,9 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
       <div class="ap-head"><div class="ap-kick">📈 PAPER TRADING EXPERIMENT</div><h1>Trading bots vs. the S&amp;P 500</h1><p class="ap-sub">Fixed rules decide every trade. Paper money only.</p></div>
       <script src="/bots-verdict-core.js?v=4"></script>
       <div class="ap-score"><div class="bot-sw" id="apSwitch"></div><div id="deskTeam" hidden></div><div id="apVs"></div></div>
-      <script defer src="/desk-traders.js?v=3a"></script>
+      <script defer src="/desk-traders.js?v=4a"></script>
       <script defer src="/order-preview-core.js?v=1"></script>
-      <script defer src="/my-trader.js?v=7"></script>
+      <script defer src="/my-trader.js?v=8"></script>
       <div class="ap-tri">
         <div class="apx" id="apBox"><div class="ap-empty"><span class="spin"></span> Loading the experiment…</div></div>
         <aside class="ap-hold" id="apNote"></aside>
@@ -1925,6 +1925,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
     <section id="tab-plan" class="pad fx" hidden></section>
     <section id="tab-calendar" class="pad fx" hidden></section>
     <section id="tab-workspace" class="pad fx" hidden></section>
+    <section id="tab-pastday" class="pad fx" hidden></section>
     <section id="tab-health" class="pad fx" hidden></section>
     <section id="tab-backtest" class="pad fx" hidden></section>
     <section id="tab-quant" class="pad fx" hidden></section>
@@ -1979,7 +1980,7 @@ const STUDIO_ROUTES = {
   "studio-quant": "quant", "studio-ask": "ask",
   "studio-alerts": "alerts", "studio-settings": "settings"
 };
-const TABS = ["news","data","global","macro","research","fin","dcf","portfolio","risk","analysis","nyse","aitrade",...(SHOW_SIGNALS?["signals"]:[]),"health","backtest","quant","journal","screener","plan","calendar","workspace",...Object.keys(STUDIO_ROUTES)];
+const TABS = ["news","data","global","macro","research","fin","dcf","portfolio","risk","analysis","nyse","aitrade",...(SHOW_SIGNALS?["signals"]:[]),"health","backtest","quant","journal","screener","plan","calendar","workspace","pastday",...Object.keys(STUDIO_ROUTES)];
 // Sections → pages. Hash links (#news, #portfolio, #aitrade…) keep working; each section remembers its last page.
 const NAV=[
   ["markets",[["data","Overview"],["calendar","Calendar"],["global","Global Markets"],["news","News"],["nyse","Heatmap"],["analysis","Analysis"],["macro","Macro"],...(SHOW_SIGNALS?[["signals","Signals"]]:[]),["health","Data Health"],["studio-settings","Appearance"]]],
@@ -1989,11 +1990,11 @@ const NAV=[
     ["quant","Quant Lab"],["backtest","Backtest Lab"],["studio-strategies","Strategies"],["studio-quant","Quant Audit"]
   ]],
   ["portfolio",[
-    ["portfolio","My Portfolio"],["plan","Trade Plan"],["risk","Risk & Stress"],["studio-scenario","Shock Simulator"],
+    ["portfolio","My Portfolio"],["plan","Trade Plan"],["pastday","Practice a Past Day"],["risk","Risk & Stress"],["studio-scenario","Shock Simulator"],
     ["studio-alerts","Smart Alerts"],["journal","Decision Journal"],["aitrade","Bots vs S&P 500"]
   ]],
 ];
-const OWNER_PAGES=["health","journal","screener","plan","calendar","workspace"];
+const OWNER_PAGES=["health","journal","screener","plan","calendar","workspace","pastday"];
 const groupOf=t=>(NAV.find(([,pages])=>pages.some(([key])=>key===t))||NAV[0])[0];
 const NAV_LAST={};
 function navSync(t){
@@ -3569,7 +3570,7 @@ function apAnalytics(d){
   return `<div class="bt-card"><h4>Performance analytics <em>run #${d.run} · hypothetical paper trading${few}</em></h4><div class="ap-top">
 
   ${k("Current value",$m(d.value),`total return ${pct(a.totalReturn*100)}`,cls(a.totalReturn))}
-  ${k("vs. S&amp;P 500",a.excessReturn!=null?pct(a.excessReturn*100):"—",`S&amp;P ${a.benchmarkReturn!=null?pct(a.benchmarkReturn*100):"—"} since the first trade (price only, both sides)`,cls(a.excessReturn))}
+  ${k("vs. S&amp;P 500",a.excessReturn!=null?pct(a.excessReturn*100):"—",`S&amp;P ${a.benchmarkReturn!=null?pct(a.benchmarkReturn*100):"—"} since the first trade (dividends counted on both sides)`,cls(a.excessReturn))}
   ${k("Win rate",a.winRate!=null?Math.round(a.winRate*100)+"%":"—",`${n} closed trade${n===1?"":"s"}`)}
   ${k("Average win",a.avgWin!=null?$m(a.avgWin):"—",a.avgWinPct!=null?pct(a.avgWinPct*100)+" per winning trade":"no wins yet","up")}
   ${k("Average loss",a.avgLoss!=null?$m(a.avgLoss):"—",a.avgLossPct!=null?pct(a.avgLossPct*100)+" per losing trade":"no losses yet","down")}
@@ -3798,8 +3799,8 @@ async function apBackup(kind,d){
   const size=x=>(x.trades||[]).length+((x.runs||[]).length*1e4);
   if(bk&&size(bk)>size(d)){ const r=await api(ep,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(bk)}).catch(()=>null); if(r&&r.ok){ toast("🤖 Trading history restored from this browser's backup."); return true; } }
   if(!bk||size(d)>=size(bk)){
-    const raw=kind==="day"?{v:1,run:d.run,runs:d.runs,start:d.start,cash:d.cash,positions:d.rawPositions,orders:d.orders,trades:d.trades,equity:d.equity,intraday:d.intraday,spx0:d.spx0,firstTrade:d.firstTrade,day:d.day,lastBar:d.lastBar,updated:d.updated}
-      :{v:2,run:d.run,runs:d.runs,spx0:d.spx0,firstTrade:d.firstTrade,start:d.start,cash:d.cash,positions:Object.fromEntries(d.positions.map(p=>[p.sym,{shares:p.shares,cost:p.cost,at:p.at,peak:Math.max(p.peak||p.cost,p.price),name:p.name,sleeve:p.sleeve}])),trades:d.trades.map(({since,...t})=>t),equity:d.equity,intraday:d.intraday,recent:d.recent,lastRebalance:d.lastRebalance,lastScan:d.lastScan,updated:d.updated};
+    const raw=kind==="day"?{v:1,run:d.run,runs:d.runs,start:d.start,cash:d.cash,positions:d.rawPositions,orders:d.orders,trades:d.trades,equity:d.equity,intraday:d.intraday,spx0:d.spx0Raw??d.spx0,divs:d.divs,divTotal:d.divTotal,firstTrade:d.firstTrade,day:d.day,lastBar:d.lastBar,updated:d.updated}
+      :{v:2,run:d.run,runs:d.runs,spx0:d.spx0Raw??d.spx0,divs:d.divs,divTotal:d.divTotal,firstTrade:d.firstTrade,start:d.start,cash:d.cash,positions:Object.fromEntries(d.positions.map(p=>[p.sym,{shares:p.shares,cost:p.cost,at:p.at,peak:Math.max(p.peak||p.cost,p.price),name:p.name,sleeve:p.sleeve}])),trades:d.trades.map(({since,...t})=>t),equity:d.equity,intraday:d.intraday,recent:d.recent,lastRebalance:d.lastRebalance,lastScan:d.lastScan,updated:d.updated};
     try{ localStorage.setItem(key,JSON.stringify(raw)); }catch{}
   }
   return false;
@@ -5245,12 +5246,15 @@ $("tab-analysis").addEventListener("click",e=>{ if(e.target.closest("a")) return
 <script src="/journal-core.js?v=1"></script>
 <script src="/desk-extras.js?v=1"></script>
 <script src="/phone-alerts.js?v=1"></script>
-<script src="/auto-bots.js?v=1"></script>
+<script src="/auto-bots.js?v=2"></script>
 <script src="/levels-core.js?v=2"></script>
 <script src="/trade-core.js?v=6"></script>
 <script src="/screen-core.js?v=1"></script>
-<script src="/commands-core.js?v=1"></script>
-<script src="/desk-pages.js?v=1"></script>
+<script src="/commands-core.js?v=2"></script>
+<script src="/desk-pages.js?v=2"></script>
+<script src="/cost-core.js?v=1"></script>
+<script src="/replay-core.js?v=1"></script>
+<script src="/replay.js?v=1"></script>
 <script src="/pf-tools.js?v=1"></script>
 <script>
 /* Heavy tools load on demand (public/lazy-core.js): Quant, Backtest and Studio when their tab opens (setTab),

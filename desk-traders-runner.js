@@ -6,7 +6,7 @@
 // in any session (the 9:30 opening print is the fallback), day traders trade each session separately and end it flat.
 "use strict";
 const R = require("./desk-traders-core.js"), BS = require("./bot-size-core.js");
-const H = require("./desk-traders-hours.js");
+const H = require("./desk-traders-hours.js"), DIV = require("./dividend-core.js");
 const { replay } = require("./desk-traders-replay.js");
 
 const START = R.START, OPEN = R.OPEN, FILL_UNTIL = OPEN + 15, LOG = 200, DAYS = 800;
@@ -14,6 +14,7 @@ const positive = (x) => Number.isFinite(x) && x > 0;
 const freshBook = () => ({ cash: START, positions: {}, pending: [], trades: [], fills: 0, closed: 0, wins: 0, won: 0, lost: 0, costs: 0, equity: [], planned: null, rebalanced: null, note: null, error: null, firstTrade: null });
 const fresh = (now) => ({ v: 1, since: now, spx0: null, books: Object.fromEntries(R.TRADERS.map((t) => [t.id, freshBook()])) });
 
+const plainBench = (spx0, since, points = []) => ({ spx0, points }); // the server passes one that adds the S&P 500's dividends
 const value = (book, prices = {}) => book.cash + Object.entries(book.positions).reduce((a, [s, p]) => a + p.shares * (positive(prices[s]) ? prices[s] : p.mark), 0);
 
 // Loss guards, ours and not part of the published rules: half size once a trader is 10% under its best closing value,
@@ -26,8 +27,8 @@ function guard(book) {
 
 // Move one symbol to `shares` (signed) at reference price px, paying `cost` per side. Realized P&L is after costs.
 function trade(book, sym, shares, px, { cost, at, day, why, extra = {} }) {
-  const step = (delta) => {
-    if (!(Math.abs(delta * px) >= 1)) return;
+  const base = cost, step = (delta) => {
+    if (!(Math.abs(delta * px) >= 1)) return; const cost = Math.max(base, trade.model ? trade.model(sym, px, Math.abs(delta * px)) : 0); // thin stocks and big orders cost more than the flat rate
     const pos = book.positions[sym], held = pos ? pos.shares : 0, closing = held !== 0 && Math.sign(delta) !== Math.sign(held);
     const fill = px * (1 + Math.sign(delta) * cost), fee = Math.abs(delta) * px * cost, side = delta > 0 ? (closing ? "COVER" : "BUY") : (closing ? "SELL" : "SHORT");
     book.cash -= delta * fill; book.costs += fee; book.fills++; if (!book.firstTrade) book.firstTrade = at;
@@ -164,7 +165,7 @@ function planBook(book, t, { day, next, bars, adjusted, highs, at }) {
 // deps: store; clock() → { day, min, trading, close }; nextSession/prevSession(day); minuteBars(sym); halfHours(sym);
 // daily(sym, day) → { bars, adjusted }; longHigh(sym) → { high, through }; quotes(syms) → { SYM: price }; mainTraders()
 function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSession, minuteBars, halfHours, daily, longHigh, quotes, sizing = false, mainTraders = async () => ({}), past = null,
-  nightBars = null, nightReady = async () => false, halfHoursExt = async () => [], live = null }) {
+  bench = plainBench, nightBars = null, nightReady = async () => false, halfHoursExt = async () => [], live = null }) {
   let state = null, serial = Promise.resolve(), ticking = false, lastFault = null;
   const memory = new Map(), dailyCache = new Map();
   const run = (fn) => { const next = serial.then(async () => {
@@ -178,7 +179,8 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
 
   // Day and swing traders earn their size (bot-size-core.js), set after each close. The quant desk's monthly allocations don't
   // trade often enough to be judged that way and always run at full size.
-  const earners = R.TRADERS.filter((t) => t.desk !== "quant").map((t) => t.id), rescale = (s) => { for (const id of earners) s.books[id].scale = BS.ofBook(s.books[id], START, s.spx0).x; };
+  const earners = R.TRADERS.filter((t) => t.desk !== "quant").map((t) => t.id), rescale = (s) => { for (const id of earners) s.books[id].scale = sizeOf(s, s.books[id]).x; };
+  const sizeOf = (s, b) => { const m = bench(s.spx0, s.since, b.equity); return BS.ofBook({ ...b, equity: m.points }, START, m.spx0); };
   async function begin() { // the S&P 500 level every one of the nine is measured from
     if (sizing && await run((s) => earners.some((id) => !s.books[id].scale))) await update((s) => { rescale(s); return true; });
     if (await run((s) => !!s.spx0)) return;
@@ -297,10 +299,10 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
     let px = {}; try { px = await (live || quotes)(["^GSPC", ...new Set(ts.flatMap((t) => Object.keys(s.books[t.id].positions)))]); } catch { /* saved marks are used and flagged */ }
     const spx = positive(px["^GSPC"]) ? px["^GSPC"] : null;
     const traders = ts.map((t) => {
-      const b = s.books[t.id], v = value(b, px), pts = [...b.equity.map((p) => ({ d: p.d, r: p.v / START - 1, s: s.spx0 ? p.s / s.spx0 - 1 : null }))];
-      return { ...summarize({ id: t.id, name: t.name, value: v, start: START, spx0: s.spx0, spx, trades: b.fills, closed: b.closed, wins: b.wins, since: s.since }),
+      const b = s.books[t.id], v = value(b, px), m = bench(s.spx0, s.since, b.equity), pts = m.points.map((p) => ({ d: p.d, r: p.v / START - 1, s: m.spx0 ? p.s / m.spx0 - 1 : null }));
+      return { ...summarize({ id: t.id, name: t.name, value: v, start: START, spx0: m.spx0, spx, trades: b.fills, closed: b.closed, wins: b.wins, since: s.since }),
         style: t.style, summary: t.summary, rules: R.rulesOf(t), published: t.published, source: t.source, url: t.url, caveat: t.caveat, costBps: t.cost * 1e4,
-        profitFactor: b.lost > 0 ? b.won / b.lost : null, costs: +b.costs.toFixed(2), note: b.note, error: b.error, replay: past[t.id] || null, guard: guard(b), size: sizing && t.desk !== "quant" ? BS.ofBook(b, START, s.spx0) : null, stoppedToday: !!(b.today && b.today.stopped && b.today.d === clock().day), stale: Object.keys(b.positions).some((k) => !positive(px[k])),
+        profitFactor: b.lost > 0 ? b.won / b.lost : null, costs: +b.costs.toFixed(2), dividends: b.divTotal || 0, note: b.note, error: b.error, replay: past[t.id] || null, guard: guard(b), size: sizing && t.desk !== "quant" ? sizeOf(s, b) : null, stoppedToday: !!(b.today && b.today.stopped && b.today.d === clock().day), stale: Object.keys(b.positions).some((k) => !positive(px[k])),
         positions: Object.entries(b.positions).map(([sym, p]) => { const m = positive(px[sym]) ? px[sym] : p.mark; return { sym, shares: +p.shares.toFixed(4), entry: p.entry, price: m, value: p.shares * m, pnl: p.shares * (m - p.entry) }; }).sort((a, c) => Math.abs(c.value) - Math.abs(a.value)),
         pending: b.pending.map((o) => ({ sym: o.sym, weight: o.weight, openDay: o.openDay || null, why: o.why })), log: full ? b.trades : b.trades.slice(0, 12), curve: pts.slice(-260) };
     });
@@ -310,7 +312,11 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
   }
   const fills = () => run((s) => Object.fromEntries(R.TRADERS.map((t) => [t.id, s.books[t.id].trades.map((x) => ({ t: x.t, sym: x.sym, side: x.side }))])));
   const held = () => run((s) => [...new Set(Object.values(s.books).flatMap((b) => Object.keys(b.positions)))]); // for live prices
-  return { tick, view, fills, held };
+  async function credit(divsOf, today) { // dividends (dividend-core.js)
+    const divs = await divsOf(await run((s) => [...new Set(Object.values(s.books).flatMap(DIV.symbolsOf))]));
+    return update((s) => Object.values(s.books).map((b) => DIV.credit(b, { divs, since: s.since, today }).length).some(Boolean));
+  }
+  return { tick, view, fills, held, credit };
 }
 
 // Performance as a card shows it: return, the S&P 500 over the same dates, and whether it is making money.
@@ -320,4 +326,4 @@ function summarize({ id, name, value: v, start, spx0, spx, trades, closed, wins,
     status: !trades ? "waiting" : profit >= 0.5 ? "profit" : profit <= -0.5 ? "loss" : "even" };
 }
 
-module.exports = { createDeskTraders, freshBook, value, trade, fillOpen, fillExt, stepDay, planBook, summarize, guard };
+module.exports = { plainBench, createDeskTraders, freshBook, value, trade, fillOpen, fillExt, stepDay, planBook, summarize, guard };

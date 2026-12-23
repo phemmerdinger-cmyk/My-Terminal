@@ -225,10 +225,11 @@
       <div class="bt-card"><h4>House rules <em>the same as the bots, so the race is fair</em></h4><ul class="ap-rules">
         <li><b>$30,000 of paper money</b>, the same start as each bot.</li>
         <li><b>Fills:</b> during regular hours an order fills at a live quote no more than ${Math.round(d.rules.maxQuoteAge / 60000)} minutes old. Otherwise it waits for the first fresh quote <i>after</i> you placed it, so you can't trade on a price you already saw.</li>
-        <li><b>Costs:</b> ${(d.rules.cost * 100).toFixed(3).replace(/0+$/, "")}% of every buy and sell (${(d.rules.cost * 1e4).toFixed(1)} basis points) for the bid-ask spread and slippage, so fills aren't flattering.</li>
+        <li><b>Costs:</b> estimated from how much the stock normally trades. Big names cost very little; thin stocks, large orders and hours outside 9:30–4 cost more. Free data has no live bid and ask, so this is a model.</li>
+        <li><b>Dividends:</b> paid into the account on the ex-dividend day for shares you held the evening before. The S&amp;P 500 comparison includes dividends too.</li>
         <li><b>Long:</b> Buy and Sell, no margin. Fractional shares are allowed when you trade in dollars.</li>
         <li><b>Short:</b> Selling short means selling borrowed shares to bet the price falls; buying them back closes the short. You make money if the price drops and lose if it rises. Each short sets aside twice its value in cash (the sale proceeds plus the same again of yours), so your shorts can't add up to more than your account.</li>
-        <li><b>Short costs and safety:</b> a modeled ${(d.rules.borrowYr * 100).toFixed(0)}% a year borrow fee, charged daily, and an automatic buy-back if a short rises ${Math.round(d.rules.shortStop * 100)}% above your entry. Dividends a real short would owe and hard-to-borrow fees aren't modeled.</li>
+        <li><b>Short costs and safety:</b> a modeled borrow fee of 0.5% a year for heavily traded stocks up to 30% for thinly traded ones, charged daily, and an automatic buy-back if a short rises ${Math.round(d.rules.shortStop * 100)}% above your entry. Shorts also pay the stock's dividends.</li>
         <li>The S&amp;P 500 comparison starts the day of your first trade.</li></ul></div>`;
     if (eq.length >= 2) apWireChart("mtC", lab, ser, pc);
     document.querySelectorAll("[data-mtcancel]").forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api("/api/mytrader/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: b.dataset.mtcancel }) }); MT.msg = "Order cancelled."; } catch (e) { MT.msg = `<span class="down">${esc(e.message)}</span>`; } load(); }));

@@ -3,6 +3,13 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Realism: dividends, costs, shorts, past-day practice (2026-12-22, owner request)
+- **Dividends** (`dividend-core.js`, `divTick` in server.js, every 10 minutes): every paper account is credited on the ex-dividend day for shares held the evening before (from its own trade log); shorts pay. Booked once per symbol and day, back to the account's start; if a trade log no longer reaches that far, nothing is booked. The S&P 500 side uses `benchOf`: older levels are lowered by SPY's dividend yield, stored levels stay raw (`spx0Raw`, point `raw`). Any new S&P comparison must go through `benchOf`.
+- **Costs** (`public/cost-core.js`): half-spread from median daily dollar volume, wider before/after hours and overnight, plus price impact by order size. My Trader pays exactly this; bots pay it or their flat rate, whichever is higher. It is a model: free feeds have no bid and ask. The index-fund orders of the Day and Quant traders keep the flat rate.
+- **My Trader:** a market order fills on the first trade after it was placed unless the price is under 5 s old; orders over 2% of a normal day's volume and shorts of barely traded stocks are refused; borrow fee 0.5-30% a year by liquidity.
+- **Practice a Past Day** (`public/replay.js`, `replay-core.js`, `/api/replay-day`; command PAST): real 1-minute bars (5-minute beyond four weeks), next-bar-open fills, stop counts first when a bar touches both. Results in MDDesk `learning.replays`, apart from My Trader.
+- Not modeled: stock splits while a position is open, taxes, interest on cash, partial fills.
+
 ### Screener, trade plan, portfolio tools, commands, workspace, calendar, option depth (2026-12-22, owner request)
 - **Pages** (`public/desk-pages.js`, owner only): Stock Screener (`screen-core.js`, `/api/screener`), Trade Plan (levels, size, earnings, overlap; opens the Trade Desk ticket filled in through `/trade?sym=&side=&stop=&target=&risk=`), Calendar (`/api/market-calendar`: earnings, ex-dividend days, economic releases, Fed decisions, holidays), Workspace (four panels following one ticker).
 - **Commands** (`commands-core.js`): "AAPL FA", "NVDA OPT", "EQS", "HELP" in the search box. A bare word that is also a ticker opens the ticker first.
@@ -10,7 +17,6 @@ Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phas
 - **Options** (`options-depth-core.js`, `/api/options-depth`): expected move and implied against actual volatility. One reading a day is stored in `iv-history-v1` (3:30-3:55 PM ET, holdings, watchlist and symbols looked up); a rank appears after 20 days.
 - **Filings** (`/api/filing-change`): newest quarter against the same quarter a year earlier. Needs the SEC contact email; tested on sample data only, not yet on a live filing.
 - Practice tickets now price from the newest real trade (`MDTrade.newestPrice`), not the 4 PM close, after hours.
-- Bot results still leave out dividends.
 
 ### Phone alerts and earned bot size (2026-12-22)
 - **Phone alerts:** `/api/push` (owner only), `push-core.js` (Web Push encryption and signing with node:crypto, checked against the RFC 8291 example), `alerts-core.js` (rules), `public/phone-alerts.js` (panel behind 🔔 Alerts). The server checks every 5 s: price alerts, paper stops/targets/waiting orders, 5% moves, clear company news, earnings the day before. Free. Only browsers' own push services are accepted as addresses. iPhone needs the site on the Home Screen. Real delivery has to be confirmed on the owner's device.

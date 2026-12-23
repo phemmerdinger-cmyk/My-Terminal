@@ -34,6 +34,8 @@
 | `levels-core.js` | `MDLevels`: support/resistance zones, volume by price, level breaks, suggested stop/target, buy/sell pressure (`trade.js`) |
 | `trade-overlay.js` | Draws the zones and the draggable entry/stop/target/order lines over the Trade Desk chart |
 | `desk-pages.js` | Screener, trade plan, calendar, workspace, typed commands, option depth and quarterly-change cards (rules in `screen-core.js`, `commands-core.js`) |
+| `replay.js`, `replay-core.js` | Practice a Past Day (`/api/replay-day`) |
+| `cost-core.js`, `../dividend-core.js` | What a fill costs; dividends for every paper account and the S&P 500 (`benchOf`, `divTick` in server.js) |
 | `pf-tools.js`, `pf-tools-core.js` | My Portfolio: share of risk, target weights, return breakdown |
 | `../options-depth-core.js` | Expected move, volatility history, quarterly change, Fed meeting dates (server) |
 | `hq.html` / `hq.js` / `hq-core.js` (desk screens and walls: root `hq-screens-core.js` via `/api/hq/screens`) | Bot HQ, a separate site: desk port 3001 or `MODE=hq` service (`handleHq` in server.js); overview, every bot in depth, agent room, spider, risk & costs |

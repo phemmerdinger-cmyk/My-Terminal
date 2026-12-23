@@ -8,7 +8,9 @@
 // multiplier (ES: $50 per point, options: 100 shares), fill prices snap to the instrument's tick, and futures are fully
 // cash-backed (no leverage) to keep this a plain paper account. Indexes can't be traded directly.
 "use strict";
-const INST = require("./public/instruments-core.js");
+const INST = require("./public/instruments-core.js"), CC = require("./public/cost-core.js");
+// What this order costs per side: from how much the stock trades and which session it is (q.liq, attached by the server).
+const costOf = (q, dollars = 0) => (q && q.liq ? CC.rate({ ...q.liq, price: q.price, dollars }) : COST);
 const START = 30_000, COST = 0.00075, MAX_QUOTE_AGE = 3 * 60_000, BORROW_YR = 0.03, SHORT_STOP = 0.5;
 const SIDES = ["BUY", "SELL", "SHORT", "COVER"], OPENS = { BUY: "long", SHORT: "short" }, CLOSES = { SELL: "long", COVER: "short" };
 const dirOf = (p) => (p && p.dir === "short" ? "short" : "long");
@@ -64,10 +66,18 @@ function validate(st, o) {
 // cash set aside for open shorts: their current value twice (proceeds + the same again of your own money)
 function shortReserve(st, px = {}) { let r = 0; for (const [s, p] of Object.entries(st.positions)) if (dirOf(p) === "short") r += 2 * p.shares * multOf(p) * (Number.isFinite(px[s]) && px[s] > 0 ? px[s] : p.cost); return r; }
 function buyingPower(st, px = {}) { return r2(st.cash - shortReserve(st, px)); }
+// Why an opening order couldn't really happen: too large for how much the stock trades, or no shares to borrow.
+function unreal(ord, q) {
+  if (!OPENS[ord.side] || !q || !q.liq || !(q.price > 0)) return null; const { adv, cls } = q.liq, sym = ord.sym, dollars = ord.amount || (ord.shares || 0) * q.price * INST.multiplierOf(instOf(sym));
+  if (CC.tooBig(dollars, adv)) return `${sym} trades about $${Math.round(adv).toLocaleString("en-US")} on a normal day. This order is more than 2% of that, so it couldn't really fill near this price. Use a smaller size.`;
+  return ord.side === "SHORT" && cls === "stock" && !CC.canShort(adv) ? `${sym} trades so little that a broker would rarely have shares to lend, so it can't be shorted here.` : null;
+}
 // fill one order at quote q (already checked usable). Mutates st; returns the trade or {error}.
 function fill(st, ord, q, now, why = "") {
-  const { side, sym } = ord, pays = side === "BUY" || side === "COVER", inst = instOf(sym), mult = INST.multiplierOf(inst);
-  const px = tickFill(inst, q.price * (pays ? 1 + COST : 1 - COST), pays), unit = px * mult; // cash per share / unit / contract
+  const { side, sym } = ord, pays = side === "BUY" || side === "COVER", inst = instOf(sym), mult = INST.multiplierOf(inst), held0 = st.positions[sym];
+  const dollars = ord.amount || (ord.all ? (held0 ? held0.shares : 0) : ord.shares || 0) * q.price * mult, rate = costOf(q, dollars);
+  const no = unreal(ord, q); if (no) return { error: no };
+  const px = tickFill(inst, q.price * (pays ? 1 + rate : 1 - rate), pays), unit = px * mult; // cash per share / unit / contract
   const rec = (t) => { const x = { id: ++st.seq, t: now, side, sym, price: +px.toFixed(Math.max(2, INST.decimals(inst, px))), quote: q.price, quoteAt: q.marketTime, note: ord.note || "", placedAt: ord.at || now,
     ...(mult !== 1 ? { mult } : {}), ...(q.delayMin > 0 ? { quoteDelayMin: q.delayMin } : {}), ...(why ? { auto: why } : {}), ...t }; st.trades.unshift(x); if (!st.firstTrade) st.firstTrade = now; return x; };
   const size = (n) => (whole(inst) ? Math.floor(n + 1e-9) : r4(n));
@@ -77,9 +87,9 @@ function fill(st, ord, q, now, why = "") {
     const bp = buyingPower(st, { [sym]: q.price }), need = amt; // a buy spends amt; a short adds amt of proceeds but sets aside 2× amt, so either way it uses amt of free cash
     if (need > bp + 0.005) return { error: side === "BUY" ? `Not enough cash: this costs $${r2(amt).toLocaleString("en-US")} and you have $${Math.max(0, bp).toLocaleString("en-US")} free.` : `Not enough free cash to back this short: it needs $${r2(amt).toLocaleString("en-US")} and you have $${Math.max(0, bp).toLocaleString("en-US")} free.` };
     const p = st.positions[sym] || { shares: 0, cost: 0, at: now, dir: OPENS[side], ...(mult !== 1 ? { mult } : {}) };
-    p.cost = (p.cost * p.shares + px * shares) / (p.shares + shares); p.shares = r4(p.shares + shares); st.positions[sym] = p;
+    p.cost = (p.cost * p.shares + px * shares) / (p.shares + shares); p.shares = r4(p.shares + shares); st.positions[sym] = p; if (side === "SHORT" && q.liq && q.liq.cls === "stock") p.borrowYr = CC.borrowYr(q.liq.adv);
     st.cash = r2(st.cash + (side === "BUY" ? -amt : amt));
-    return rec({ shares, amount: r2(amt), cost: r2(shares * mult * q.price * COST) });
+    return rec({ shares, amount: r2(amt), cost: r2(shares * mult * q.price * rate) });
   }
   const p = st.positions[sym]; if (!p || dirOf(p) !== CLOSES[side]) return { error: `You no longer have a ${CLOSES[side]} position in ${sym}.` };
   const m = multOf(p), shares = Math.min(p.shares, ord.all ? p.shares : size(ord.shares != null ? ord.shares : ord.amount / (px * m)));
@@ -87,7 +97,7 @@ function fill(st, ord, q, now, why = "") {
   const amt = shares * px * m, pnl = (side === "SELL" ? px - p.cost : p.cost - px) * shares * m;
   p.shares = r4(p.shares - shares); if (p.shares < 1e-4) delete st.positions[sym];
   st.cash = r2(st.cash + (side === "SELL" ? amt : -amt));
-  return rec({ shares, amount: r2(amt), cost: r2(shares * m * q.price * COST), pnl: r2(pnl), pnlPct: r4(side === "SELL" ? px / p.cost - 1 : 1 - px / p.cost) });
+  return rec({ shares, amount: r2(amt), cost: r2(shares * m * q.price * rate), pnl: r2(pnl), pnlPct: r4(side === "SELL" ? px / p.cost - 1 : 1 - px / p.cost) });
 }
 // The stop / target typed on the ticket must sit on the right side of the price the order is expected to fill at.
 function badBrackets(ord, ref) {
@@ -100,17 +110,18 @@ function badBrackets(ord, ref) {
 function reached(ord, q) {
   if (ord.trigger == null) return true; const pays = ord.side === "BUY" || ord.side === "COVER";
   if (ord.type === "stop") return pays ? q.price >= ord.trigger : q.price <= ord.trigger;
-  const px = tickFill(instOf(ord.sym), q.price * (pays ? 1 + COST : 1 - COST), pays); return pays ? px <= ord.trigger + 1e-9 : px >= ord.trigger - 1e-9;
+  const c = costOf(q), px = tickFill(instOf(ord.sym), q.price * (pays ? 1 + c : 1 - c), pays); return pays ? px <= ord.trigger + 1e-9 : px >= ord.trigger - 1e-9;
 }
 // a filled opening order puts its stop and target on the position in the same step
 function attach(st, ord) { const p = st.positions[ord.sym]; if (!p || !OPENS[ord.side]) return; if (ord.stop != null) p.stop = ord.stop; if (ord.target != null) p.target = ord.target; }
 // place: fills now when the market is open and the quote is fresh; otherwise waits for the first fresh quote after the order.
-function place(st, raw, { now = Date.now(), open = false, quote = null } = {}) {
+function place(st, raw, { now = Date.now(), open = false, quote = null, within = Infinity } = {}) { // within: how old a price may be for an immediate fill
   const v = validate(st, raw); if (!v.ok) return v;
   const ord = { ...v.order, id: "o" + (++st.seq), at: now }, isOpen = isOpenFor(open)(ord.sym);
-  const bad = badBrackets(ord, ord.trigger ?? (quote && quote.price)); if (bad) return { ok: false, error: bad };
-  if (isOpen && usable(quote, now) && reached(ord, quote)) { const t = fill(st, ord, quote, now); return t.error ? { ok: false, error: t.error } : (attach(st, ord), { ok: true, filled: true, trade: t }); }
-  st.pending.push(ord); return { ok: true, filled: false, order: ord, why: ord.trigger != null ? `Waiting for ${ord.sym} to reach ${ord.trigger}. The server watches it even with this page closed.` : isOpen ? "No fresh price right now; it fills at the next fresh quote." : "The market is closed; it fills at the first fresh price after the next open." };
+  const bad = unreal(ord, quote) || badBrackets(ord, ord.trigger ?? (quote && quote.price)); if (bad) return { ok: false, error: bad };
+  const old = isOpen && ord.trigger == null && usable(quote, now) && now - quote.marketTime > within;
+  if (isOpen && !old && usable(quote, now) && reached(ord, quote)) { const t = fill(st, ord, quote, now); return t.error ? { ok: false, error: t.error } : (attach(st, ord), { ok: true, filled: true, trade: t }); }
+  st.pending.push(ord); return { ok: true, filled: false, order: ord, why: ord.trigger != null ? `Waiting for ${ord.sym} to reach ${ord.trigger}. The server watches it even with this page closed.` : old ? "It fills at the next trade, usually within seconds." : isOpen ? "No fresh price right now; it fills at the next fresh quote." : "The market is closed; it fills at the first fresh price after the next open." };
 }
 // called every minute: fill waiting orders with quotes stamped after they were placed, each in its own market's session.
 // open: true/false for every symbol, or a function sym → whether that instrument's market is open now.
@@ -150,7 +161,7 @@ function work(st, quotes, { now = Date.now(), open = false } = {}) {
 // borrow fee on open shorts, charged once per New York day from the short's current value
 function borrow(st, { day, px = {} }) {
   if (st.borrowDay === day) return 0; const prev = st.borrowDay; st.borrowDay = day; if (!prev) return 0;
-  let fee = 0; for (const [s, p] of Object.entries(st.positions)) if (dirOf(p) === "short") fee += p.shares * multOf(p) * (Number.isFinite(px[s]) && px[s] > 0 ? px[s] : p.cost) * BORROW_YR / 360;
+  let fee = 0; for (const [s, p] of Object.entries(st.positions)) if (dirOf(p) === "short") fee += p.shares * multOf(p) * (Number.isFinite(px[s]) && px[s] > 0 ? px[s] : p.cost) * (p.borrowYr ?? BORROW_YR) / 360;
   fee = r2(fee); if (fee > 0) { st.cash = r2(st.cash - fee); st.borrowPaid = r2((st.borrowPaid || 0) + fee); } return fee;
 }
 // Set or clear a position's stop loss and take profit (prices). For a long the stop sits below the current price and the
@@ -227,13 +238,13 @@ function stats(st) {
   const closed = st.trades.filter((t) => (t.side === "SELL" || t.side === "COVER") && Number.isFinite(t.pnl)), w = closed.filter((t) => t.pnl > 0);
   const gw = w.reduce((a, t) => a + t.pnl, 0), gl = -closed.filter((t) => t.pnl <= 0).reduce((a, t) => a + t.pnl, 0);
   return { closed: closed.length, wins: w.length, winRate: closed.length ? w.length / closed.length : null, realized: r2(gw - gl), profitFactor: gl > 0 ? r2(gw / gl) : null,
-    costs: r2(st.trades.reduce((a, t) => a + (t.cost || 0), 0)), borrow: r2(st.borrowPaid || 0), fills: st.trades.filter((t) => SIDES.includes(t.side)).length };
+    costs: r2(st.trades.reduce((a, t) => a + (t.cost || 0), 0)), borrow: r2(st.borrowPaid || 0), dividends: r2(st.divTotal || 0), fills: st.trades.filter((t) => SIDES.includes(t.side)).length };
 }
 // Is anything waiting on the price it has right now? Lets the server look the moment a trade prints instead of once a minute.
-function due(st, priceOf, isDollar = () => true) {
+function due(st, priceOf, isDollar = () => true, timeOf = () => Infinity) {
   for (const [sym, p] of Object.entries(st.positions)) { if ((p.stop == null && p.target == null) || !isDollar(sym)) continue; const x = priceOf(sym); if (!(x > 0)) continue; const long = dirOf(p) === "long";
     if ((p.stop != null && (long ? x <= p.stop : x >= p.stop)) || (p.target != null && (long ? x >= p.target : x <= p.target))) return sym; }
-  for (const o of st.pending) { const x = isDollar(o.sym) ? priceOf(o.sym) : null; if (x > 0 && reached(o, { price: x })) return o.sym; }
+  for (const o of st.pending) { const x = isDollar(o.sym) ? priceOf(o.sym) : null; if (x > 0 && timeOf(o.sym) > (o.at || 0) && reached(o, { price: x })) return o.sym; }
   return null;
 }
 // Where a trader's results come from, in R (1R = what the stop risked). Trades without a stop have no R.
