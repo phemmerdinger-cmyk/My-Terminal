@@ -5,7 +5,7 @@
 // Since 2026-12-22 all nine work the 23-hour day (desk-traders-hours.js): daily traders' orders fill at the first real price
 // in any session (the 9:30 opening print is the fallback), day traders trade each session separately and end it flat.
 "use strict";
-const R = require("./desk-traders-core.js");
+const R = require("./desk-traders-core.js"), BS = require("./bot-size-core.js");
 const H = require("./desk-traders-hours.js");
 const { replay } = require("./desk-traders-replay.js");
 
@@ -132,7 +132,7 @@ function stepDay(book, t, ctx, memory) {
     memory.set(key, m); if (!d) continue;
     if (book.note !== d.why) { book.note = d.why; changed = true; }
     for (const s of t.symbols) {
-      const want = (d.target[s] || 0) * guard(book), have = book.positions[s] ? book.positions[s].shares : 0, queued = book.pending.find((o) => o.sym === s);
+      const want = (d.target[s] || 0) * guard(book) * (book.scale || 1), have = book.positions[s] ? book.positions[s].shares : 0, queued = book.pending.find((o) => o.sym === s);
       if (queued && Math.sign(queued.weight) === Math.sign(want)) continue;
       if (queued) { book.pending = book.pending.filter((o) => o !== queued); changed = true; }
       if (Math.sign(want) !== Math.sign(have)) { book.pending.push({ sym: s, weight: want, why: d.why, decidedAt: now, day, ref: cut[s].length ? cut[s].at(-1).c : null }); changed = true; }
@@ -148,7 +148,7 @@ function planBook(book, t, { day, next, bars, adjusted, highs, at }) {
   const plan = R.planDaily(t.id, { day, bars, adjusted, highs, positions: book.positions, first, monthEnd: monthEnd || (!first && book.rebalanced < prevMonth(day)),
     weights: Object.fromEntries(Object.entries(book.positions).map(([s, p]) => [s, p.shares * p.mark / total])) });
   if (plan.wait) return plan.wait;
-  const size = guard(book); // T-bills are the safe place, so they are never cut
+  const size = guard(book) * (book.scale || 1); // T-bills are the safe place, so they are never cut
   if (size < 1) plan.orders = plan.orders.map((o) => (o.sym === "BIL" ? o : { ...o, weight: o.weight * size }))
     .filter((o) => { const p = book.positions[o.sym]; return !o.weight || !p || Math.abs(o.weight - p.shares * p.mark / total) >= 0.03; });
   for (const [s, x] of Object.entries(plan.stops || {})) if (book.positions[s]) Object.assign(book.positions[s], x);
@@ -163,7 +163,7 @@ function planBook(book, t, { day, next, bars, adjusted, highs, at }) {
 
 // deps: store; clock() → { day, min, trading, close }; nextSession/prevSession(day); minuteBars(sym); halfHours(sym);
 // daily(sym, day) → { bars, adjusted }; longHigh(sym) → { high, through }; quotes(syms) → { SYM: price }; mainTraders()
-function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSession, minuteBars, halfHours, daily, longHigh, quotes, mainTraders = async () => ({}), past = null,
+function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSession, minuteBars, halfHours, daily, longHigh, quotes, sizing = false, mainTraders = async () => ({}), past = null,
   nightBars = null, nightReady = async () => false, halfHoursExt = async () => [], live = null }) {
   let state = null, serial = Promise.resolve(), ticking = false, lastFault = null;
   const memory = new Map(), dailyCache = new Map();
@@ -176,7 +176,11 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
   const of = (desk) => R.TRADERS.filter((t) => t.desk === desk);
   const symsOf = (ts) => [...new Set(ts.flatMap((t) => t.symbols))];
 
+  // Day and swing traders earn their size (bot-size-core.js), set after each close. The quant desk's monthly allocations don't
+  // trade often enough to be judged that way and always run at full size.
+  const earners = R.TRADERS.filter((t) => t.desk !== "quant").map((t) => t.id), rescale = (s) => { for (const id of earners) s.books[id].scale = BS.ofBook(s.books[id], START, s.spx0).x; };
   async function begin() { // the S&P 500 level every one of the nine is measured from
+    if (sizing && await run((s) => earners.some((id) => !s.books[id].scale))) await update((s) => { rescale(s); return true; });
     if (await run((s) => !!s.spx0)) return;
     const px = (await quotes(["^GSPC"]))["^GSPC"]; if (!positive(px)) return;
     await update((s) => { if (s.spx0) return false; s.spx0 = px; s.since = now(); return true; });
@@ -267,7 +271,7 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
     const syms = await run((s) => (Object.values(s.books).every((b) => b.equity.at(-1)?.d === t.day) ? null : ["^GSPC", ...new Set(Object.values(s.books).flatMap((b) => Object.keys(b.positions)))]));
     if (!syms) return;
     const px = await quotes(syms); if (syms.some((s) => !positive(px[s]))) return;
-    await update((s) => { for (const b of Object.values(s.books)) { for (const [k, p] of Object.entries(b.positions)) p.mark = px[k]; if (b.equity.at(-1)?.d !== t.day) b.equity = [...b.equity, { d: t.day, v: +value(b).toFixed(2), s: px["^GSPC"] }].slice(-DAYS); } return true; });
+    await update((s) => { for (const b of Object.values(s.books)) { for (const [k, p] of Object.entries(b.positions)) p.mark = px[k]; if (b.equity.at(-1)?.d !== t.day) b.equity = [...b.equity, { d: t.day, v: +value(b).toFixed(2), s: px["^GSPC"], ...(b.scale ? { x: b.scale } : {}) }].slice(-DAYS); } if (sizing) rescale(s); return true; });
   }
 
   async function tick() {
@@ -296,7 +300,7 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
       const b = s.books[t.id], v = value(b, px), pts = [...b.equity.map((p) => ({ d: p.d, r: p.v / START - 1, s: s.spx0 ? p.s / s.spx0 - 1 : null }))];
       return { ...summarize({ id: t.id, name: t.name, value: v, start: START, spx0: s.spx0, spx, trades: b.fills, closed: b.closed, wins: b.wins, since: s.since }),
         style: t.style, summary: t.summary, rules: R.rulesOf(t), published: t.published, source: t.source, url: t.url, caveat: t.caveat, costBps: t.cost * 1e4,
-        profitFactor: b.lost > 0 ? b.won / b.lost : null, costs: +b.costs.toFixed(2), note: b.note, error: b.error, replay: past[t.id] || null, guard: guard(b), stoppedToday: !!(b.today && b.today.stopped && b.today.d === clock().day), stale: Object.keys(b.positions).some((k) => !positive(px[k])),
+        profitFactor: b.lost > 0 ? b.won / b.lost : null, costs: +b.costs.toFixed(2), note: b.note, error: b.error, replay: past[t.id] || null, guard: guard(b), size: sizing && t.desk !== "quant" ? BS.ofBook(b, START, s.spx0) : null, stoppedToday: !!(b.today && b.today.stopped && b.today.d === clock().day), stale: Object.keys(b.positions).some((k) => !positive(px[k])),
         positions: Object.entries(b.positions).map(([sym, p]) => { const m = positive(px[sym]) ? px[sym] : p.mark; return { sym, shares: +p.shares.toFixed(4), entry: p.entry, price: m, value: p.shares * m, pnl: p.shares * (m - p.entry) }; }).sort((a, c) => Math.abs(c.value) - Math.abs(a.value)),
         pending: b.pending.map((o) => ({ sym: o.sym, weight: o.weight, openDay: o.openDay || null, why: o.why })), log: full ? b.trades : b.trades.slice(0, 12), curve: pts.slice(-260) };
     });

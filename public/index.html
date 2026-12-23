@@ -1375,7 +1375,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <link rel="stylesheet" href="/desk-traders.css?v=2">
 <link rel="stylesheet" href="/quant.css">
 <link rel="stylesheet" href="/orange-theme.css?v=4">
-<link rel="stylesheet" href="/terminal.css?v=9">
+<link rel="stylesheet" href="/terminal.css?v=9a">
 <link rel="stylesheet" href="/global-globe.css?v=2">
 <link rel="stylesheet" href="/desk-extras.css?v=1">
 <link rel="stylesheet" href="/layout.css?v=1">
@@ -1424,7 +1424,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
     <button class="iconbtn" id="briefBtn" type="button" hidden>Morning brief</button>
     <button class="iconbtn" id="syncBtn" title="Sync across your devices">☁ <span id="syncLbl">Sync</span></button>
     <a class="iconbtn no-vo" id="logoutBtn" href="/logout" title="Sign out of your private site">⎋ <span class="tlong">Sign out</span></a>
-    <button class="iconbtn" id="notifBtn" title="Desktop alerts for headlines on your stocks">🔔 Alerts</button>
+    <button class="iconbtn" id="notifBtn" title="Alerts on your phone and computer">🔔 Alerts</button>
   </div>
 </dialog>
 
@@ -1735,7 +1735,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
             <button class="btn">Set</button>
           </form>
             <div class="tbl-wrap"><table id="alertTable"></table></div>
-            <div class="disc">Alerts are checked every 15 seconds while this site is open and pop up on screen when they trigger.</div>
+            <div class="disc">While this site is open, alerts pop up on screen. <button type="button" class="btn ghost" data-open-alerts>Send them to my phone</button></div>
           </div>
         </div>
         <div class="pf-side">
@@ -1762,7 +1762,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
       <div class="ap-head"><div class="ap-kick">📈 PAPER TRADING EXPERIMENT</div><h1>Trading bots vs. the S&amp;P 500</h1><p class="ap-sub">Fixed rules decide every trade. Paper money only.</p></div>
       <script src="/bots-verdict-core.js?v=4"></script>
       <div class="ap-score"><div class="bot-sw" id="apSwitch"></div><div id="deskTeam" hidden></div><div id="apVs"></div></div>
-      <script defer src="/desk-traders.js?v=3"></script>
+      <script defer src="/desk-traders.js?v=3a"></script>
       <script defer src="/order-preview-core.js?v=1"></script>
       <script defer src="/my-trader.js?v=7"></script>
       <div class="ap-tri">
@@ -2279,12 +2279,13 @@ function notify(items){
   if(!S.notif||!items.length||!("Notification" in window)||Notification.permission!=="granted") return;
   items.slice(0,3).forEach(i=>{ const n=new Notification(`${i.tickers.join(", ")} · ${SRC[i.source].name}`,{body:i.title,tag:i.id}); n.onclick=()=>{ window.focus(); if(window.openReader) openReader(i); else window.open(i.link,"_blank"); }; });
 }
-$("notifBtn").onclick=async()=>{
+async function toggleHeadlines(){
   if(!("Notification" in window)) return toast("This browser doesn't support desktop alerts.");
   if(!S.notif && Notification.permission!=="granted"){ const p=await Notification.requestPermission(); if(p!=="granted") return toast("Alerts were blocked in your browser settings."); }
   S.notif=!S.notif; store.set("notif",S.notif); renderNotif();
-};
-function renderNotif(){ $("notifBtn").classList.toggle("on",S.notif); $("notifBtn").textContent=S.notif?"🔔 Alerts on":"🔔 Alerts"; }
+}
+$("notifBtn").onclick=()=>window.openPhoneAlerts?window.openPhoneAlerts():toggleHeadlines();
+function renderNotif(){ $("notifBtn").classList.toggle("on",S.notif); }
 
 /* ---------- shared renders ---------- */
 function renderTape(){
@@ -5231,6 +5232,7 @@ $("tab-analysis").addEventListener("click",e=>{ if(e.target.closest("a")) return
 <script src="/my-day-core.js?v=1"></script>
 <script src="/journal-core.js?v=1"></script>
 <script src="/desk-extras.js?v=1"></script>
+<script src="/phone-alerts.js?v=1"></script>
 <script src="/auto-bots.js?v=1"></script>
 <script>
 /* Heavy tools load on demand (public/lazy-core.js): Quant, Backtest and Studio when their tab opens (setTab),

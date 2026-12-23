@@ -1521,7 +1521,7 @@ const ysFinnhub = new Map(); // sym → last Finnhub trade: ten-second bars use 
 function ysWanted() {
   const want = new Set();
   for (const c of live.clients) if (c.focus) want.add(c.focus);
-  for (const s of [...t10Symbols(), "^GSPC", ...ys.held, ...autoBots.watch()]) if (YS.ok(s)) want.add(s);
+  for (const s of [...t10Symbols(), "^GSPC", ...ys.held, ...autoBots.watch(), ...pushSyms()]) if (YS.ok(s)) want.add(s);
   for (const c of live.clients) for (const s of c.syms) { if (want.size >= ys.MAX) return want; want.add(s); }
   return want;
 }
@@ -1961,6 +1961,12 @@ function us23() {
   return { ...p, open, why: open ? `open (${p.name})` : "overnight trading needs a working Robinhood connection for prices" };
 }
 // Finished daily closes the next decision may use: through today once the close is 25 minutes old, else through yesterday.
+// How much of its normal size each of the two original signal bots has earned (bot-size-core.js).
+const BS = require("./bot-size-core.js");
+function earned(k) {
+  if (process.env.AP_TEST) return { x: 1, name: "Full size", why: "" };
+  const T = k === "swing" ? AP : DT; return BS.ofBook({ closed: k === "day" && T.tally ? T.tally.n || 0 : (T.trades || []).filter((t) => t.pnl != null).length, equity: T.equity }, k === "swing" ? AP_START : DT_START, T.spx0);
+}
 const signalDay = (t) => (t.trading !== false && t.min >= t.close + 25 && nyseDay(t.day) ? adjacentSession(t.day, 1) : nyseDay(t.day) ? t.day : adjacentSession(t.day, 1));
 async function quotes23(syms) { return priced23((await getQuotes(syms)).quotes); }
 async function priced23(quotes) {
@@ -2414,7 +2420,7 @@ function apDecideLegacy(st, sc, opening, pace = { swaps: 1, gap: 0.02 }) {
     for (const x of sc.list) {
       if (held(sl).length >= SLOTS[sl]) break;
       if (!ok(x, sl)) continue;
-      const size = sizeOf(x), amt = Math.min(target * size * CA.sizeFactor(COACH_PLAN, "swing") * CO.sizeFactor(OWNER, "swing"), CO.maxTrade(OWNER, "swing"), st.cash - 5); if (amt < 50) break; // Coach: half size during a losing run; owner size/caps
+      const size = sizeOf(x), amt = Math.min(target * size * earned("swing").x * CA.sizeFactor(COACH_PLAN, "swing") * CO.sizeFactor(OWNER, "swing"), CO.maxTrade(OWNER, "swing"), st.cash - 5); if (amt < 50) break; // Coach: half size during a losing run; owner size/caps
       const thesis = THESIS.atBuy(sc.spiderOff ? { ...x, spider: null } : x, now);
       apTrade(st, "BUY", x.sym, amt / PAPER.paperFill("BUY", x.px, AP_COST), x.px, why(x) + (size !== 1 ? `; sized ${size.toFixed(2)}× an equal slot for its volatility` : ""), x.name, sl, undefined, { size, ...(thesis ? { thesis } : {}) });
     }
@@ -2482,7 +2488,7 @@ function apDecide(st, sc, opening) {
     // the same signal is offered in every session: what was sold since that close isn't bought straight back on it
     if (!process.env.AP_TEST && (st.trades || []).concat(AP.trades).some((y) => y.sym === x.sym && y.side === "SELL" && now - y.t < sinceClose)) continue;
     if (CO.paused(OWNER, "swing") || CO.blocked(OWNER, "swing", x.sym)) continue;
-    const amt = Math.min(target * CO.sizeFactor(OWNER, "swing"), CO.maxTrade(OWNER, "swing"), st.cash - 5); if (amt < 50) break;
+    const amt = Math.min(target * earned("swing").x * CO.sizeFactor(OWNER, "swing"), CO.maxTrade(OWNER, "swing"), st.cash - 5); if (amt < 50) break;
     apTrade(st, "BUY", x.sym, amt / PAPER.paperFill("BUY", x.px, AP_COST), x.px, x.sig.why, x.name, stratKey("swing"));
   }
 }
@@ -2979,7 +2985,7 @@ async function apTick() {
     syms = Object.keys(AP.positions); q = syms.length ? await quotes23(syms) : {};
     const eq = apValueNow(q);
     let spx = null; try { spx = (await quote("^GSPC")).price; } catch {}
-    const pt = { d: m.t.day, v: +eq.toFixed(2), spx };
+    const pt = { d: m.t.day, v: +eq.toFixed(2), spx, x: earned("swing").x };
     // the daily record is compared with the S&P 500, which only has a price 9:30-4, so only that session writes it
     if (!ext) { if (AP.equity.length && AP.equity[AP.equity.length - 1].d === pt.d) AP.equity[AP.equity.length - 1] = pt; else AP.equity.push(pt); }
     if (!AP.intraday.length || AP.intraday[0].d !== m.t.day) AP.intraday = [];
@@ -3562,7 +3568,7 @@ async function dtTick() {
           continue;
         }
         const riskPerShare = idea.stopDistance + last.c * (2 * dtCost() + (side < 0 ? DT_FEE_SHORT : 0));
-        const shares = Math.floor(Math.min(DTC.size(dtEquity(), last.c, idea.stop, DT_PARAMS.riskPct, DT_PILOT.entryGross) * CA.sizeFactor(COACH_PLAN, "day") * CO.sizeFactor(OWNER, "day"), CO.maxTrade(OWNER, "day") / last.c));
+        const shares = Math.floor(Math.min(DTC.size(dtEquity(), last.c, idea.stop, DT_PARAMS.riskPct, DT_PILOT.entryGross) * earned("day").x * CA.sizeFactor(COACH_PLAN, "day") * CO.sizeFactor(OWNER, "day"), CO.maxTrade(OWNER, "day") / last.c));
         const ticket = deskRisk.reserve({ bot: "day", sym, sign: side, shares, price: last.c, riskPerShare,
           integer: true, pilotRoom: dtPilotRoom() });
         if (!ticket.shares) {
@@ -3593,7 +3599,7 @@ async function dtTick() {
     if (DT.started) {
       if (!DT.intraday.length || DT.intraday[0].d !== t.day) DT.intraday = [];
       if (!DT.intraday.length || nowMs - DT.intraday[DT.intraday.length - 1].t >= 5 * 60e3) DT.intraday.push({ d: t.day, t: nowMs, v, spx });
-      const pt = { d: t.day, v, spx }; if (!xs) if (DT.equity.length && DT.equity[DT.equity.length - 1].d === t.day) DT.equity[DT.equity.length - 1] = pt; else DT.equity.push(pt);
+      const pt = { d: t.day, v, spx, x: earned("day").x }; if (!xs) if (DT.equity.length && DT.equity[DT.equity.length - 1].d === t.day) DT.equity[DT.equity.length - 1] = pt; else DT.equity.push(pt);
     }
     // The paper challenge restarts after breaching its configured risk floor.
     if (DT.firstTrade && v < DT_PAPER_FLOOR && !Object.keys(DT.positions).length) {
@@ -4449,6 +4455,7 @@ const deskLive = async (syms) => { // freshest real price for the cards: overnig
     return out;
 };
 const deskTraders = createDeskTraders({
+  sizing: true,
   store: paperStore("desk-traders-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock,
   nightReady: async () => Date.now() - (RH_LOGIN.lastOk || 0) < 10 * 60e3, // a saved login can be dead: only prices that are arriving count (SPY/QQQ are sampled every 20 s)
   nightBars: deskNightBars,
@@ -4486,7 +4493,7 @@ const deskTraders = createDeskTraders({
       await picksLoad(); const lb = await leaderboard(), live = botsLive(), spx = lb.spxNow || (await getQuotes(["^GSPC"])).quotes["^GSPC"]?.price;
       return Object.fromEntries(["swing", "day", "quant"].map((k) => { const T = lb.traders[k], m = SM.find(k, stratKey(k));
         return [k, { id: k, name: T.name, value: T.value, start: T.start, spx0: live[k].spx0, spx, trades: T.trades, closed: T.closed, wins: Math.round((T.winRate || 0) * T.closed), since: T.since,
-          info: { style: m.name, summary: m.summary, rules: m.rules, source: m.source, costs: T.costs, profitFactor: T.profitFactor, note: T.latest } }]; }));
+          info: { style: m.name, summary: m.summary, rules: m.rules, source: m.source, costs: T.costs, profitFactor: T.profitFactor, note: T.latest, size: k === "quant" ? null : earned(k) } }]; }));
     } catch (e) { diagErr("swing", e); return {}; }
   },
 });
@@ -4507,6 +4514,7 @@ async function dailyReturns(syms) {
 }
 const headlines = createHeadlines({ read: async (url) => parseFeed(await get(url, "application/rss+xml, application/xml, text/xml, */*")), symbols: () => SP500.map((r) => r[0].replace(".", "-")) });
 const autoBots = createAutoBots({
+  sizing: true,
   store: paperStore("auto-bots-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock, prevSession: (day) => adjacentSession(day, -1), news: headlines.poll, rows: () => SP500,
   print: async (sym) => { // the newest real trade: the live stream, else the last finished minute (overnight: the owner's Robinhood prints)
     const t = live.last.get(sym), sess = DTH.sessionAt(deskTradeClock()); if (t && Date.now() - t.t < 120_000) return { price: t.p, at: t.t };
@@ -4529,6 +4537,41 @@ const autoBots = createAutoBots({
 });
 if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => { let subs = ""; const go = async () => { if (!onDuty()) return; try { await autoBots.tick(); } catch (e) { console.error("auto bots", e.message); }
   const w = autoBots.watch().join(); if (w !== subs) { subs = w; ysSync(); } }; go(); setInterval(go, 5_000).unref(); }, 40_000).unref();
+// ---- Phone alerts: the server watches prices, the paper account, headlines and earnings all day and sends Web Push
+// messages to the owner's own devices (push-core.js, alerts-core.js). Free: no account, no third-party service of ours.
+const PUSH = require("./push-core.js"), AL = require("./alerts-core.js"), pushStore = paperStore("phone-alerts-v1", { url: UP_URL, token: UP_TOKEN });
+let pushSt = null, pushLoading = null, pushBusy = false; const pushSyms = () => (pushSt && pushSt.subs.length ? [...new Set([...pushSt.rules.alerts.map((a) => a.symbol), ...pushSt.rules.held, ...pushSt.rules.watch])] : []);
+const pushLoad = () => pushLoading ||= pushStore.get("state").then(async (v) => { pushSt = v && v.keys ? v : { keys: PUSH.newKeys(), subs: [], rules: AL.fresh() }; if (!v) await pushStore.set("state", pushSt); return pushSt; }).catch((e) => { pushLoading = null; throw e; });
+const PUSH_SUBJECT = process.env.PUSH_SUBJECT || "https://github.com/phemmerdinger-cmyk/My-Terminal";
+async function pushSend(messages) {
+  const st = await pushLoad(); let sent = 0; const gone = new Set();
+  for (const m of messages.slice(0, 8)) await Promise.all(st.subs.map(async (s) => { try { const r = await PUSH.send(s, m, { keys: st.keys, subject: PUSH_SUBJECT, urgent: m.kind === "price" || m.kind === "trades" }); if (r.ok) sent++; else if (r.gone) gone.add(s.endpoint); else console.error("phone alert refused", r.status); } catch (e) { console.error("phone alert", e.message); } }));
+  if (gone.size) st.subs = st.subs.filter((s) => !gone.has(s.endpoint)); return sent;
+}
+async function pushTick() {
+  if (pushBusy) return; pushBusy = true;
+  try {
+    const st = await pushLoad(); if (!st.subs.length) return;
+    const syms = pushSyms(), t = etParts(), q = syms.length ? await cached("push:q:" + syms.join(), 20_000, () => quotes23(syms)) : {}, now = Date.now(), quotes = {};
+    for (const s of syms) { const x = q[s], tick = live.last.get(s); if (!x || x.error) continue; const pre = x.extSession === "pre" || x.extSession === "night", fresh = tick && now - tick.t < 60_000; quotes[s] = { price: fresh ? tick.p : x.price, at: fresh ? tick.t : x.marketTime, prev: pre && x.lastClose > 0 ? x.lastClose : x.prevClose }; }
+    const mine = [...new Set([...st.rules.held, ...st.rules.watch])], cal = mine.length && t.min >= 900 && t.min < 1320 ? await cached("push:er:" + t.day + mine.join(), 3 * 3600e3, () => earningsCalendar(mine)).catch(() => ({ yours: [] })) : { yours: [] };
+    const before = JSON.stringify(st.rules), book = await mtLoad().catch(() => ({ trades: [] }));
+    const out = AL.check(st.rules, { quotes, trades: (book.trades || []).slice(0, 40), news: autoBots.latest(80).items, earnings: cal.yours, now, day: t.day, min: t.min, next: adjacentSession(t.day, 1) });
+    if (JSON.stringify(st.rules) !== before) await pushStore.set("state", st); // remembered before sending, so a restart never repeats an alert
+    const n = st.subs.length; if (out.length) await pushSend(out); if (st.subs.length !== n) await pushStore.set("state", st);
+  } finally { pushBusy = false; }
+}
+async function pushApi(b) {
+  const st = await pushLoad();
+  if (b && b.action === "subscribe") { const s = PUSH.validSub(b.sub); if (!s) throw new Error("This browser's alert address isn't supported."); st.subs = [...st.subs.filter((x) => x.endpoint !== s.endpoint), { ...s, name: String(b.name || "Device").slice(0, 40), at: Date.now() }].slice(-6); }
+  else if (b && b.action === "unsubscribe") st.subs = st.subs.filter((x) => x.endpoint !== b.endpoint);
+  else if (b && b.action === "sync") AL.sync(st.rules, b);
+  else if (b && b.action === "test") return { ok: true, sent: await pushSend([{ kind: "trades", title: "Market Desk alerts work", body: "You'll get price alerts, paper-trade fills and news here.", url: "/", tag: "test" }]) };
+  else if (b) throw new Error("Unknown action");
+  if (b) { await pushStore.set("state", st); ysSync(); }
+  return { publicKey: st.keys.publicKey, devices: st.subs.map((s) => ({ name: s.name, at: s.at, id: s.endpoint.slice(-12) })), prefs: st.rules.prefs, kinds: AL.KINDS, hits: st.rules.hits, log: st.rules.log.slice(0, 15), watching: pushSyms().length, waiting: st.rules.alerts.length };
+}
+if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => setInterval(() => { if (onDuty()) pushTick().catch((e) => console.error("phone alerts", e.message)); }, 5_000).unref(), 30_000).unref();
 // ---- Bot HQ screens: what each trader last read, the chart it is judging and its own log (hq-screens-core.js). Owner only.
 const HQS = require("./hq-screens-core.js");
 async function hqScreens() {
@@ -5792,6 +5835,11 @@ async function handle(req, res) {
       if (u.pathname === "/api/sec-contact") { // owner-only (not public): the contact SEC EDGAR asks for
         if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 405, { error: "Use Data Health to set this." });
         const r = await secContact(await readBody(req, 2000).catch(() => null)); return send(res, r.ok ? 200 : 400, r);
+      }
+      if (u.pathname === "/api/push") { // owner-only (not public): phone alerts
+        if (req.method === "GET") return send(res, 200, await pushApi());
+        if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 405, { error: "Use the Alerts panel." });
+        try { return send(res, 200, await pushApi((await readBody(req, 60_000).catch(() => null)) || { action: "" })); } catch (e) { return send(res, 400, { error: String(e.message || e) }); }
       }
       if (u.pathname === "/api/system/health") return send(res, 200, await systemHealth()); // owner-only (not public)
       if (u.pathname === "/api/pub/macro") return send(res, 200, await macroData());

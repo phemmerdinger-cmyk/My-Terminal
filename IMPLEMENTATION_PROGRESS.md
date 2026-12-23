@@ -3,6 +3,10 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Phone alerts and earned bot size (2026-12-22)
+- **Phone alerts:** `/api/push` (owner only), `push-core.js` (Web Push encryption and signing with node:crypto, checked against the RFC 8291 example), `alerts-core.js` (rules), `public/phone-alerts.js` (panel behind 🔔 Alerts). The server checks every 5 s: price alerts, paper stops/targets/waiting orders, 5% moves, clear company news, earnings the day before. Free. Only browsers' own push services are accepted as addresses. iPhone needs the site on the Home Screen. Real delivery has to be confirmed on the owner's device.
+- **Bot size** (`bot-size-core.js`): day, swing and news bots start at half size; 75% after 20 closed trades and full after 40 if ahead of the S&P 500 (held at the bot's own size) and profitable after costs; a quarter while behind. Portfolio bots and the monthly quant desk are not scaled.
+
 ### Trade Desk rebuilt for practice (2026-12-22, owner request)
 - **Levels** (`public/levels-core.js`): shaded support and resistance zones from today's minutes, five days and six months, with how often the price turned there, plus yesterday's and today's high/low/close. A turn counts only if the price then left by two typical bars. Volume by price is optional. Crypto shows real waiting orders from Coinbase (`GET /api/depth`); no free source has that for stocks and the site says so.
 - **Speed:** one-second candles, drawn trade by trade from `event: tape` on `/api/stream` (every 100 ms, owner's open symbol only), a live trade list and a last-minute buying share. For stocks that share is inferred from price direction.
