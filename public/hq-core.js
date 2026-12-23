@@ -24,7 +24,7 @@
       .concat(((j.pending && j.pending.orders) || []).map((o) => ({ side: o.side, sym: o.sym, amount: null, why: o.why, when: "waiting for a fresh quote" })))
       : kind === "quant" ? ((j.pending && j.pending.orders) || []).map((o) => ({ side: o.side, sym: o.sym, amount: num(o.shares) && num(o.referencePrice) ? o.shares * o.referencePrice : null, why: j.pending.why, when: "next open" }))
       : Object.entries(j.entries || {}).map(([sym, f]) => ({ side: f.side > 0 ? "BUY" : "SHORT", sym, amount: null, why: "approved entry waiting for its bar", when: "next bar" }));
-    const positions = (j.positions || []).map((p) => ({ sym: p.sym, value: num(p.value), pnl: num(p.pnl), weight: num(p.weight), note: p.setup || p.name || null }));
+    const positions = (j.positions || []).map((p) => ({ sym: p.sym, value: num(p.value), pnl: num(p.pnl), weight: num(p.weight), note: p.setup || p.name || null, short: p.dir === "short" || p.shares < 0 }));
     const value = num(j.value) ?? (eq.length ? eq[eq.length - 1].v : start);
     return { id: kind, name, group: "main", value, start, ret: value / start - 1, benchRet: b0 && bNow ? bNow / b0 - 1 : null,
       equity: eq, positions, trades, plans, status: j.status || (j.marketOpen ? "Trading live" : "Market closed"),
@@ -39,9 +39,9 @@
 
   // the nine desk traders (/api/desk-traders); equity comes from its return curve against the S&P over the same dates
   function fromDesk(desk, j) {
-    return ((j && j.traders) || []).filter((t) => !t.main).map((t) => ({ id: t.id, name: t.name, group: "desk", desk, value: num(t.value), start: num(t.start) || 30000, ret: num(t.ret), benchRet: num(t.spxRet),
+    return ((j && j.traders) || []).filter((t) => !t.main).map((t) => ({ id: t.id, name: t.name, group: "desk", desk: desk || t.desk, value: num(t.value), start: num(t.start) || 30000, ret: num(t.ret), benchRet: num(t.spxRet),
       equity: (t.curve || []).filter((p) => num(p.r) != null).map((p) => ({ d: p.d, v: t.start * (1 + p.r), b: num(p.s) == null ? null : 1 + p.s })),
-      positions: (t.positions || []).map((p) => ({ sym: p.sym, value: num(p.value), pnl: num(p.pnl), weight: null, note: p.shares < 0 ? "short" : null })),
+      positions: (t.positions || []).map((p) => ({ sym: p.sym, value: num(p.value), pnl: num(p.pnl), weight: null, note: p.shares < 0 ? "short" : null, short: p.shares < 0 })),
       trades: (t.log || []).map((x) => ({ t: num(x.t), side: x.side, sym: x.sym, shares: num(x.shares), price: num(x.price), pnl: num(x.pnl), why: x.why || "", cost: num(x.cost) })),
       plans: (t.pending || []).map((o) => ({ side: o.weight === 0 ? "EXIT" : o.weight < 0 ? "SHORT" : "BUY", sym: o.sym, amount: null, why: o.why, when: o.openDay ? "next real price in its limit, or the open" : "next price" })),
       fills: num(t.trades), status: t.error || t.note || (t.trades ? "Running" : "No trades yet"), detail: t.style || null, costs: num(t.costs), guard: num(t.guard) ?? 1, stoppedToday: !!t.stoppedToday, stale: !!t.stale, error: t.error || null }));
@@ -49,7 +49,7 @@
   const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
   // ---- the scoreboard: every bot on one line, best lead over the S&P 500 first; bots that never traded go last
   function board(bots, now = Date.now()) {
-    const today = DAY.format(now), deskOf = { swing: "Swing", day: "Day", quant: "Quant" };
+    const today = DAY.format(now), deskOf = { swing: "Swing", day: "Day", quant: "Quant", news: "News", portfolio: "Portfolio" };
     const rows = bots.filter((b) => b.group !== "lab").map((b) => { const started = (b.fills ?? b.trades.length) > 0, pnl = b.value != null ? b.value - b.start : null;
       return { id: b.id, name: b.name, desk: deskOf[b.desk || b.id] || "", main: b.group === "main", started, value: b.value, pnl, ret: b.ret, bench: b.benchRet, lead: started && b.ret != null && b.benchRet != null ? b.ret - b.benchRet : null,
         open: b.positions.length, today: b.trades.filter((t) => t.t && /^(BUY|SELL|SHORT|COVER)$/.test(t.side) && DAY.format(t.t) === today).length, status: b.status,
@@ -89,6 +89,47 @@
     for (const f of ((doctor && doctor.findings) || []).filter((x) => x.fix !== "auto").slice(0, 5)) add("med", f.fix === "code" ? "Needs a code fix" : "System check", String(f.text).slice(0, 260));
     if (sys && sys.config && sys.config.fredKey === false) add("info", "Some economic data is missing", "GDP, core PCE and credit spreads need a free FRED_API_KEY on the server.");
     return out.sort((a, b) => RANK[a.level] - RANK[b.level]);
+  }
+
+  // ---- the bot map: who gives what to whom (only links the server code really has), and events that crossed them
+  const LINKS = [["prices", "*", "live prices"], ["headlines", "news-wire", "company headlines"], ["headlines", "pf-aggressive", "bad news on a holding"], ["headlines", "pf-average", "bad news on a holding"], ["headlines", "pf-safety", "bad news on a holding"],
+    ["research", "swing", "red flags before a buy"], ["research", "quant", "market stress"], ["scan", "pf-aggressive", "ranked stocks"], ["scan", "pf-average", "ranked stocks"], ["scan", "pf-safety", "ranked stocks"],
+    ...["swing", "day", "quant"].flatMap((b) => [["risk", b, "size limits and loss stops"], ["coach", b, "rule fixes"]]), ...["news-wire", "pf-aggressive", "pf-average", "pf-safety"].map((b) => ["review", b, "nightly review"])];
+  const linksFor = (bots) => LINKS.flatMap(([from, to, what]) => (to === "*" ? bots.map((b) => ({ from, to: b.id, what })) : bots.some((b) => b.id === to) ? [{ from, to, what }] : []));
+  function mapEvents({ bots = [], auto, swing } = {}, now = Date.now(), span = 24 * 3600e3) {
+    const out = [], from = { news: "headlines", scan: "scan", review: "review" };
+    for (const e of (auto && auto.flow) || []) if (from[e.from]) out.push({ t: e.t, from: from[e.from], to: e.to, what: e.what });
+    for (const b of bots) for (const x of b.trades) if (/^(BUY|SELL|SHORT|COVER)$/.test(x.side)) out.push({ t: x.t, from: "prices", to: b.id, what: `${x.side} ${x.sym}${x.price != null ? ` at $${x.price.toFixed(2)}` : ""}`, trade: true });
+    for (const c of (swing && swing.teamwork && swing.teamwork.checks) || []) out.push({ t: c.t, from: "research", to: "swing", what: `${c.verdict === "veto" ? "Blocked" : "Warned about"} ${c.sym}: ${c.note}` });
+    return out.filter((e) => e.t && e.t <= now + 60e3 && now - e.t < span).sort((a, b) => b.t - a.t).slice(0, 80);
+  }
+  // ---- how alike two bots are. With 10 or more shared days: their accounts' own daily returns. Before that: what they hold
+  // today, run over past daily prices (an estimate, labelled so). history: { days, r: { SYM: [daily return or null] } }
+  function pearson(a, b, min) {
+    const p = a.map((x, i) => [x, b[i]]).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)), n = p.length; if (n < min) return null;
+    const mx = p.reduce((s, q) => s + q[0], 0) / n, my = p.reduce((s, q) => s + q[1], 0) / n; let xy = 0, xx = 0, yy = 0;
+    for (const [x, y] of p) { xy += (x - mx) * (y - my); xx += (x - mx) ** 2; yy += (y - my) ** 2; }
+    return xx > 1e-12 && yy > 1e-12 ? Math.max(-1, Math.min(1, xy / Math.sqrt(xx * yy))) : null;
+  }
+  function correlations(bots, history = null) {
+    const own = bots.map((b) => { const m = new Map(), e = [...new Map(b.equity.map((p) => [p.d, p.v])).entries()]; for (let i = 1; i < e.length; i++) if (e[i - 1][1] > 0) m.set(e[i][0], e[i][1] / e[i - 1][1] - 1); return m; });
+    const held = bots.map((b) => { if (!history || !b.positions.length) return null; let all = 0, known = 0; const parts = [];
+      for (const p of b.positions) { const v = Math.abs(p.value || 0), r = history.r[p.sym]; all += v; if (r && v) { known += v; parts.push([p.short ? -v : v, r]); } }
+      return all > 0 && known >= all * 0.8 ? history.days.map((_, i) => parts.every(([, r]) => Number.isFinite(r[i])) ? parts.reduce((s, [v, r]) => s + v * r[i], 0) / known : null) : null; });
+    const cell = (i, j) => {
+      const days = [...own[i].keys()].filter((d) => own[j].has(d)), real = days.length >= 10 ? pearson(days.map((d) => own[i].get(d)), days.map((d) => own[j].get(d)), 10) : null;
+      if (real != null) return { r: real, by: "returns", n: days.length };
+      const est = held[i] && held[j] ? pearson(held[i], held[j], 30) : null; if (est != null) return { r: est, by: "holdings" };
+      return { r: null, by: null, why: !bots[i].positions.length || !bots[j].positions.length ? "in cash" : "not enough price history" };
+    };
+    return bots.map((_, i) => bots.map((__, j) => (i === j ? { r: 1, by: "self" } : i < j ? cell(i, j) : null))).map((row, i, m) => row.map((x, j) => x || m[j][i]));
+  }
+  // Move labels up until none covers another. boxes: [{ x (centre), y (top), w, h }], front ones first; returns new tops.
+  function spread(boxes, gap = 4) {
+    const placed = [];
+    return boxes.map((b) => { let y = b.y, hit = true, n = 0;
+      while (hit && n++ < 60) { hit = false; for (const q of placed) if (Math.abs(q.x - b.x) < (q.w + b.w) / 2 + gap && y < q.y + q.h + gap && y + b.h + gap > q.y) { y = q.y - b.h - gap; hit = true; } }
+      placed.push({ ...b, y }); return y; });
   }
 
   // ---- breakdowns
@@ -179,5 +220,5 @@
   // the five toughness checks as dots (true / false / null = not run)
   const dots = (t) => (t && Array.isArray(t.checks) ? t.checks.map((c) => !!c.ok) : [null, null, null, null, null]);
 
-  return { fromDesk, board, attention, fromMain, fromLab, drawdowns, monthly, whenItWorks, stats, pipeline, feed, WEEKDAYS, buckets, sourceCounts, SOURCES, flowPulses, fan, dots };
+  return { linksFor, mapEvents, correlations, spread, fromDesk, board, attention, fromMain, fromLab, drawdowns, monthly, whenItWorks, stats, pipeline, feed, WEEKDAYS, buckets, sourceCounts, SOURCES, flowPulses, fan, dots };
 });

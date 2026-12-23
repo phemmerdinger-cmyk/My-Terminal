@@ -17,7 +17,7 @@
 
   // ---------------------------------------------------------------- canvas helpers
   function setup(cv) {
-    if (!cv) return null; const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 1.5); // sharper than 1.5× costs a lot of drawing for little gain if (!r.width || !r.height) return null;
+    if (!cv) return null; const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 1.5); /* sharper than 1.5× costs a lot of drawing for little gain */ if (!r.width || !r.height) return null;
     if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
     const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height); return { c, w: r.width, hh: r.height };
   }
@@ -48,7 +48,7 @@
     document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
     document.body.classList.toggle("home", v === "globe");
     $("backbar").hidden = v === "board" || v === "globe";
-    $("crumb").textContent = ({ globe: "Globe", overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", room: "Inside the globe", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
+    $("crumb").textContent = ({ globe: "Globe", overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", map: "Bot map", room: "Inside the globe", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
     try { history.replaceState(null, "", "#" + v + (v === "bot" && D.botId ? "/" + D.botId : "")); } catch {}
     render();
     if (isFlowView(v)) loadFlow();
@@ -57,18 +57,18 @@
 
   // ---------------------------------------------------------------- data
   async function loadBots() {
-    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor", "hq/desk-work", "desk-traders?desk=swing&full=1", "desk-traders?desk=day&full=1", "desk-traders?desk=quant&full=1", "robinhood", "mytrader", "hq/flow"];
+    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor", "hq/desk-work", "desk-traders?desk=swing&full=1", "desk-traders?desk=day&full=1", "desk-traders?desk=quant&full=1", "robinhood", "mytrader", "hq/flow", "auto-bots?full=1"];
     // what moves with prices is asked for every 10 seconds, the rest every 30
-    const fast = new Set([0, 1, 2, 11, 12, 13, 14, 15]), all = !D.loadedAt || Date.now() - (D.fullAt || 0) > 28_000; if (all) D.fullAt = Date.now();
+    const fast = new Set([0, 1, 2, 11, 12, 13, 14, 15, 17]), all = !D.loadedAt || Date.now() - (D.fullAt || 0) > 28_000; if (all) D.fullAt = Date.now();
     const res = await Promise.allSettled(names.map((n, i) => (all || fast.has(i) ? get("/api/" + n) : Promise.reject({ skip: true }))));
     // a request that fails (e.g. while the public server restarts after an update) keeps the last good answer
-    const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor", "work", "dSwing", "dDay", "dQuant", "rh", "my", "flow"], prev = D.raw || {};
+    const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor", "work", "dSwing", "dDay", "dQuant", "rh", "my", "flow", "auto"], prev = D.raw || {};
     const v = (i) => (res[i].status === "fulfilled" ? res[i].value : prev[keys[i]] || null);
-    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: v(10), dSwing: v(11), dDay: v(12), dQuant: v(13), rh: v(14), my: v(15), flow: v(16) };
-    D.failed = [[0, "Swing bot"], [1, "Day trader"], [2, "Quant trader"], [11, "swing desk"], [12, "day desk"], [13, "quant desk"]].filter(([i]) => res[i].status === "rejected").map(([, n]) => n); D.loadedAt = Date.now();
+    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: v(10), dSwing: v(11), dDay: v(12), dQuant: v(13), rh: v(14), my: v(15), flow: v(16), auto: v(17) };
+    D.failed = [[0, "Swing bot"], [1, "Day trader"], [2, "Quant trader"], [11, "swing desk"], [12, "day desk"], [13, "quant desk"], [17, "news and portfolio bots"]].filter(([i]) => res[i].status === "rejected").map(([, n]) => n); D.loadedAt = Date.now();
     const bad = res.filter((r) => r.status === "rejected" && !r.reason?.skip);
     $("errBox").innerHTML = bad.length === names.length ? `<div class="err">Bot HQ can't reach the bots (${h(bad[0].reason && bad[0].reason.message)}). Keep Market Desk running, or sign in.</div>` : "";
-    D.bots = [C.fromMain("swing", D.raw.swing), C.fromMain("day", D.raw.day), C.fromMain("quant", D.raw.quant), ...C.fromDesk("swing", D.raw.dSwing), ...C.fromDesk("day", D.raw.dDay), ...C.fromDesk("quant", D.raw.dQuant), ...C.fromLab(D.raw.lab)].filter(Boolean);
+    D.bots = [C.fromMain("swing", D.raw.swing), C.fromMain("day", D.raw.day), C.fromMain("quant", D.raw.quant), ...C.fromDesk("swing", D.raw.dSwing), ...C.fromDesk("day", D.raw.dDay), ...C.fromDesk("quant", D.raw.dQuant), ...C.fromDesk(null, D.raw.auto), ...C.fromLab(D.raw.lab)].filter(Boolean);
     render();
   }
   // ---- chat with the Coach (VP of Finance): plain-English instructions the bots obey (coach-orders-core.js on the server)
@@ -284,6 +284,7 @@
     else if (D.view === "research") research();
     else if (D.view === "strategies" && !light) strategies();
     else if (D.view === "rules" && !light) rule();
+    else if (D.view === "map") mapView();
     else if (D.view === "room") agentCard();
     else if (D.view === "paper" && !light) paper();
     else if (D.view === "decisions" && !light) declog();
@@ -294,13 +295,13 @@
   // ---------------------------------------------------------------- SCOREBOARD (home): every bot, and what needs you
   function boardView() {
     const el = $("board"), had = D.bots.length; if (!had && !D.loadedAt) { el.innerHTML = '<div class="empty" role="status">Loading the bots…</div>'; return; }
-    const s = C.board(D.bots), desks = { swing: D.raw.dSwing, day: D.raw.dDay, quant: D.raw.dQuant };
+    const s = C.board(D.bots), desks = { swing: D.raw.dSwing, day: D.raw.dDay, quant: D.raw.dQuant, "news and portfolio": D.raw.auto };
     const att = C.attention({ rh: D.raw.rh, desks, bots: D.bots.filter((b) => b.group === "desk"), my: D.raw.my, sys: D.raw.sys, doctor: D.raw.doctor, failed: D.failed || [] });
     const sess = (D.raw.dDay && D.raw.dDay.session) || null, pts = (x) => (x == null ? "—" : `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(2)}`);
     const flow = D.raw.flow, out = (k) => { const x = flow && (flow.outputs || []).find((y) => y.key === k); return x ? x.count : null; }, read = flow ? (flow.inputs || []).reduce((a, x) => a + (x.count || 0), 0) : null, glob = flow && (flow.inputs || []).find((x) => x.key === "global");
     const link = (g) => !g ? "" : g.url ? `<br><a href="${h(g.url)}">${h(g.label)}</a>` : `<br><button type="button" data-go="${h(g.view || "")}" data-gb="${h(g.bot || "")}">${h(g.label || "See this bot")}</button>`;
     const html = `<div class="bd-h"><div><h1>${s.ahead} of ${s.judged} bots ahead of the S&amp;P 500</h1><p>${s.profitable} of ${s.started} making money${s.total > s.started ? ` · ${s.total - s.started} haven't traded yet` : ""} · combined ${money(s.pnl)} on paper · ${s.open} open position${s.open === 1 ? "" : "s"} · ${s.today} trade${s.today === 1 ? "" : "s"} today${sess ? ` · ${h(sess)} session` : ""}</p></div>
-      <div class="bd-nav">${[["globe", "Globe"], ["overview", "Overview"], ["strategies", "Strategies"], ["room", "Agents"], ["research", "Research"], ["paper", "Positions"], ["decisions", "Decisions"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]].map(([v, l]) => `<button type="button" data-go="${v}">${l}</button>`).join("")}</div></div>
+      <div class="bd-nav">${[["globe", "Globe"], ["overview", "Overview"], ["strategies", "Strategies"], ["map", "Bot map"], ["room", "Agents"], ["research", "Research"], ["paper", "Positions"], ["decisions", "Decisions"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]].map(([v, l]) => `<button type="button" data-go="${v}">${l}</button>`).join("")}</div></div>
       <div class="bd-g"><div class="card"><div class="ch">Scoreboard <em>· best lead first · paper money, after modeled costs</em></div><div class="bd-t"><table><thead><tr><th>BOT</th><th class="opt">DESK</th><th>PROFIT</th><th>RETURN</th><th class="opt">S&amp;P, SAME DATES</th><th title="Percentage points ahead of the S&amp;P 500">LEAD</th><th class="opt">OPEN</th><th class="opt">TODAY</th></tr></thead><tbody>
         ${s.rows.map((r) => `<tr data-b="${h(r.id)}" tabindex="0" class="${r.tone === "wait" ? "wait" : ""}"><td>${h(r.name)}<small title="${h(r.status)}">${h(r.started ? r.status : "No trades yet")}</small></td><td class="opt">${h(r.desk)}</td><td class="${r.started ? cls(r.pnl) : ""}">${r.started ? money(r.pnl) : "—"}</td><td class="${r.started ? cls(r.ret) : ""}">${r.started ? pct(r.ret) : "—"}</td><td class="opt">${pct(r.bench)}</td><td class="${cls(r.lead)}">${pts(r.lead)}</td><td class="opt">${r.open}</td><td class="opt">${r.today}</td></tr>`).join("")}</tbody></table></div>
         <div class="cb"><div class="note" style="margin:0">Each bot is compared with the S&amp;P 500 since that bot started, so rows cover different dates. A few weeks of results can be luck. Click a row for its trades.</div></div></div>
@@ -603,7 +604,7 @@
       ${t ? `<div class="card" style="margin-top:12px"><div class="ch">Toughness test <em>· ${h(t.label || t.status)}</em></div><div class="cb">${(t.checks || []).map((x) => `<div class="row"><span>${x.ok ? '<span class="tag ok">✓</span>' : '<span class="tag bad">✗</span>'}${h(x.label)}</span><span class="mono">${h(x.value)}</span></div>`).join("") || `<div class="muted">${h(t.detail || t.why || "")}</div>`}<div class="note">${h(t.gate || "")}</div></div></div>` : ""}
       <div class="grid g2" style="margin-top:12px"><div class="card"><div class="ch">Holding now</div><div class="cb">${b.positions.length ? `<table><tr><th>STOCK</th><th>VALUE</th><th>P&amp;L</th></tr>${b.positions.map((p) => `<tr><td>${h(p.sym)}</td><td>${money(p.value)}</td><td class="${cls(p.pnl)}">${money(p.pnl)}</td></tr>`).join("")}</table>` : '<div class="empty">No open positions.</div>'}</div></div>
         <div class="card"><div class="ch">Working on next</div><div class="cb">${b.plans.length ? b.plans.slice(0, 10).map((o) => `<div class="row"><span><span class="tag ${o.side === "BUY" ? "ok" : "bad"}">${h(o.side)}</span>${h(o.sym)} ${o.amount ? money(o.amount) : ""}<div class="note" style="margin:2px 0 0">${h(String(o.why || "").slice(0, 160))}</div></span><span class="dim">${h(o.when)}</span></div>`).join("") : '<div class="empty">Nothing queued right now.</div>'}</div></div></div>`;
-    root.innerHTML = `<div class="card"><div class="cb head"><h2>${h(b.name)}</h2><p>${h(b.group === "main" ? "Main bot · paper account racing the S&P 500" : b.group === "desk" ? "Desk trader · $30,000 paper account racing the S&P 500" : "Strategy Lab experiment · $30,000 paper book")}${b.detail ? " · " + h(b.detail) : ""}</p></div></div>
+    root.innerHTML = `<div class="card"><div class="cb head"><h2>${h(b.name)}</h2><p>${h(b.group === "main" ? "Main bot · paper account racing the S&P 500" : b.desk === "portfolio" ? "Portfolio bot · paper account" : b.group === "desk" ? "Desk trader · $30,000 paper account racing the S&P 500" : "Strategy Lab experiment · $30,000 paper book")}${b.detail ? " · " + h(b.detail) : ""}</p></div></div>
       <div class="tabs"><button data-t="overview" class="${D.tab === "overview" ? "on" : ""}">OVERVIEW</button><button data-t="trades" class="${D.tab === "trades" ? "on" : ""}">TRADES · ${b.trades.length}</button></div>${D.tab === "trades" ? trades : over}`;
     root.querySelectorAll("[data-t]").forEach((x) => (x.onclick = () => { D.tab = x.dataset.t; rerender(); }));
     if (D.tab === "overview" && root.querySelector(".sEq")) {
@@ -650,12 +651,14 @@
   }
 
   // ---------------------------------------------------------------- AGENT ROOM (2.5D, drawn in code)
-  // Two banks of cubicles with an open aisle down the middle and open
-  // floor at the front, where the Analyst's hub desk feeds everyone. Desks are 2.6 × 1.3; rows are 3 apart.
-  const SEATS = { premarket: [-4.6, -4.2], swing: [-2.0, -4.2], day: [2.0, -4.2], brief: [4.6, -4.2],
-    scout: [-4.6, -1.2], coach: [-2.0, -1.2], hof: [2.0, -1.2], fixer: [4.6, -1.2],
-    quant: [-2.0, 1.8], risk: [2.0, 1.8], research: [4.6, 1.8],
-    spider: [0, 4.6] };
+  // Four rows of four: research, traders, portfolios, management. A desk with its walls and chair takes 2.84 × 3.1, so
+  // seats 4.7 and 4.5 apart leave a walkway on every side.
+  const FLOOR = 8.9, ROOM_W = 31, ROOM_H = 23.5;
+  const SEATS = Object.fromEntries([["premarket", "brief", "scout", "research"], ["swing", "day", "quant", "news-wire"], ["pf-aggressive", "pf-average", "pf-safety", "risk"], ["spider", "coach", "hof", "fixer"]]
+    .flatMap((row, r) => row.map((id, i) => [id, [-7.05 + i * 4.7, -6.9 + r * 4.5]])));
+  // information that really passes between two desks; it moves only when the server recorded something passing
+  const ROOM_LINKS = [["spider", "swing", "research"], ["spider", "quant", "research"], ["spider", "brief"], ["risk", "swing", "risk"], ["risk", "day", "risk"], ["risk", "quant", "risk"], ["coach", "swing", "coach"], ["coach", "day", "coach"], ["coach", "quant", "coach"],
+    ["news-wire", "pf-aggressive", "headlines"], ["news-wire", "pf-average", "headlines"], ["news-wire", "pf-safety", "headlines"]];
   function agents() {
     return agentList().map((a) => {
       const [x, z] = SEATS[a.id];
@@ -677,6 +680,10 @@
       botAgent("swing", "SWING BOT", "trader · RSI(2) pullbacks in 45 large caps, holds up to 10", "Decides at the opening bell on completed daily closes; 8% stop checked every minute."),
       botAgent("day", "DAY TRADER", "trader · 5-minute opening range breakout on SPY, QQQ, IWM, DIA", "Trades once per ETF right after 9:35; out by the close."),
       botAgent("quant", "QUANT", "allocator · time-series momentum across 8 asset classes", "Plans its rebalance after the close; fills at the next open."),
+      botAgent("news-wire", "NEWS TRADER", "trader · buys or shorts within seconds of reading a clear headline", "Reads the feeds every 20 seconds; out by the stop, the target or two hours."),
+      botAgent("pf-aggressive", "AGGRESSIVE", "portfolio bot · keeps 80% stocks, 20% T-bills", "Checks its split every minute and re-ranks the S&P 500 every 30 minutes."),
+      botAgent("pf-average", "AVERAGE", "portfolio bot · keeps 50% stocks, 50% T-bills", "Checks its split every minute and re-ranks the S&P 500 every 30 minutes."),
+      botAgent("pf-safety", "SAFETY", "portfolio bot · keeps 20% stocks, 80% T-bills", "Checks its split every minute and re-ranks the S&P 500 every 30 minutes."),
       ...moreAgents(),
       { id: "risk", name: "RISK DESK", role: "guard · loss stop, drawdown lock, exposure",
         now: D.raw.desk ? `${D.raw.desk.mode}: ${D.raw.desk.reason || ""}` : "—", why: "One shared risk budget for every bot.",
@@ -765,7 +772,7 @@
       why: "VP of Finance: reviews every bot's trades, risk and charts, fixes what they're doing wrong by itself, and reports to you.", found: k && k.fixed && k.fixed[0] ? `Fixed: ${k.fixed[0].fix}` : "Nothing needed fixing.", next: "Re-reviews and re-fixes every 2 hours." };
   }
   const room = { hits: [], drag: null };
-  function P(x, y, z, w, hh) { const a = D.rot, X = x * Math.cos(a) - z * Math.sin(a), Z = x * Math.sin(a) + z * Math.cos(a), s = Math.min(w / 17.5, hh / 15); return [w / 2 + (X - Z) * 0.87 * s, hh * 0.57 + (X + Z) * 0.5 * s - y * s, X + Z]; }
+  function P(x, y, z, w, hh) { const a = D.rot, X = x * Math.cos(a) - z * Math.sin(a), Z = x * Math.sin(a) + z * Math.cos(a), s = Math.min(w / ROOM_W, hh / ROOM_H); return [w / 2 + (X - Z) * 0.87 * s, hh * 0.57 + (X + Z) * 0.5 * s - y * s, X + Z]; }
   // draw flat 2D content (w × h local pixels) onto a 3D rectangle: o = top-left corner, ex = top-right, ey = bottom-left (all projected)
   function onPlane(c, o, ex, ey, w, h, fn) { c.save(); c.transform((ex[0] - o[0]) / w, (ex[1] - o[1]) / w, (ey[0] - o[0]) / h, (ey[1] - o[1]) / h, o[0], o[1]); try { fn(c); } finally { c.restore(); } }
   function lineIn(c, vals, x, y, w, h, color, width = 2) {
@@ -859,18 +866,18 @@
     const bg = c.createRadialGradient(w / 2, hh * 0.45, 40, w / 2, hh / 2, w * 0.75); bg.addColorStop(0, "#15110b"); bg.addColorStop(1, "#030303"); c.fillStyle = bg; c.fillRect(0, 0, w, hh);
     const quad = (pts, fill, stroke) => { c.beginPath(); pts.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.stroke(); } };
     // floor: polished dark tiles, a fine grid and the orange rim
-    quad([p(-6, 0, -6), p(6, 0, -6), p(6, 0, 6), p(-6, 0, 6)], "#0a0907");
-    c.strokeStyle = "rgba(255,153,31,.06)"; for (let i = -6; i <= 6; i += 0.5) { let a = p(i, 0, -6), b = p(i, 0, 6); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); a = p(-6, 0, i); b = p(6, 0, i); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
-    c.strokeStyle = "rgba(255,153,31,.5)"; c.lineWidth = 2; c.beginPath(); [[-6, -6], [6, -6], [6, 6], [-6, 6], [-6, -6]].forEach(([x, z], i) => { const q = p(x, 0, z); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.stroke(); c.lineWidth = 1;
+    const F6 = FLOOR; quad([p(-F6, 0, -F6), p(F6, 0, -F6), p(F6, 0, F6), p(-F6, 0, F6)], "#0a0907");
+    c.strokeStyle = "rgba(255,153,31,.06)"; for (let i = -F6; i <= F6; i += 0.8) { let a = p(i, 0, -F6), b = p(i, 0, F6); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); a = p(-F6, 0, i); b = p(F6, 0, i); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
+    c.strokeStyle = "rgba(255,153,31,.5)"; c.lineWidth = 2; c.beginPath(); [[-F6, -F6], [F6, -F6], [F6, F6], [-F6, F6], [-F6, -F6]].forEach(([x, z], i) => { const q = p(x, 0, z); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.stroke(); c.lineWidth = 1;
     // back walls: a video wall (left) and an LED ticker ribbon (right)
-    const back = p(-6, 0, -6)[2] < p(6, 0, 6)[2];
+    const back = p(-F6, 0, -F6)[2] < p(F6, 0, F6)[2];
     if (back) {
-      quad([p(-6, 0, -6), p(-6, 0, 6), p(-6, 2.9, 6), p(-6, 2.9, -6)], "#0b0a09", "#2a2016");
-      quad([p(-6, 0, -6), p(6, 0, -6), p(6, 2.9, -6), p(-6, 2.9, -6)], "#0d0b09", "#2a2016");
-      onPlane(c, p(-6, 2.7, 5.4), p(-6, 2.7, -5.4), p(-6, 0.35, 5.4), 1100, 300, (g) => drawWall(g, 1100, 300, t));
+      quad([p(-F6, 0, -F6), p(-F6, 0, F6), p(-F6, 2.9, F6), p(-F6, 2.9, -F6)], "#0b0a09", "#2a2016");
+      quad([p(-F6, 0, -F6), p(F6, 0, -F6), p(F6, 2.9, -F6), p(-F6, 2.9, -F6)], "#0d0b09", "#2a2016");
+      onPlane(c, p(-F6, 2.7, 5.4), p(-F6, 2.7, -5.4), p(-F6, 0.35, 5.4), 1100, 300, (g) => drawWall(g, 1100, 300, t));
       // ticker ribbon: every holding with its P&L, scrolling
       const items = []; for (const b of D.bots.filter((x) => x.group === "main")) for (const q of b.positions) if (Number.isFinite(q.pnl)) items.push(q);
-      onPlane(c, p(-5.6, 2.75, -6), p(5.6, 2.75, -6), p(-5.6, 2.35, -6), 1400, 56, (g) => {
+      onPlane(c, p(-5.6, 2.75, -F6), p(5.6, 2.75, -F6), p(-5.6, 2.35, -F6), 1400, 56, (g) => {
         g.fillStyle = "#050505"; g.fillRect(0, 0, 1400, 56); g.strokeStyle = "rgba(255,153,31,.5)"; g.strokeRect(1, 1, 1398, 54); g.font = "600 26px monospace";
         if (!items.length) { g.fillStyle = "#4a4a4a"; g.fillText("NO OPEN POSITIONS", 20, 38); return; }
         const segs = items.map((q) => { const basis = Number.isFinite(q.value) ? q.value - q.pnl : null, pc = basis > 0 ? (q.pnl / basis) * 100 : null;
@@ -882,7 +889,7 @@
         g.restore();
       });
       // a second, smaller panel on the right wall: the Coach's latest flag and the desk mode
-      onPlane(c, p(-5.6, 2.2, -6), p(5.6, 2.2, -6), p(-5.6, 1.15, -6), 1400, 190, (g) => {
+      onPlane(c, p(-5.6, 2.2, -F6), p(5.6, 2.2, -F6), p(-5.6, 1.15, -F6), 1400, 190, (g) => {
         g.fillStyle = "#07090b"; g.fillRect(0, 0, 1400, 190); g.strokeStyle = "#2a2016"; g.strokeRect(1, 1, 1398, 188);
         g.fillStyle = OR; g.font = "600 22px monospace"; g.fillText("VP OF FINANCE · FIXED", 20, 36);
         g.font = "20px monospace"; g.fillStyle = "#d8d8d8"; const f = ((D.coach && D.coach.fixed) || []).map((x) => x.fix);
@@ -891,12 +898,13 @@
     }
     const A = agents(), labels = []; room.hits = [];
     // spotlights under each desk, tinted by that bot's result
-    for (const a of A) { const q = p(a.x, 0, a.z + 0.3), r = Math.min(w / 17.5, hh / 15) * 2.4, tone = a.b ? (a.b.ret >= 0 ? "61,220,132" : "255,95,95") : "255,153,31";
+    for (const a of A) { const q = p(a.x, 0, a.z + 0.3), r = Math.min(w / ROOM_W, hh / ROOM_H) * 2.4, tone = a.b ? (a.b.ret >= 0 ? "61,220,132" : "255,95,95") : "255,153,31";
       const gr = c.createRadialGradient(q[0], q[1], 2, q[0], q[1], r); gr.addColorStop(0, `rgba(${tone},.16)`); gr.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = gr; c.beginPath(); c.ellipse(q[0], q[1], r, r * 0.5, 0, 0, Math.PI * 2); c.fill(); }
-    // data flowing from the analyst to every desk
-    const s0 = A[0];
-    for (const [n, a] of A.slice(1).entries()) { const p1 = p(s0.x, 0.05, s0.z), p2 = p(a.x, 0.05, a.z); c.setLineDash([3, 6]); c.lineDashOffset = -t * 18; c.strokeStyle = "rgba(255,153,31,.3)"; c.beginPath(); c.moveTo(p1[0], p1[1]); c.lineTo(p2[0], p2[1]); c.stroke(); c.setLineDash([]);
-      for (let k2 = 0; k2 < 2; k2++) { const f = (t * 0.35 + n * 0.17 + k2 * 0.5) % 1, X = p1[0] + (p2[0] - p1[0]) * f, Y = p1[1] + (p2[1] - p1[1]) * f; c.fillStyle = "rgba(255,153,31,.9)"; c.beginPath(); c.arc(X, Y, 2.2, 0, Math.PI * 2); c.fill(); c.fillStyle = "rgba(255,153,31,.18)"; c.beginPath(); c.arc(X, Y, 6, 0, Math.PI * 2); c.fill(); } }
+    // who informs whom: a faint line per real link, with lights only when something passed in the last 10 minutes
+    const seat = Object.fromEntries(A.map((a) => [a.id, a])), ev = drawRoom.ev = drawRoom.evAt && t - drawRoom.evAt < 5 ? drawRoom.ev : (drawRoom.evAt = t, C.mapEvents({ bots: D.bots, auto: D.raw.auto, swing: D.raw.swing }, Date.now(), 10 * 60e3));
+    ROOM_LINKS.forEach(([from, to, via], n) => { const a = seat[from], b = seat[to]; if (!a || !b) return; const live = via && ev.some((e) => e.from === via && e.to === to), p1 = p(a.x, 0.05, a.z), p2 = p(b.x, 0.05, b.z);
+      c.setLineDash([3, 6]); c.strokeStyle = live ? "rgba(255,153,31,.55)" : "rgba(255,153,31,.16)"; c.beginPath(); c.moveTo(p1[0], p1[1]); c.lineTo(p2[0], p2[1]); c.stroke(); c.setLineDash([]);
+      if (live) for (let k2 = 0; k2 < 2; k2++) { const f = (t * 0.35 + n * 0.17 + k2 * 0.5) % 1, X = p1[0] + (p2[0] - p1[0]) * f, Y = p1[1] + (p2[1] - p1[1]) * f; c.fillStyle = OR; c.beginPath(); c.arc(X, Y, 2.4, 0, Math.PI * 2); c.fill(); } });
     A.slice().sort((a, b) => p(a.x, 0, a.z)[2] - p(b.x, 0, b.z)[2]).forEach((a) => {
       const dx = 1.3, dz = 0.65, top = 0.75, on = a.busy, sc = screens(a);
       if (a.cube) { const px = dx + 0.12, b0 = a.z - dz - 0.55, f0 = a.z + dz + 0.25, ph = 1.05, wall = "rgba(34,30,26,.78)", edge = "rgba(255,153,31,.22)";
@@ -922,7 +930,7 @@
         if (sc[i]) onPlane(c, p(L[0], y1, L[1]), p(R[0], y1, R[1]), p(L[0], y0, L[1]), 200, 150, (g) => drawScreen(g, sc[i], 200, 150, on, t + i));
       });
       // the agent in a chair, facing the screens
-      const bob = a.busy ? Math.sin(t * 3 + a.x) * 0.04 : 0, sx = a.x, sz = a.z + dz + 0.6, r = Math.min(w / 17.5, hh / 15) * 0.26;
+      const bob = a.busy ? Math.sin(t * 3 + a.x) * 0.04 : 0, sx = a.x, sz = a.z + dz + 0.6, r = Math.min(w / ROOM_W, hh / ROOM_H) * 0.26;
       quad([p(sx - 0.35, 0.55, sz + 0.3), p(sx + 0.35, 0.55, sz + 0.3), p(sx + 0.35, 1.45, sz + 0.38), p(sx - 0.35, 1.45, sz + 0.38)], "#151515", "#2a2a2a"); // chair back
       const head = p(sx, 1.3 + bob, sz), body = p(sx, 0.85 + bob, sz);
       c.fillStyle = "#2b2b2b"; c.beginPath(); c.ellipse(body[0], body[1], r * 1.15, r * 1.3, 0, 0, Math.PI * 2); c.fill(); // jacket
@@ -937,21 +945,14 @@
       const xs = [...topPts.map((q) => q[0]), head[0]], ys = [...topPts.map((q) => q[1]), head[1] + r * 2, lp[1] - 12];
       room.hits.push({ id: a.id, x0: Math.min(...xs) - 12, x1: Math.max(...xs) + 12, y0: Math.min(...ys) - 60, y1: Math.max(...ys) });
     });
-    // Draw the entire labels above the desks after the room geometry is painted.
-    const maxWidth = Math.min(245, w - 16);
-    c.textAlign = "center";
-    for (const { agent: a, at: [x, y] } of labels) {
-      c.font = "600 11px monospace";
-      const nameWidth = c.measureText(a.name).width;
-      c.font = "11px sans-serif";
-      const half = Math.min(maxWidth, Math.max(nameWidth, c.measureText(a.headline).width)) / 2;
-      const center = Math.max(half + 8, Math.min(w - half - 8, x));
-      const top = Math.max(12, Math.min(hh - 20, y));
-      c.fillStyle = "#bdbdbd"; c.fillText(a.headline, center, top + 14, maxWidth);
-      c.font = "600 11px monospace";
-      c.fillStyle = a.busy ? OR : a.status === "check failed" ? DN : "#bdbdbd";
-      c.fillText(a.name, center, top, maxWidth);
-    }
+    // Labels go on top of everything, nearest desk first, and move up rather than cover each other. Each keeps to its own
+    // desk's width; what a desk is doing is on its page (click it) and in the bot map.
+    c.textAlign = "center"; const cell = Math.min(w / ROOM_W, hh / ROOM_H) * 4.7 * 1.55, big = cell > 120, fit = (text, max) => { if (c.measureText(text).width <= max) return text; let s = text; while (s.length > 1 && c.measureText(s + "…").width > max) s = s.slice(0, -1); return s.trimEnd() + "…"; };
+    const boxes = labels.slice().reverse().map(({ agent: a, at: [x, y] }) => { c.font = `600 ${big ? 11 : 9}px monospace`; const name = fit(a.name, Math.max(cell, 60)), nw = c.measureText(name).width; c.font = "11px sans-serif"; const line = big ? fit(a.headline, cell) : "", bw = Math.max(nw, line ? c.measureText(line).width : 0) + 10;
+      return { a, name, line, w: bw, h: line ? 30 : 14, x: Math.max(bw / 2 + 4, Math.min(w - bw / 2 - 4, x)), y: y - 12 }; });
+    C.spread(boxes).forEach((top, i) => { const b = boxes[i], y = Math.max(2, top); c.fillStyle = "rgba(6,6,6,.78)"; c.fillRect(b.x - b.w / 2, y, b.w, b.h);
+      c.font = `600 ${big ? 11 : 9}px monospace`; c.fillStyle = b.a.busy ? OR : b.a.status === "check failed" ? DN : "#d6d6d6"; c.fillText(b.name, b.x, y + 11);
+      if (b.line) { c.font = "11px sans-serif"; c.fillStyle = "#a8a8a8"; c.fillText(b.line, b.x, y + 25); } });
     c.textAlign = "left";
   }
   const rc = $("room");
@@ -970,6 +971,50 @@
     $("agentBack").onclick = () => { D.agent = null; agentCard(); };
     if (a.b && a.b.equity.length > 1) line($("agentPic"), [{ values: a.b.equity.map((q) => q.v), color: OR, fill: "rgba(255,153,31,.2)" }], { fmt: (v) => "$" + (v / 1000).toFixed(0) + "k" });
     else { const k = setup($("agentPic")); if (k) { k.c.font = "11px monospace"; k.c.fillStyle = "#8a8a8a"; (a.jobs || []).slice(0, 6).forEach((j, i) => k.c.fillText(`${tm(j.started)} ${String(j.label).slice(0, 40)}`, 10, 18 + i * 17)); if (!(a.jobs || []).length) k.c.fillText("Nothing on screen yet", 10, 20); } }
+  }
+
+  // ---------------------------------------------------------------- BOT MAP: what feeds each bot, what just passed, and how alike they are
+  const M = { pick: null, seen: null, hist: null, histKey: "", histAt: 0 };
+  const FEEDS_L = [["prices", "Live prices", "Yahoo's stream, Robinhood overnight"], ["headlines", "Headlines", "company news feeds, every 20 seconds"], ["scan", "S&P 500 scan", "every stock ranked, every 30 minutes"], ["research", "Analyst", "filings, earnings, macro"]];
+  const FEEDS_R = [["risk", "Risk desk", "shared loss limits"], ["coach", "Coach", "fixes bad habits"], ["review", "Nightly review", "8 to 9 PM, while trading pauses"]];
+  const DESK_N = { day: "Day desk", swing: "Swing desk", quant: "Quant desk", news: "News", portfolio: "Portfolios" }, deskOf = (b) => b.desk || b.id;
+  const mapBots = () => { const o = Object.keys(DESK_N); return D.bots.filter((b) => b.group !== "lab").sort((a, b) => o.indexOf(deskOf(a)) - o.indexOf(deskOf(b))); };
+  async function loadHist(bots) { // past daily returns of what the bots hold, for the estimate until their own records are long enough
+    const syms = [...new Set(bots.flatMap((b) => b.positions.map((p) => p.sym)))].filter(Boolean).sort().slice(0, 150), key = syms.join(); if (!syms.length || (key === M.histKey && Date.now() - M.histAt < 30 * 60e3)) return; M.histKey = key; M.histAt = Date.now();
+    try { M.hist = await get("/api/auto-bots/returns?symbols=" + encodeURIComponent(key)); if (D.view === "map") mapView(); } catch { M.histAt = Date.now() - 29 * 60e3; }
+  }
+  function mapView() {
+    const el = $("map"), bots = mapBots(); if (!bots.length) { el.innerHTML = '<div class="empty" role="status">Loading the bots…</div>'; return; }
+    loadHist(bots); const ev = C.mapEvents({ bots, auto: D.raw.auto, swing: D.raw.swing }), links = C.linksFor(bots), cor = C.correlations(bots, M.hist), name = Object.fromEntries([...FEEDS_L, ...FEEDS_R, ...bots.map((b) => [b.id, b.name])]);
+    if (M.pick && !name[M.pick]) M.pick = null;
+    const near = new Set(links.filter((l) => l.from === M.pick || l.to === M.pick).flatMap((l) => [l.from, l.to])), dim = (id) => (M.pick && id !== M.pick && !near.has(id) ? " off" : ""), press = (id) => `data-n="${h(id)}" aria-pressed="${M.pick === id}"`;
+    const feed = ([id, n, sub]) => { const last = ev.find((e) => e.from === id && !e.trade); return `<button type="button" class="mn${dim(id)}" ${press(id)}><b>${h(n)}</b><small>${h(sub)}</small>${last ? `<small class="or">last passed on ${h(when(last.t))}</small>` : ""}</button>`; };
+    const bot = (b) => { const on = (b.fills ?? b.trades.length) > 0; return `<button type="button" class="mb${dim(b.id)}" ${press(b.id)}><b>${h(b.name)}</b><span class="${on ? cls(b.ret) : "dim"}">${on ? pct(b.ret) : "no trades"}</span><small>${b.positions.length ? `${b.positions.length} open: ${h(b.positions.slice(0, 3).map((p) => p.sym).join(", "))}${b.positions.length > 3 ? "…" : ""}` : "in cash"}</small></button>`; };
+    const i = bots.findIndex((b) => b.id === M.pick), alike = i < 0 ? [] : bots.map((b, j) => ({ b, c: cor[i][j] })).filter((x, j) => j !== i && x.c.r != null).sort((a, b) => b.c.r - a.c.r);
+    const say = (r) => (r >= 0.8 ? "move almost as one" : r >= 0.5 ? "usually move together" : r > 0.2 ? "loosely together" : r >= -0.2 ? "unrelated" : "tend to move opposite"), num = (r) => (r < 0 ? "−" : "") + Math.abs(r).toFixed(2);
+    const side = i >= 0 ? `<h3>${h(bots[i].name)}</h3><p>${h(bots[i].status)}</p><h4>What reaches it</h4>${links.filter((l) => l.to === M.pick).map((l) => `<div class="row"><span>${h(name[l.from])}</span><span class="muted">${h(l.what)}</span></div>`).join("")}<h4>Most and least alike</h4>${alike.length ? [...new Set([...alike.slice(0, 3), ...alike.slice(-2)])].map((x) => `<div class="row"><span>${h(x.b.name)}<small class="dim"> ${say(x.c.r)}${x.c.by === "holdings" ? ", estimated" : ""}</small></span><span class="mono">${num(x.c.r)}</span></div>`).join("") : '<div class="note">Nothing to compare yet: it is in cash, or its history is too short.</div>'}<button type="button" class="btn" id="mapOpen">Open its trades</button>`
+      : `<h3>${M.pick ? h(name[M.pick]) : "Just passed between them"}</h3>`;
+    const list = ev.filter((e) => !M.pick || e.from === M.pick || e.to === M.pick).slice(0, i >= 0 ? 8 : 18);
+    const short = (b) => b.name.replace(/ (Trader|trader|bot|Bot)$/, "").replace(/ Portfolio$/, "").split(" ").map((x, k, a) => (a.length > 1 && k ? x.slice(0, 4) : x.slice(0, 7))).slice(0, 2).join(" ");
+    const shade = (r) => (r == null ? "transparent" : r >= 0 ? `rgba(255,153,31,${(r * 0.75).toFixed(2)})` : `rgba(230,230,230,${(-r * 0.6).toFixed(2)})`);
+    const est = cor.some((row) => row.some((x) => x.by === "holdings"));
+    const html = `<div class="mapg"><div class="mapw" id="mapw"><svg id="mapsvg" aria-hidden="true"></svg><div class="mc">${FEEDS_L.map(feed).join("")}</div><div class="mm">${Object.entries(DESK_N).map(([d, n]) => { const list2 = bots.filter((b) => deskOf(b) === d); return list2.length ? `<div class="mg"><h4>${n}</h4>${list2.map(bot).join("")}</div>` : ""; }).join("")}</div><div class="mc">${FEEDS_R.map(feed).join("")}</div></div>
+      <div class="card maps"><div class="cb">${side}${i >= 0 ? "<h4>Its last events</h4>" : ""}${list.length ? list.map((e) => `<div class="me"><time>${h(when(e.t))}</time><span>${e.trade ? "" : `${h(name[e.from])} → `}<b>${h(name[e.to] || e.to)}</b> ${h(e.what)}</span></div>`).join("") : '<div class="note">Nothing in the last 24 hours.</div>'}</div></div></div>
+      <div class="card" style="margin-top:12px"><div class="ch">How alike the bots are <em>· 1 moves together, 0 unrelated, −1 opposite</em></div><div class="cb"><div class="corw"><table class="cor"><thead><tr><th></th>${bots.map((b) => `<th scope="col" title="${h(b.name)}">${h(short(b))}</th>`).join("")}</tr></thead><tbody>${bots.map((b, r) => `<tr><th scope="row">${h(b.name)}</th>${bots.map((b2, k) => { const x = cor[r][k]; return x.by === "self" ? '<td class="dim">·</td>' : `<td style="background:${shade(x.r)}" class="${x.by === "holdings" ? "est" : ""}" title="${h(b.name)} and ${h(b2.name)}: ${x.r == null ? h(x.why) : `${num(x.r)}, ${say(x.r)} (${x.by === "returns" ? `${x.n} days of real results` : "estimated from today's holdings"})`}">${x.r == null ? "—" : num(x.r)}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div>
+      <div class="note">${est ? "Italic numbers are estimates: what each bot holds today, run over the last three months of daily prices. A pair switches to its real daily results once both have 10 days in common. " : ""}Two bots that move together lose together, so a high number means less protection than it looks. A dash means one of them is in cash or lacks history.</div></div></div>`;
+    if (el._html !== html) { const f = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.n : null, sx = el.querySelector(".corw")?.scrollLeft || 0; el.innerHTML = html; el._html = html;
+      el.querySelectorAll("[data-n]").forEach((n) => { n.onclick = () => { M.pick = M.pick === n.dataset.n ? null : n.dataset.n; mapView(); }; if (n.dataset.n === f) n.focus({ preventScroll: true }); });
+      el.querySelector(".corw").scrollLeft = sx; const o = $("mapOpen"); if (o) o.onclick = () => { D.sel = M.pick; D.tab = "overview"; show("strategies"); }; }
+    wires(links, ev);
+  }
+  function wires(links, ev) {
+    const box = $("mapw"), svg = $("mapsvg"); if (!box || getComputedStyle(svg).display === "none") return; const o = box.getBoundingClientRect(), at = Object.fromEntries([...box.querySelectorAll("[data-n]")].map((n) => [n.dataset.n, n.getBoundingClientRect()]));
+    svg.setAttribute("viewBox", `0 0 ${o.width} ${o.height}`); const now = Date.now(), key = (e) => e.t + e.from + e.to + e.what, isNew = M.seen ? ev.filter((e) => !M.seen.has(key(e))) : []; M.seen = new Set(ev.map(key));
+    const path = (l) => { const a = at[l.from], b = at[l.to]; if (!a || !b) return ""; const right = a.left > b.left, x1 = (right ? a.left : a.right) - o.left, x2 = (right ? b.right : b.left) - o.left, y1 = a.top + a.height / 2 - o.top, y2 = b.top + b.height / 2 - o.top, mx = (x1 + x2) / 2; return `M${x1.toFixed(1)} ${y1.toFixed(1)}C${mx.toFixed(1)} ${y1.toFixed(1)} ${mx.toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`; };
+    const still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    svg.innerHTML = links.map((l) => { const d = path(l); if (!d) return ""; const hot = ev.some((e) => e.from === l.from && e.to === l.to && now - e.t < 3600e3), on = M.pick && (l.from === M.pick || l.to === M.pick), fresh = !still && isNew.some((e) => e.from === l.from && e.to === l.to);
+      return `<path d="${d}" class="${on ? "on" : M.pick ? "off" : hot ? "hot" : ""}"/>${fresh ? `<circle r="4"><animateMotion dur="1.4s" repeatCount="3" fill="remove" begin="indefinite" path="${d}"/></circle>` : ""}`; }).join("");
+    svg.querySelectorAll("animateMotion").forEach((a) => { try { a.beginElement(); a.onendEvent = null; setTimeout(() => a.parentNode && a.parentNode.remove(), 4300); } catch {} });
   }
 
   // ---------------------------------------------------------------- PAPER, DECISIONS, COSTS, MACHINES
@@ -1012,11 +1057,11 @@
   const FRAME_MS = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches ? 83 : 33; let lastFrame = 0;
   function frame(now) { requestAnimationFrame(frame); if (now - lastFrame < FRAME_MS - 2) return; lastFrame = now; try { drawGlobe(); drawBrain(); drawRoom(); } catch (e) { console.warn(e); } }
   window.addEventListener("resize", () => render());
-  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(v)) { if (D.view !== "bot" || D.botId !== v.slice(4)) { D.botId = v.slice(4); show("bot"); } } else if (v !== D.view && document.getElementById("v-" + v)) show(v); });
+  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (/^bot\/[a-z-]+$/.test(v)) { if (D.view !== "bot" || D.botId !== v.slice(4)) { D.botId = v.slice(4); show("bot"); } } else if (v !== D.view && document.getElementById("v-" + v)) show(v); });
   get("/api/health").then((x) => { if (x.duty) { D.duty = x.duty; try { top(); } catch {} } if (x.mainUrl && /^https?:\/\//.test(x.mainUrl)) { $("backLink").href = x.mainUrl; $("backLink").hidden = false; } if (x.mode === "local") $("signOut").hidden = true; }).catch(() => {});
   $("homeBtn").onclick = () => { G.open = false; show("board"); };
   $("toGlobe").onclick = () => show("board");
-  const start = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["board", "globe", "overview", "lab", "research", "strategies", "rules", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("board");
+  const start = location.hash.slice(1); if (/^bot\/[a-z-]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["board", "globe", "overview", "lab", "research", "strategies", "rules", "map", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("board");
   loadBots(); loadSpider(); loadCoach(); loadPm(); loadGh(); setInterval(loadCoach, 10 * 60_000); setInterval(() => { if (!document.hidden) loadBots(); }, 10_000); setInterval(loadSpider, 5_000); setInterval(loadFlow, 1_000); // live research stream: new arrivals and results light the globe about every second
   requestAnimationFrame(frame);
 })();

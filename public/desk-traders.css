@@ -36,3 +36,14 @@
 .dt4-f{margin:8px 0 0;font-size:12px;color:var(--dt-dim);line-height:1.5}
 .bot-body .dt4{padding:0 2px}
 .bot-body .dt4-g{grid-template-columns:1fr}
+
+/* Portfolio bots and the latest-news panel (auto-bots.js) */
+.pfb{margin:4px 0 18px}.pfb .mono{font-family:var(--mono);font-size:14px;font-variant-numeric:tabular-nums}
+.pfb-s{position:relative;display:block;height:8px;border-radius:4px;background:var(--line,#262626)}.pfb-s i{display:block;height:100%;border-radius:4px;background:var(--orange,#ff991f)}.pfb-s u{position:absolute;top:-3px;width:2px;height:14px;margin-left:-1px;background:var(--text)}
+.pfb-l{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}.pfb-l select{flex:1 1 160px;min-width:0}
+.ln{grid-column:1/-1;border:1px solid var(--line,#262626);border-radius:12px;background:var(--panel,var(--card,#101010));padding:14px 16px;margin:0 0 4px;color:var(--text);min-width:0}
+.ln-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.ln-h h2{margin:0;font-size:17px;font-weight:600}.ln-h p{margin:0 0 0 auto;font-size:12.5px;color:var(--muted,#8b8b8b)}
+.ln-t{display:flex;flex-wrap:wrap;gap:6px}.ln-t button,.ln-m{font:inherit;font-size:13px;color:var(--text);background:none;border:1px solid var(--line,#262626);border-radius:8px;padding:6px 11px;cursor:pointer}.ln-t button[aria-pressed=true]{border-color:var(--orange,#ff991f);color:var(--orange,#ff991f)}
+.ln ol{list-style:none;margin:8px 0 0;padding:0}.ln li{display:grid;grid-template-columns:92px minmax(0,1fr) minmax(150px,270px);gap:4px 14px;padding:9px 0;border-top:1px solid var(--line,#262626);font-size:14px;line-height:1.4}
+.ln li:first-child{border-top:0}.ln time,.ln small{font-size:12.5px;color:var(--muted,#8b8b8b)}.ln small{display:block}.ln a{color:var(--text);text-decoration:none;overflow-wrap:anywhere}.ln a:hover{color:var(--orange,#ff991f)}.ln-r .up{color:var(--up)}.ln-r .down{color:var(--down)}.ln-e{margin:12px 0 2px;font-size:14px;color:var(--muted,#8b8b8b)}.ln-m{margin-top:8px}
+@media (max-width:760px){.ln li{grid-template-columns:minmax(0,1fr)}.ln-h p{margin-left:0}}

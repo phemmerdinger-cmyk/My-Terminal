@@ -4367,6 +4367,17 @@ if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => { const go = () => 
 // ---- News trader and the three portfolio bots (auto-bots-core.js rules, auto-bots-runner.js books, web/live-headlines.js feeds).
 // Paper accounts only. The Robinhood login is used for overnight prices, as elsewhere; there is no order call to any broker.
 const { createAutoBots } = require("./auto-bots-runner.js"), { createHeadlines } = require("./web/live-headlines.js");
+// Three months of daily returns for what the bots hold (Bot HQ's correlation estimate), on SPY's trading days.
+const RET_ROWS = new Map();
+async function dailyReturns(syms) {
+  const all = ["SPY", ...syms.filter((s) => s !== "SPY")], need = all.filter((s) => !(Date.now() - (RET_ROWS.get(s)?.at || 0) < 6 * 3600e3)), batches = []; for (let i = 0; i < need.length; i += 20) batches.push(need.slice(i, i + 20));
+  await Promise.all(batches.map(async (b) => { try { const j = JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/spark?symbols=${encodeURIComponent(b.join(","))}&range=3mo&interval=1d`, "application/json"));
+    for (const [s, r] of Object.entries(j)) if (r && Array.isArray(r.close) && Array.isArray(r.timestamp)) RET_ROWS.set(s, { at: Date.now(), by: new Map(r.timestamp.map((t, i) => [apDayFormat.format(t * 1000), r.close[i]])) }); } catch { /* missing stays missing */ } }));
+  if (RET_ROWS.size > 600) for (const k of [...RET_ROWS.keys()].slice(0, 200)) RET_ROWS.delete(k);
+  const days = [...(RET_ROWS.get("SPY")?.by.keys() || [])], r = {};
+  for (const s of syms) { const by = RET_ROWS.get(s)?.by; if (by) r[s] = days.slice(1).map((d, i) => { const a = by.get(days[i]), b = by.get(d); return a > 0 && b > 0 ? +(b / a - 1).toFixed(6) : null; }); }
+  return { days: days.slice(1), r };
+}
 const headlines = createHeadlines({ read: async (url) => parseFeed(await get(url, "application/rss+xml, application/xml, text/xml, */*")), symbols: () => SP500.map((r) => r[0].replace(".", "-")) });
 const autoBots = createAutoBots({
   store: paperStore("auto-bots-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock, prevSession: (day) => adjacentSession(day, -1), news: headlines.poll, rows: () => SP500,
@@ -5686,6 +5697,7 @@ async function handle(req, res) {
       }
       if (u.pathname === "/api/auto-bots" && req.method === "GET") return send(res, 200, await autoBots.view({ full: u.searchParams.get("full") === "1" })); // owner-only, like the next two
       if (u.pathname === "/api/latest-news" && req.method === "GET") return send(res, 200, { ...autoBots.latest(80), feeds: headlines.status() });
+      if (u.pathname === "/api/auto-bots/returns" && req.method === "GET") return send(res, 200, await dailyReturns(parseList(u.searchParams.get("symbols"), 150)));
       if (u.pathname === "/api/auto-bots/link" && req.method === "POST") { try { const b = await readBody(req); return send(res, 200, await autoBots.link(String(b.bot || ""), b)); } catch (e) { return send(res, 400, { error: String(e.message || e) }); } }
       if (u.pathname === "/api/day-volume" && req.method === "GET") return send(res, 200, await dayVolume.view());
       if (u.pathname === "/api/strategy-lab/borrow" && req.method === "POST") {

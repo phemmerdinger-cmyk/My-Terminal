@@ -88,7 +88,7 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
   // ---- headlines
   async function newsTick(t, sess) {
     at.news = now(); let items; try { items = await news(); newsState.error = null; } catch (e) { newsState.error = String(e.message || e).slice(0, 140); return; }
-    newsState.at = now();
+    const first = !newsState.at; newsState.at = now(); // the first look after a start finds old headlines: when they arrived is unknown
     const add = []; for (const i of items) { if (!i || !i.title || !i.id || seen.has(i.id)) continue; seen.set(i.id, now()); add.push(i); }
     if (seen.size > 6000) for (const k of [...seen.keys()].slice(0, seen.size - 5000)) seen.delete(k);
     if (!add.length) return;
@@ -109,7 +109,7 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
             b.pending = b.pending.filter((x) => x.sym !== read.sym); b.pending.push(o); c = true; result = d.exit ? "Closing its position" : d.side > 0 ? "Buying" : "Shorting"; pass("news", "news-wire", `${result} ${read.sym}: ${item.title}`);
           }
         }
-        feed.unshift({ id: item.id, title: item.title, link: item.link, source: item.source, time: item.time || null, seen: now(), sym: read.sym, tone: read.tone, cat: read.cat, result });
+        feed.unshift({ id: item.id, title: item.title, link: item.link, source: item.source, time: item.time || null, seen: now(), caught: !first, sym: read.sym, tone: read.tone, cat: read.cat, result });
       }
       for (const [k, until] of Object.entries(s.bans)) if (until < now()) delete s.bans[k];
       return c;

@@ -60,3 +60,23 @@ test("needs attention: an expired login shows, a working one doesn't", () => {
   const a = C.attention({ my: { value: 30000, positions: [{ sym: "TSLA", value: 6000, stop: null }] }, failed: ["day desk"], bots: [{ id: "x", name: "X", guard: 0.5, stoppedToday: true }] }, now);
   assert.equal(a[0].level, "high"); assert.ok(a.some((x) => /TSLA, 20%/.test(x.text))); assert.ok(a.some((x) => /50% size/.test(x.title)));
 });
+
+test("bot map: links only to bots that exist, events only from what was recorded", () => {
+  const now = Date.now(), bots = [{ id: "swing", trades: [{ t: now - 1000, side: "BUY", sym: "A", price: 10 }, { t: now - 9e8, side: "BUY", sym: "OLD" }] }, { id: "news-wire", trades: [] }];
+  const l = C.linksFor(bots); assert.ok(l.some((x) => x.from === "headlines" && x.to === "news-wire")); assert.ok(l.every((x) => ["swing", "news-wire"].includes(x.to)));
+  const ev = C.mapEvents({ bots, auto: { flow: [{ t: now - 500, from: "news", to: "news-wire", what: "x" }, { t: now, from: "owner", to: "news-wire", what: "y" }] } }, now);
+  assert.deepEqual(ev.map((e) => e.from), ["headlines", "prices"]);
+});
+test("correlation: real results after 10 shared days, an estimate from holdings before that, nothing from thin air", () => {
+  const day = (i) => `2026-11-${String(i + 1).padStart(2, "0")}`, curve = (f, n = 20) => { let v = 100; return Array.from({ length: n }, (_, i) => ({ d: day(i), v: (v *= 1 + f(i)) })); }, w = (i) => Math.sin(i * 1.7) / 50;
+  const bot = (equity, positions = []) => ({ equity, positions });
+  const real = C.correlations([bot(curve(w)), bot(curve((i) => 2 * w(i))), bot(curve((i) => -w(i)))]);
+  assert.equal(real[0][1].by, "returns"); assert.ok(real[0][1].r > 0.99 && real[0][2].r < -0.99); assert.equal(real[2][0].r, real[0][2].r);
+  const hist = { days: Array.from({ length: 40 }, (_, i) => i), r: { A: Array.from({ length: 40 }, (_, i) => w(i)), B: Array.from({ length: 40 }, (_, i) => Math.cos(i * 2.9) / 50) } };
+  const est = C.correlations([bot([], [{ sym: "A", value: 10 }]), bot([], [{ sym: "A", value: 10, short: true }]), bot([]), bot([], [{ sym: "ZZ", value: 10 }])], hist);
+  assert.equal(est[0][1].by, "holdings"); assert.ok(est[0][1].r < -0.99); assert.equal(est[0][2].r, null); assert.equal(est[0][2].why, "in cash"); assert.equal(est[0][3].r, null);
+});
+test("labels never cover each other", () => {
+  const boxes = Array.from({ length: 12 }, (_, i) => ({ x: 100 + (i % 3) * 30, y: 200 + i * 5, w: 90, h: 20 })), top = C.spread(boxes);
+  for (let i = 0; i < 12; i++) for (let j = 0; j < i; j++) assert.ok(Math.abs(boxes[i].x - boxes[j].x) >= 90 || Math.abs(top[i] - top[j]) >= 20);
+});

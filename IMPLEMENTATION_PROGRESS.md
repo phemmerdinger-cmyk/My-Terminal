@@ -3,6 +3,14 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### News trader, portfolio bots, bot map, charts on every market (2026-12-22, owner request)
+- **Four new paper bots** (`auto-bots-core.js` rules, `auto-bots-runner.js` books and schedule, one stored document `auto-bots-v1`). News Trader: 10% per trade, up to 8, −2%/+3%/two hours, flat before 8 PM. Aggressive, Average and Safety hold 80/20, 50/50 and 20/80 stocks to T-bills (BIL/IEF) and rebalance at 2 points of drift. The rules are our own, not published and not backtested. No broker order call exists.
+- Portfolio bots never touch the owner's portfolios. "Copy into bot" (`POST /api/auto-bots/link`) copies holdings at live prices and restarts that bot's record.
+- **Headlines** (`web/live-headlines.js`): Seeking Alpha, PR Newswire, GlobeNewswire, CNBC and Yahoo (25 symbols a request, whole S&P 500 about every 2.5 minutes). Free feeds publish later than paid wires. Word rules, no AI. Opinion, questions, recaps and law-firm adverts are ignored. Clearly bad news on a holding makes the portfolio bots sell it for 24 hours.
+- **Scan:** all S&P 500 stocks after each close, again every 30 minutes in regular hours. 8:05–9 PM: review of the day; a kind of news that lost money over 20+ trades is paused for 14 days. All-Time-High Breakout now scans 100 large caps instead of 22.
+- **10s chart:** works on foreign shares (bars at the time of the trade, labelled with the 15–20 minute exchange delay). With fewer than 6 ten-second bars it shows real 1-minute candles and says so.
+- **Bot HQ:** desks no longer overlap; Bot map shows what feeds each bot, recorded events and a correlation table (real daily returns after 10 shared days, before that an estimate from current holdings, in italics).
+
 ### Live prices (2026-12-22, owner's request)
 - `yahoo-stream-core.js` decodes Yahoo's free live stream (stocks, ETFs, indexes, futures, currencies, crypto; pre-market and after-hours too). Format confirmed on real messages, which are the test fixtures. It joins Finnhub and Coinbase in the shared live-price map; the newest trade wins. Unofficial feed: it can change without notice, and the 15-second quotes remain underneath.
 - Trade Desk: prices, newest candle, position P&L and the 10s chart update about once a second. The chart shows how long ago the last trade was. Main site: the same stream, now with indexes, sectors and extended hours. Bot HQ and desk cards: every 10 seconds.
