@@ -19,8 +19,9 @@ test("costs: a huge stock is cheap, a tiny one is dear, nights and big orders co
 });
 test("practice orders use the stock's own cost, refuse oversize ones and wait for the next trade", () => {
   const now = 1e12, q = { price: 100, marketTime: now - 20000, liq: { cls: "stock", sym: "ABC", adv: 1e6, vol: 0.03, session: "regular" } }, st = MYT.fresh(now);
-  assert.match(MYT.place(st, { side: "BUY", sym: "ABC", amount: 25000 }, { now, open: true, quote: q }).error, /2%/);
-  assert.match(MYT.place(st, { side: "BUY", sym: "ABC", amount: 25000 }, { now, open: false, quote: q }).error, /2%/); assert.match(MYT.place(st, { side: "SHORT", sym: "ABC", shares: 1 }, { now, open: true, quote: { ...q, liq: { ...q.liq, adv: 1e5 } } }).error, /lend/);
+  const thin = { ...q, liq: { ...q.liq, adv: 2e4 } };
+  assert.match(MYT.place(st, { side: "BUY", sym: "ABC", amount: 25000 }, { now, open: true, quote: thin }).error, /bigger than that/);
+  assert.match(MYT.place(st, { side: "BUY", sym: "ABC", amount: 25000 }, { now, open: false, quote: thin }).error, /bigger than that/); assert.match(MYT.place(st, { side: "SHORT", sym: "ABC", shares: 1 }, { now, open: true, quote: { ...q, liq: { ...q.liq, adv: 1e5 } } }).error, /lend/);
   const w = MYT.place(st, { side: "BUY", sym: "ABC", shares: 10 }, { now, open: true, quote: q, within: 5000 }); assert.equal(w.filled, false); assert.match(w.why, /next trade/);
   assert.equal(MYT.due(st, () => 100, () => true, () => now - 1), null); assert.equal(MYT.due(st, () => 100, () => true, () => now + 1), "ABC");
   const [r] = MYT.work(st, { ABC: { ...q, marketTime: now + 1000 } }, { now: now + 1500, open: true }); near(r.result.price, +(100 * (1 + C.rate({ ...q.liq, price: 100, dollars: 1000 }))).toFixed(2));

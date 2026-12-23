@@ -112,12 +112,12 @@ function closedPnl(trade) {
 
 // extra: added cost per side outside the regular session, where spreads are wider
 function fillOrders(book, queued, prices, time, reason, extra = 0) {
-  const rate = QT_COST + extra;
+  const rateOf = (o) => QT_COST + (typeof extra === "function" ? extra(o.sym, o.shares * prices[o.sym]) : extra); // a function: this symbol's own cost
   if (queued.some((o) => !Number.isFinite(prices[o.sym]) || prices[o.sym] <= 0)) throw new Error("Opening prices unavailable for the complete rebalance");
   const positions = { ...book.positions }, trades = [];
   let cash = book.cash;
   for (const order of queued) {
-    const sym = order.sym, price = prices[sym];
+    const sym = order.sym, price = prices[sym], rate = rateOf(order);
     const original = positions[sym] || { shares: 0, cost: price, entryFee: 0 };
     const position = { ...original, entryFee: entryFee(original) };
     const sale = order.side === "SELL";

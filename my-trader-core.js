@@ -69,17 +69,34 @@ function buyingPower(st, px = {}) { return r2(st.cash - shortReserve(st, px)); }
 // Why an opening order couldn't really happen: too large for how much the stock trades, or no shares to borrow.
 function unreal(ord, q) {
   if (!OPENS[ord.side] || !q || !q.liq || !(q.price > 0)) return null; const { adv, cls } = q.liq, sym = ord.sym, dollars = ord.amount || (ord.shares || 0) * q.price * INST.multiplierOf(instOf(sym));
-  if (CC.tooBig(dollars, adv)) return `${sym} trades about $${Math.round(adv).toLocaleString("en-US")} on a normal day. This order is more than 2% of that, so it couldn't really fill near this price. Use a smaller size.`;
+  if (adv > 0 && dollars > adv) return `${sym} trades about $${Math.round(adv).toLocaleString("en-US")} on a normal day. This order is bigger than that, so it couldn't really fill near this price. Use a smaller size.`;
+  if (ord.side === "SHORT" && cls === "stock" && q.liq.borrow) { const have = q.liq.borrow.shares || 0, want = ord.shares || dollars / q.price; // the real list of shares to borrow
+    return !have ? `There are no shares of ${sym} to borrow right now, so it can't be shorted.` : want > have ? `Only ${have.toLocaleString("en-US")} shares of ${sym} can be borrowed right now.` : null; }
   return ord.side === "SHORT" && cls === "stock" && !CC.canShort(adv) ? `${sym} trades so little that a broker would rarely have shares to lend, so it can't be shorted here.` : null;
 }
+// The most dollars an order can fill at once: a tenth of what really trades in a minute (q.liq.flow), else of a normal minute.
+const PIECE = 0.1, PIECE_EVERY = 60_000, SLOW = { pre: 0.05, post: 0.05, night: 0.02 };
+function roomFor(q) { const l = q && q.liq; if (!l || l.cls !== "stock") return Infinity; const min = l.flow > 0 ? l.flow : l.adv > 0 ? l.adv / 390 * (SLOW[l.session] || 1) : null; return min == null ? Infinity : Math.max(q.price, PIECE * min); }
+// Fill what the market can take now. Returns { trade } or { error }, plus rest: the order still to fill (null when done).
+function fillPart(st, ord, q, now, why = "") {
+  const inst = instOf(ord.sym), m = INST.multiplierOf(inst), held = st.positions[ord.sym], size = ord.shares != null ? ord.shares : ord.all ? (held ? held.shares : 0) : null, want = size != null ? size * q.price * m : ord.amount, room = roomFor(q);
+  if (whole(inst) || !(want > room * 1.0001)) { const t = fill(st, ord, q, now, why); return { trade: t, error: t.error, rest: null }; }
+  const n = r4(room / (q.price * m)), t = fill(st, { ...ord, all: false, amount: null, shares: n, full: ord.full || want }, q, now, why); if (t.error) return { trade: t, error: t.error, rest: null };
+  const rest = { ...ord, full: ord.full || want, partAt: now, filled: r4((ord.filled || 0) + n) }; if (ord.shares != null) { rest.shares = r4(ord.shares - n); if (!(rest.shares > 1e-4)) return { trade: t, rest: null }; } else if (ord.amount != null) { rest.amount = r2(ord.amount - t.last); if (!(rest.amount >= 1)) return { trade: t, rest: null }; }
+  return { trade: t, rest };
+}
+const lastPiece = (x, amount) => Object.defineProperty(x, "last", { value: amount, enumerable: false, configurable: true, writable: true }); // never saved
 // fill one order at quote q (already checked usable). Mutates st; returns the trade or {error}.
 function fill(st, ord, q, now, why = "") {
   const { side, sym } = ord, pays = side === "BUY" || side === "COVER", inst = instOf(sym), mult = INST.multiplierOf(inst), held0 = st.positions[sym];
-  const dollars = ord.amount || (ord.all ? (held0 ? held0.shares : 0) : ord.shares || 0) * q.price * mult, rate = costOf(q, dollars);
-  const no = unreal(ord, q); if (no) return { error: no };
+  const dollars = ord.full || ord.amount || (ord.all ? (held0 ? held0.shares : 0) : ord.shares || 0) * q.price * mult, rate = costOf(q, dollars);
+  const no = ord.filled ? null : unreal(ord, q); if (no) return { error: no };
   const px = tickFill(inst, q.price * (pays ? 1 + rate : 1 - rate), pays), unit = px * mult; // cash per share / unit / contract
-  const rec = (t) => { const x = { id: ++st.seq, t: now, side, sym, price: +px.toFixed(Math.max(2, INST.decimals(inst, px))), quote: q.price, quoteAt: q.marketTime, note: ord.note || "", placedAt: ord.at || now,
-    ...(mult !== 1 ? { mult } : {}), ...(q.delayMin > 0 ? { quoteDelayMin: q.delayMin } : {}), ...(why ? { auto: why } : {}), ...t }; st.trades.unshift(x); if (!st.firstTrade) st.firstTrade = now; return x; };
+  const rec = (t) => {
+    const same = ord.id && ord.filled ? st.trades.slice(0, 60).find((x) => x.order === ord.id && now - x.t < 12 * 3600e3) : null; // the next piece of an order: one trade at the average price
+    if (same) { const n = same.shares + t.shares; same.price = +((same.price * same.shares + px * t.shares) / n).toFixed(4); same.quote = q.price; same.shares = r4(n); for (const k of ["amount", "cost", "pnl"]) if (t[k] != null) same[k] = r2((same[k] || 0) + t[k]); if (t.pnlPct != null && same.pnl != null) same.pnlPct = r4(same.pnl / Math.max(0.01, side === "SELL" ? same.amount - same.pnl : same.amount + same.pnl)); same.parts = (same.parts || 1) + 1; return lastPiece(same, t.amount); }
+    const x = { id: ++st.seq, t: now, side, sym, price: +px.toFixed(Math.max(2, INST.decimals(inst, px))), quote: q.price, quoteAt: q.marketTime, note: ord.note || "", placedAt: ord.at || now,
+    ...(mult !== 1 ? { mult } : {}), ...(q.delayMin > 0 ? { quoteDelayMin: q.delayMin } : {}), ...(why ? { auto: why } : {}), ...(ord.id ? { order: ord.id } : {}), ...t }; st.trades.unshift(x); if (!st.firstTrade) st.firstTrade = now; return lastPiece(x, t.amount); };
   const size = (n) => (whole(inst) ? Math.floor(n + 1e-9) : r4(n));
   if (OPENS[side]) {
     const shares = size(ord.shares != null ? ord.shares : ord.amount / unit), amt = shares * unit;
@@ -87,7 +104,7 @@ function fill(st, ord, q, now, why = "") {
     const bp = buyingPower(st, { [sym]: q.price }), need = amt; // a buy spends amt; a short adds amt of proceeds but sets aside 2× amt, so either way it uses amt of free cash
     if (need > bp + 0.005) return { error: side === "BUY" ? `Not enough cash: this costs $${r2(amt).toLocaleString("en-US")} and you have $${Math.max(0, bp).toLocaleString("en-US")} free.` : `Not enough free cash to back this short: it needs $${r2(amt).toLocaleString("en-US")} and you have $${Math.max(0, bp).toLocaleString("en-US")} free.` };
     const p = st.positions[sym] || { shares: 0, cost: 0, at: now, dir: OPENS[side], ...(mult !== 1 ? { mult } : {}) };
-    p.cost = (p.cost * p.shares + px * shares) / (p.shares + shares); p.shares = r4(p.shares + shares); st.positions[sym] = p; if (side === "SHORT" && q.liq && q.liq.cls === "stock") p.borrowYr = CC.borrowYr(q.liq.adv);
+    p.cost = (p.cost * p.shares + px * shares) / (p.shares + shares); p.shares = r4(p.shares + shares); st.positions[sym] = p; if (side === "SHORT" && q.liq && q.liq.cls === "stock") p.borrowYr = q.liq.borrow && q.liq.borrow.fee != null ? q.liq.borrow.fee : CC.borrowYr(q.liq.adv);
     st.cash = r2(st.cash + (side === "BUY" ? -amt : amt));
     return rec({ shares, amount: r2(amt), cost: r2(shares * mult * q.price * rate) });
   }
@@ -120,7 +137,7 @@ function place(st, raw, { now = Date.now(), open = false, quote = null, within =
   const ord = { ...v.order, id: "o" + (++st.seq), at: now }, isOpen = isOpenFor(open)(ord.sym);
   const bad = unreal(ord, quote) || badBrackets(ord, ord.trigger ?? (quote && quote.price)); if (bad) return { ok: false, error: bad };
   const old = isOpen && ord.trigger == null && usable(quote, now) && now - quote.marketTime > within;
-  if (isOpen && !old && usable(quote, now) && reached(ord, quote)) { const t = fill(st, ord, quote, now); return t.error ? { ok: false, error: t.error } : (attach(st, ord), { ok: true, filled: true, trade: t }); }
+  if (isOpen && !old && usable(quote, now) && reached(ord, quote)) { const f = fillPart(st, ord, quote, now), t = f.trade; if (f.error) return { ok: false, error: f.error }; attach(st, ord); if (f.rest) st.pending.push(f.rest); return { ok: true, filled: true, trade: t, ...(f.rest ? { rest: f.rest, why: `Filled ${t.shares} so far. The rest fills a piece at a time, because the order is large for how much ${ord.sym} trades.` } : {}) }; }
   st.pending.push(ord); return { ok: true, filled: false, order: ord, why: ord.trigger != null ? `Waiting for ${ord.sym} to reach ${ord.trigger}. The server watches it even with this page closed.` : old ? "It fills at the next trade, usually within seconds." : isOpen ? "No fresh price right now; it fills at the next fresh quote." : "The market is closed; it fills at the first fresh price after the next open." };
 }
 // called every minute: fill waiting orders with quotes stamped after they were placed, each in its own market's session.
@@ -139,19 +156,21 @@ function work(st, quotes, { now = Date.now(), open = false } = {}) {
   // stop loss / take profit: a fresh quote at or through the level closes the whole position through the same fill
   // (fresh quote + modeled costs). A gap through the level fills at the quote, never at the level (no made-up price).
   for (const [sym, p] of Object.entries(st.positions)) {
-    if (p.stop == null && p.target == null) continue;
+    if (p.stop == null && p.target == null && !p.exit) continue;
     const q = quotes[sym]; if (!isOpen(sym) || !usable(q, now)) continue;
     const long = dirOf(p) === "long", side = long ? "SELL" : "COVER";
     if (st.pending.some((o) => o.sym === sym && o.side === side)) continue;
+    if (p.exit) { if (now - p.exit.partAt < PIECE_EVERY) continue; const f = fillPart(st, p.exit, q, now, p.exit.why); if (st.positions[sym]) st.positions[sym].exit = f.rest ? { ...f.rest, why: p.exit.why } : undefined; done.push({ order: { side, sym, auto: true }, result: f.trade }); continue; } // a stop or target that has started keeps going
     const hitStop = p.stop != null && (long ? q.price <= p.stop : q.price >= p.stop), hitTp = p.target != null && (long ? q.price >= p.target : q.price <= p.target);
     if (!hitStop && !hitTp) continue;
-    const t = fill(st, { side, sym, all: true, note: "" }, q, now, hitStop ? `Stop loss: price ${q.price} reached the stop at ${p.stop}` : `Take profit: price ${q.price} reached the target at ${p.target}`);
+    const say = hitStop ? `Stop loss: price ${q.price} reached the stop at ${p.stop}` : `Take profit: price ${q.price} reached the target at ${p.target}`, f = fillPart(st, { id: "x" + (++st.seq), side, sym, all: true, note: "" }, q, now, say), t = f.trade;
+    if (f.rest && st.positions[sym]) st.positions[sym].exit = { ...f.rest, why: say };
     done.push({ order: { side, sym, auto: true, bracket: hitStop ? "stop" : "target" }, result: t });
   }
   for (const o of st.pending) {
     const q = quotes[o.sym];
-    if (!isOpen(o.sym) || !usable(q, now, o.at) || !reached(o, q)) { keep.push(o); continue; }
-    const t = fill(st, o, q, now);
+    if (!isOpen(o.sym) || !usable(q, now, o.at) || !reached(o, q) || (o.partAt && now - o.partAt < PIECE_EVERY)) { keep.push(o); continue; }
+    const f = fillPart(st, o, q, now), t = f.trade; if (f.rest) keep.push(f.rest);
     if (!t.error) attach(st, o);
     if (t.error) st.trades.unshift({ id: ++st.seq, t: now, side: "REJECTED", sym: o.sym, note: t.error, placedAt: o.at });
     done.push({ order: o, result: t });
@@ -238,7 +257,7 @@ function stats(st) {
   const closed = st.trades.filter((t) => (t.side === "SELL" || t.side === "COVER") && Number.isFinite(t.pnl)), w = closed.filter((t) => t.pnl > 0);
   const gw = w.reduce((a, t) => a + t.pnl, 0), gl = -closed.filter((t) => t.pnl <= 0).reduce((a, t) => a + t.pnl, 0);
   return { closed: closed.length, wins: w.length, winRate: closed.length ? w.length / closed.length : null, realized: r2(gw - gl), profitFactor: gl > 0 ? r2(gw / gl) : null,
-    costs: r2(st.trades.reduce((a, t) => a + (t.cost || 0), 0)), borrow: r2(st.borrowPaid || 0), dividends: r2(st.divTotal || 0), fills: st.trades.filter((t) => SIDES.includes(t.side)).length };
+    costs: r2(st.trades.reduce((a, t) => a + (t.cost || 0), 0)), borrow: r2(st.borrowPaid || 0), dividends: r2(st.divTotal || 0), interest: r2(st.interestTotal || 0), fills: st.trades.filter((t) => SIDES.includes(t.side)).length };
 }
 // Is anything waiting on the price it has right now? Lets the server look the moment a trade prints instead of once a minute.
 function due(st, priceOf, isDollar = () => true, timeOf = () => Infinity) {

@@ -28,7 +28,7 @@ function guard(book) {
 // Move one symbol to `shares` (signed) at reference price px, paying `cost` per side. Realized P&L is after costs.
 function trade(book, sym, shares, px, { cost, at, day, why, extra = {} }) {
   const base = cost, step = (delta) => {
-    if (!(Math.abs(delta * px) >= 1)) return; const cost = Math.max(base, trade.model ? trade.model(sym, px, Math.abs(delta * px)) : 0); // thin stocks and big orders cost more than the flat rate
+    if (!(Math.abs(delta * px) >= 1)) return; const cost = trade.rate ? trade.rate(sym, px, Math.abs(delta * px), base) : base; // the server's real or estimated cost for this symbol
     const pos = book.positions[sym], held = pos ? pos.shares : 0, closing = held !== 0 && Math.sign(delta) !== Math.sign(held);
     const fill = px * (1 + Math.sign(delta) * cost), fee = Math.abs(delta) * px * cost, side = delta > 0 ? (closing ? "COVER" : "BUY") : (closing ? "SELL" : "SHORT");
     book.cash -= delta * fill; book.costs += fee; book.fills++; if (!book.firstTrade) book.firstTrade = at;
@@ -165,14 +165,14 @@ function planBook(book, t, { day, next, bars, adjusted, highs, at }) {
 // deps: store; clock() → { day, min, trading, close }; nextSession/prevSession(day); minuteBars(sym); halfHours(sym);
 // daily(sym, day) → { bars, adjusted }; longHigh(sym) → { high, through }; quotes(syms) → { SYM: price }; mainTraders()
 function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSession, minuteBars, halfHours, daily, longHigh, quotes, sizing = false, mainTraders = async () => ({}), past = null,
-  bench = plainBench, nightBars = null, nightReady = async () => false, halfHoursExt = async () => [], live = null }) {
+  bench = plainBench, splits = () => false, nightBars = null, nightReady = async () => false, halfHoursExt = async () => [], live = null }) {
   let state = null, serial = Promise.resolve(), ticking = false, lastFault = null;
   const memory = new Map(), dailyCache = new Map();
   const run = (fn) => { const next = serial.then(async () => {
     if (!state) { state = (await store.get("books")) || fresh(now()); for (const t of R.TRADERS) if (!state.books[t.id]) state.books[t.id] = freshBook(); }
     return fn(state); }); serial = next.catch(() => {}); return next; };
   // Work on a copy and swap it in only once it is saved, so a failed write never leaves a trade half recorded.
-  const update = (fn) => run(async (s) => { const copy = structuredClone(s); if (!fn(copy)) { state = copy; return false; } await store.set("books", copy); state = copy; return true; });
+  const update = (fn) => run(async (s) => { const copy = structuredClone(s), cut = Object.values(copy.books).map(splits).some(Boolean); if (!fn(copy) && !cut) { state = copy; return false; } await store.set("books", copy); state = copy; return true; });
   const gather = async (syms, fn, n = 4) => { const out = {}; for (let i = 0; i < syms.length; i += n) await Promise.all(syms.slice(i, i + n).map(async (s) => { try { out[s] = await fn(s); } catch { /* missing stays missing */ } })); return out; };
   const of = (desk) => R.TRADERS.filter((t) => t.desk === desk);
   const symsOf = (ts) => [...new Set(ts.flatMap((t) => t.symbols))];
@@ -312,13 +312,18 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
   }
   const fills = () => run((s) => Object.fromEntries(R.TRADERS.map((t) => [t.id, s.books[t.id].trades.map((x) => ({ t: x.t, sym: x.sym, side: x.side }))])));
   const held = () => run((s) => [...new Set(Object.values(s.books).flatMap((b) => Object.keys(b.positions)))]); // for live prices
-  async function credit(divsOf, today) { // dividends (dividend-core.js)
+  const watch = () => run((s) => [...new Set([...of("day").flatMap((t) => t.symbols), ...Object.values(s.books).flatMap((b) => [...Object.keys(b.positions), ...b.pending.map((o) => o.sym)])])]);
+  const accounts = async () => { const s = await run((x) => structuredClone(x)), out = []; for (const d of R.DESKS) for (const t of (await view(d)).traders) { const b = s.books[t.id]; if (b) out.push(account(b, t, d, bench(s.spx0, s.since, b.equity).points)); } return out; };
+  async function credit(divsOf, today, interest = () => 0) { // dividends (dividend-core.js), then a day's interest on cash
     const divs = await divsOf(await run((s) => [...new Set(Object.values(s.books).flatMap(DIV.symbolsOf))]));
-    return update((s) => Object.values(s.books).map((b) => DIV.credit(b, { divs, since: s.since, today }).length).some(Boolean));
+    return update((s) => Object.values(s.books).map((b) => DIV.credit(b, { divs, since: s.since, today }).length | paid(b, today, interest)).some(Boolean));
   }
-  return { tick, view, fills, held, credit };
+  return { tick, view, fills, held, watch, accounts, credit };
 }
 
+const paid = (b, day, interest) => { const was = b.interestDay; interest(b, day); return b.interestDay !== was; };
+// what the after-tax and leverage table needs from one account
+const account = (b, t, desk, points) => ({ id: t.id, name: t.name, desk, start: t.start, value: t.value, since: b.firstTrade || t.since, trades: b.trades, realized: b.won - b.lost, splits: b.splits, divs: b.divs, interestBy: b.interestBy, points, spxRet: t.spxRet });
 // Performance as a card shows it: return, the S&P 500 over the same dates, and whether it is making money.
 function summarize({ id, name, value: v, start, spx0, spx, trades, closed, wins, since }) {
   const ret = v / start - 1, spxRet = positive(spx0) && positive(spx) ? spx / spx0 - 1 : null, profit = v - start;
@@ -326,4 +331,4 @@ function summarize({ id, name, value: v, start, spx0, spx, trades, closed, wins,
     status: !trades ? "waiting" : profit >= 0.5 ? "profit" : profit <= -0.5 ? "loss" : "even" };
 }
 
-module.exports = { plainBench, createDeskTraders, freshBook, value, trade, fillOpen, fillExt, stepDay, planBook, summarize, guard };
+module.exports = { paid, account, plainBench, createDeskTraders, freshBook, value, trade, fillOpen, fillExt, stepDay, planBook, summarize, guard };

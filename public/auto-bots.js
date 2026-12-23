@@ -53,7 +53,7 @@
     const list = ((bots && bots.traders) || []).filter((t) => t.desk === "portfolio"), s = bots && bots.scan, r = bots && bots.review;
     const line = botsErr ? "Updating is delayed; these are the last figures received." : !bots ? "Loading…" : `${bots.session ? `${esc(bots.session)} session, trading now` : "Trading is paused"}${s && s.scanned ? ` · ${s.scanned} stocks ranked ${ago(s.at)}` : " · first scan is under way"}`;
     put(pBox, `<div class="dt4-h"><h3>Portfolio bots</h3><p role="status">${line}</p></div>${list.length ? `<div class="dt4-g">${list.map(card).join("")}</div>` : ""}${bots && bots.fault ? `<p class="dt4-f down">Last check had a problem: ${esc(bots.fault)}</p>` : ""}
-      ${r ? `<p class="dt4-f"><b>Review of ${esc(r.day)}:</b> ${r.lines.map(esc).join(". ")}.</p>` : ""}<p class="dt4-f">Paper money only: these bots can't touch a real account. Returns include open positions, modeled costs and dividends (T-bill income too), and the S&amp;P 500 includes its dividends. Their rules are new and untested on past prices.</p>`);
+      ${r ? `<p class="dt4-f"><b>Review of ${esc(r.day)}:</b> ${r.lines.map(esc).join(". ")}.</p>` : ""}<p class="dt4-f">Paper money only: these bots can't touch a real account. Returns include open positions, trading costs, interest on idle cash and dividends (T-bill income too), and the S&amp;P 500 includes its dividends. Their rules are new and untested on past prices.</p>`);
   }
   pBox.addEventListener("toggle", (e) => { const id = e.target.dataset?.id; if (id) e.target.open ? open.add(id) : open.delete(id); }, true);
   pBox.addEventListener("change", (e) => { const id = e.target.dataset?.pick; if (id) { picked[id] = e.target.value; sure = null; e.target.blur(); drawBots(); } });

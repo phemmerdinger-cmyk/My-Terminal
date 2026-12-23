@@ -619,6 +619,7 @@ async function getQuotes(symbols, { overnight = true } = {}) {
     ),
   };
   if (overnight) await rhAttach(res.quotes).catch(() => {}); // 8 PM–4 AM ET: Robinhood 24 Hour Market prints (owner's login)
+  for (const s of symbols) { const q = res.quotes[s]; if (q && q.price > 0) { const n = q.overnight && q.overnight.price > 0 ? q.overnight : q; seePx(s, n.price, n.marketTime || 0); } }
   return res;
 }
 
@@ -1976,15 +1977,59 @@ async function spyDivs() {
 const benchOf = (spx0, since, points = []) => DIV.adjust(SPYD.list, { spx0, sinceDay: since ? etParts(new Date(since)).day : null, points });
 const apBench = () => benchOf(AP.spx0, AP.firstTrade || AP.start, AP.equity), dtBench = () => benchOf(DT.spx0, Math.min(DT.firstTrade || Infinity, DT.started || Date.now()), DT.equity), qtBench = () => benchOf(QT.spx0, QT.firstTrade, QT.equity);
 const withT = (pts) => (pts || []).map((p) => (p.d ? p : { ...p, d: etParts(new Date(p.t)).day }));
+// ---- real account terms (real-terms-core.js): short fees and shares to borrow, bid and ask, splits, the Fed's overnight rate
+const RT = require("./real-terms-core.js"), SHORTS = { at: 0, tried: 0, map: null, busy: null }, BIDASK = new Map(), RATE = { at: 0, list: [] };
+async function shortsLoad() { // Interactive Brokers' public list, refreshed hourly; without it the modeled fee is used
+  if (Date.now() - SHORTS.at < 3600e3 || Date.now() - SHORTS.tried < 5 * 60e3) return SHORTS.busy; SHORTS.tried = Date.now();
+  SHORTS.busy = require("./ftp-get.js").ftpGet({ host: "ftp2.interactivebrokers.com", user: "shortstock", file: "usa.txt" }).then((t) => { SHORTS.map = RT.parseBorrow(t); SHORTS.at = Date.now(); }).catch((e) => console.error("short list", e.message)).finally(() => { SHORTS.busy = null; }); return SHORTS.busy;
+}
+const borrowOf = (sym) => (SHORTS.map && Date.now() - SHORTS.at < 36 * 3600e3 ? { ...(SHORTS.map.get(sym) || { fee: null, shares: 0 }), at: SHORTS.at, source: "Interactive Brokers" } : null);
+// The real bid and ask: the owner's Robinhood connection in any session, else Yahoo's during regular hours.
+async function bidAsk(syms, maxAge = 25_000) {
+  const now = Date.now(), p = us23(), need = [...new Set(syms)].filter((s) => DIV.usStock(s) && !(now - (BIDASK.get(s) || {}).at < maxAge)); if (!need.length || !p.open) return;
+  const put = (s, bid, ask, source) => { if (bid > 0 && ask >= bid) BIDASK.set(s, { at: Date.now(), bid, ask, source }); };
+  await rhLoad(); if (RH_LOGIN.access || RH_LOGIN.refresh) { try { for (const [s, q] of Object.entries(await rhQuotes(need, maxAge))) if (q) put(s, q.bid, q.ask, "Robinhood"); } catch { /* Yahoo below */ } }
+  const left = need.filter((s) => !(now <= (BIDASK.get(s) || {}).at)); if (!left.length || p.id !== "regular") return;
+  for (let i = 0; i < left.length; i += 50) { try { const j = await yget("https://query1.finance.yahoo.com/v7/finance/quote?fields=bid,ask&symbols=" + left.slice(i, i + 50).map(encodeURIComponent).join(",")); for (const q of (j.quoteResponse && j.quoteResponse.result) || []) put(q.symbol, q.bid, q.ask, "Yahoo"); } catch { /* the estimate is used */ } }
+  if (BIDASK.size > 1500) for (const k of [...BIDASK.keys()].slice(0, 500)) BIDASK.delete(k);
+}
+function halfOf(sym, price) { const b = BIDASK.get(sym), l = LIQ.get(sym); return b && Date.now() - b.at < 120_000 ? RT.halfSpread(b, price, CC.rate({ price, sym, adv: l && l.adv, vol: l && l.vol, session: liqSession() })) : null; }
+async function rateLoad() { // the federal funds rate, one per day
+  if (Date.now() - RATE.at < 6 * 3600e3) return RATE.list;
+  try { const rows = (await get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFF&cosd=" + new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10), "text/csv")).trim().split("\n").slice(1).map((l) => l.split(",")).filter((c) => /^\d{4}-/.test(c[0]) && c[1] && Number.isFinite(+c[1])).map((c) => ({ d: c[0], r: +c[1] / 100 })); if (rows.length) { RATE.list = rows; RATE.at = Date.now(); } } catch { /* interest waits for the rate */ }
+  return RATE.list;
+}
+const ffrOn = (day) => { const l = RATE.list; if (!l.length) return NaN; let r = l[0].r; for (const x of l) if (x.d <= day) r = x.r; return r; };
+// Splits. Nasdaq's calendar names them ahead of time; a book changes the moment the price on screen does, before any order or stop looks at it.
+const SPLITS = { at: 0, map: {}, sure: new Set(), loaded: false }, SEEN = new Map();
+function seePx(sym, p, t = Date.now()) { if (SPLITS.map[sym] && p > 0 && !(t < (SEEN.get(sym) || {}).t)) SEEN.set(sym, { p, t }); }
+const splitPx = (sym) => { const a = SEEN.get(sym), f = live.last.get(sym); return f && (!a || f.t > a.t) ? f.p : a ? a.p : null; };
+function splitBook(b) { if (!b || !b.positions || !Object.keys(SPLITS.map).length) return false; const done = RT.applySplits(b, SPLITS.map, splitPx, { force: (s) => SPLITS.sure.has(s) && (etParts().day > SPLITS.map[s].day || (etParts().day === SPLITS.map[s].day && etParts().min >= 585)) }); for (const x of done) console.log("split", x.key, x.factor); return done.length > 0; }
+async function heldSyms() { const mt = await mtLoad().catch(() => null), pend = (b) => (Array.isArray(b && b.pending) ? b.pending : (b && b.pending && b.pending.orders) || []).map((o) => o.sym);
+  return [...new Set([AP, DT, QT, mt].filter(Boolean).flatMap((b) => [...Object.keys(b.positions || {}), ...pend(b)]).concat(await deskTraders.watch(), autoBots.watch()))].filter(DIV.usStock); }
+async function termsTick() { // once a minute: spreads for what the accounts hold or are about to trade, and split prices
+  shortsLoad(); const held = await heldSyms(); await bidAsk(held);
+  if (!SPLITS.loaded) { SPLITS.loaded = true; const v = await divStore().get("splits").catch(() => null); if (v && v.map) SPLITS.map = v.map; }
+  if (Date.now() - SPLITS.at > 2 * 3600e3) { SPLITS.at = Date.now(); let j = null; try { j = await fetch("https://api.nasdaq.com/api/calendar/splits", { headers: { "User-Agent": UA, Accept: "application/json, text/plain, */*", "Accept-Language": "en-US,en;q=0.9" }, signal: AbortSignal.timeout(15000) }).then((r) => r.json()); } catch (e) { console.error("split calendar", e.message); }
+    for (const x of RT.parseSplitCalendar(j)) if (Date.parse(x.day) > Date.now() - 4 * 864e5) SPLITS.map[x.sym] = { ...(SPLITS.map[x.sym] || {}).day === x.day ? SPLITS.map[x.sym] : {}, day: x.day, factor: x.factor };
+    for (const [s, x] of Object.entries(SPLITS.map)) if (Date.parse(x.day) < Date.now() - 5 * 864e5) { delete SPLITS.map[s]; SPLITS.sure.delete(s); SEEN.delete(s); } }
+  const mine = held.filter((s) => SPLITS.map[s] && Date.parse(SPLITS.map[s].day) < Date.now() + 3 * 864e5); if (!mine.length) return;
+  const px = await deskLive(mine); let saved = false; for (const s of mine) { const x = SPLITS.map[s]; if (Date.now() < RT.splitCut(x.day) && px[s] > 0) { x.ref = px[s]; saved = true; } else if (!SPLITS.sure.has(s) && etParts().day >= x.day) { const ev = await cached("split:" + s, 10 * 60e3, async () => (JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=5d&interval=1d&events=split`, "application/json")).chart.result[0].events || {}).splits || {}).catch(() => ({})); const e = Object.values(ev).find((y) => etParts(new Date(y.date * 1000)).day === x.day); if (e) { SPLITS.sure.add(s); x.sure = true; if (e.numerator > 0 && e.denominator > 0) x.factor = e.numerator / e.denominator; saved = true; } } }
+  if (saved) await divStore().set("splits", { map: SPLITS.map }).catch(() => {});
+  if (Date.now() >= Math.min(...mine.map((s) => RT.splitCut(SPLITS.map[s].day)))) { await mtLocked(async () => { const st = await mtLoad(); if (splitBook(st)) await mtStore.set("book", st); }); if (!apBusy && splitBook(AP)) await apSave(); if (!dtBusy && splitBook(DT)) await dtSave(); if (!qtBusy) { const n = structuredClone(QT); if (splitBook(n)) await qtCommit(n); } }
+}
+if (!process.env.AP_TEST) setTimeout(() => { shortsLoad(); rateLoad(); if (!DEPLOY.runJobs) return; const go = () => { if (onDuty()) termsTick().catch((e) => console.error("account terms", e.message)); }; go(); setInterval(go, 60e3).unref(); }, 70_000).unref();
+// Cash interest, once a day per account. Short-sale proceeds earn nothing.
+function payInterest(b, day) { const h = Object.values(b.positions || {}).map((p) => (p.dir === "short" ? -1 : 1) * p.shares * (p.mult > 0 ? p.mult : 1) * (p.mark || p.cost || p.entry || 0)); return RT.interest(b, { day, ffr: ffrOn(day), nav: b.cash + h.reduce((a, x) => a + x, 0), cash: b.cash + h.reduce((a, x) => a + Math.min(0, x), 0) }); }
 const divsOf = async (syms) => Object.fromEntries(Object.entries(await dividendsOf(syms)).map(([s, l]) => [s, l.map((d) => ({ day: etParts(new Date(d.t)).day, amount: d.amount }))]));
 async function divTick() { // every paper account gets, or pays, the dividends on what it held the evening before
-  await spyDivs(); const today = etParts().day, say = (l) => l.map((x) => `${x.sym} ${x.amount > 0 ? "+" : "−"}$${Math.abs(x.amount).toFixed(2)}`).join(", "), errs = [], part = async (fn) => { try { await fn(); } catch (e) { errs.push(String(e.message || e)); } };
+  await spyDivs(); await rateLoad(); const today = etParts().day, say = (l) => l.map((x) => `${x.sym} ${x.amount > 0 ? "+" : "−"}$${Math.abs(x.amount).toFixed(2)}`).join(", "), errs = [], part = async (fn) => { try { await fn(); } catch (e) { errs.push(String(e.message || e)); } };
   const booked = (bot, l) => { if (l.length) tradeBotActivity.update(bot, "idle", "Dividends booked", say(l), { event: true }); return l.length > 0; };
-  await part(async () => { if (!apLoaded) await apLoad(); const divs = await divsOf([...new Set(DIV.symbolsOf(AP))]); if (apBusy) return; apBusy = true; try { if (booked("swing", DIV.credit(AP, { divs, since: AP.firstTrade || AP.start, today }))) await apSave(); } finally { apBusy = false; } });
-  await part(async () => { if (!dtLoaded) await dtLoad(); const divs = await divsOf([...new Set(DIV.symbolsOf(DT))]); if (dtBusy) return; dtBusy = true; try { if (booked("day", DIV.credit(DT, { divs, since: DT.firstTrade || DT.start, today }))) await dtSave(); } finally { dtBusy = false; } });
-  await part(async () => { if (!qtLoaded) await qtLoad(); const divs = await divsOf([...new Set(DIV.symbolsOf(QT))]); if (qtBusy) return; qtBusy = true; try { const next = structuredClone(QT); if (booked("quant", DIV.credit(next, { divs, since: QT.firstTrade || QT.start, today }))) await qtCommit(next); } finally { qtBusy = false; } });
-  await part(async () => { const divs = await divsOf([...new Set(DIV.symbolsOf(await mtLoad()))]); await mtLocked(async () => { const st = await mtLoad(); if (DIV.credit(st, { divs, since: Math.max(st.firstTrade || Date.now(), st.race ? st.race.at : 0), today }).length) await mtStore.set("book", st); }); });
-  await part(() => deskTraders.credit(divsOf, today)); await part(() => autoBots.credit(divsOf, today)); LB.t = 0;
+  await part(async () => { if (!apLoaded) await apLoad(); const divs = await divsOf([...new Set(DIV.symbolsOf(AP))]); if (apBusy) return; apBusy = true; try { if (booked("swing", DIV.credit(AP, { divs, since: AP.firstTrade || AP.start, today })) | (payInterest(AP, today) !== 0)) await apSave(); } finally { apBusy = false; } });
+  await part(async () => { if (!dtLoaded) await dtLoad(); const divs = await divsOf([...new Set(DIV.symbolsOf(DT))]); if (dtBusy) return; dtBusy = true; try { if (booked("day", DIV.credit(DT, { divs, since: DT.firstTrade || DT.start, today })) | (payInterest(DT, today) !== 0)) await dtSave(); } finally { dtBusy = false; } });
+  await part(async () => { if (!qtLoaded) await qtLoad(); const divs = await divsOf([...new Set(DIV.symbolsOf(QT))]); if (qtBusy) return; qtBusy = true; try { const next = structuredClone(QT); if (booked("quant", DIV.credit(next, { divs, since: QT.firstTrade || QT.start, today })) | (payInterest(next, today) !== 0) | (next.interestDay !== QT.interestDay)) await qtCommit(next); } finally { qtBusy = false; } });
+  await part(async () => { const divs = await divsOf([...new Set(DIV.symbolsOf(await mtLoad()))]); await mtLocked(async () => { const st = await mtLoad(); if (DIV.credit(st, { divs, since: Math.max(st.firstTrade || Date.now(), st.race ? st.race.at : 0), today }).length | (st.firstTrade ? payInterest(st, today) !== 0 : 0)) await mtStore.set("book", st); }); });
+  await part(() => deskTraders.credit(divsOf, today, payInterest)); await part(() => autoBots.credit(divsOf, today, payInterest)); LB.t = 0;
   if (errs.length) throw new Error(errs.join(" · "));
 }
 if (!process.env.AP_TEST) setTimeout(() => { spyDivs().catch(() => {}); if (!DEPLOY.runJobs) return; const go = () => { if (onDuty()) divTick().catch((e) => console.error("dividends", e.message)); }; go(); setInterval(go, 10 * 60e3).unref(); }, 100_000).unref();
@@ -2006,6 +2051,11 @@ function modelCost(sym, price, dollars) {
   if (!hit) { if (!liqLoading.has(sym) && liqLoading.size < 8) { liqLoading.add(sym); liqOf(sym).catch(() => {}).finally(() => liqLoading.delete(sym)); } return 0; }
   return CC.rate({ cls: "stock", sym, price, adv: hit.adv, vol: hit.vol, session: liqSession(), dollars });
 }
+// The rate a bot's fill pays: the real gap plus a little slippage when a bid and ask are known, otherwise its flat rate or the estimate, whichever is higher.
+function costFor(sym, price, dollars, flat) {
+  if (process.env.AP_TEST) return flat; const half = halfOf(sym, price), l = LIQ.get(sym), est = modelCost(sym, price, dollars);
+  return half == null ? Math.max(flat, est) : CC.rate({ sym, price, adv: l && l.adv, vol: l && l.vol, dollars, half }) + 0.0001;
+}
 // How much of its normal size each of the two original signal bots has earned (bot-size-core.js).
 const BS = require("./bot-size-core.js");
 function earned(k) {
@@ -2021,7 +2071,7 @@ async function priced23(quotes) {
     if (!q || q.error || !["equity", "etf"].includes(INST.assetClassOf(s, q.instrumentType))) { out[s] = q; return; }
     const tick = live.last.get(s); let x = DTH.sessionQuote(q, p, { tick, now });
     if (p.id !== "night" && !(now - x.marketTime < 90_000)) { try { x = DTH.sessionQuote(q, p, { tick, bar: (await dtBars(s)).at(-1), now }); } catch { /* keep the older price; it won't count as fresh */ } }
-    out[s] = x;
+    out[s] = x; if (x && x.price > 0) seePx(s, x.price, x.marketTime || 0);
   }));
   return out;
 }
@@ -2130,7 +2180,7 @@ const diagErr = (k, e) => { const l = BOTDIAG[k].errors; l.unshift({ t: Date.now
 const apPx = {}, apScoreOf = {};
 const apRule = (side, why) => side === "BUY" ? "Ranking signal" : /^Coach:/.test(why) ? "Coach rule" : /^Thesis broken/.test(why) ? "Thesis rule" : /^Failed the 10-K health/.test(why) ? "Health rule" : /^Stop-loss|^Trailing/.test(why) ? "Stop rule" : /earnings/i.test(why) ? "Earnings rule" : /^Bad news/.test(why) ? "News rule" : /average/.test(why) ? "Trend rule" : /^Fell to/.test(why) ? "Ranking rule" : /^Trimmed|^Defense/.test(why) ? "Risk limit" : /^Swapped/.test(why) ? "Swap rule" : /busted/i.test(why) ? "Bust reset" : "Rule";
 function apTrade(st, side, sym, shares, price, why, name, sleeve, execution, extra) {
-  const rate = Math.max(AP_COST + extraCost(), modelCost(sym, price, shares * price)), px = PAPER.paperFill(side, price, rate);
+  const rate = costFor(sym, price, shares * price, AP_COST + extraCost()), px = PAPER.paperFill(side, price, rate);
   const position = st.positions[sym];
   shares = Math.min(shares, side === "BUY" ? Math.max(0, st.cash - 5) / px : position?.shares || 0);
   if (!(shares > 0) || !Number.isFinite(px) || px <= 0) return;
@@ -2842,7 +2892,8 @@ async function mtTick() {
     const q = await mtNight(await mtUsd(withLive((await getQuotes([...syms, "^GSPC"])).quotes)));
     const joined = race && MYT.joinRace(st, race, { day: etParts(new Date(race.at)).day, value: MYT.value(st, Object.fromEntries(Object.keys(st.positions).filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price]))).value });
     if (joined) st.lastSaved = 0; // save right away
-    await mtLiq(q); const done = MYT.work(st, q, { now: Date.now(), open: mtOpenFn(m, q) });
+    if (splitBook(st)) st.lastSaved = 0; await mtLiq(q); for (const [s, p] of Object.entries(st.positions)) if (p.dir === "short" && q[s] && q[s].liq && q[s].liq.borrow && q[s].liq.borrow.fee != null) p.borrowYr = q[s].liq.borrow.fee; // today's real fee
+    const done = MYT.work(st, q, { now: Date.now(), open: mtOpenFn(m, q) });
     const fee = MYT.borrow(st, { day: etParts().day, px: Object.fromEntries(Object.keys(st.positions).filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price])) });
     await mtMark(st, q);
     if (done.length || fee || m.open || !st.lastSaved || Date.now() - st.lastSaved > 30 * 60e3) { st.lastSaved = Date.now(); await mtStore.set("book", st); }
@@ -2866,7 +2917,14 @@ if (DEPLOY.runJobs) setInterval(() => {
   MT_WATCH.at = now; MT_WATCH.busy = true; mtTick().catch((e) => diagErr("my", e)).finally(() => { MT_WATCH.busy = false; });
 }, 500).unref();
 const mtRace = (st) => { const rv = MYT.raceView(st), B = benchOf(rv.spx0, rv.since, rv.equity); return { ...rv, spx0: B.spx0, equity: B.points }; };
-const mtLiq = async (q) => { const session = liqSession(); await Promise.all(Object.entries(q).map(async ([s, x]) => { if (x && x.price > 0) try { q[s] = { ...x, liq: { ...(await liqOf(s, x)), session } }; } catch { /* the flat rate is used */ } })); return q; };
+const mtLiq = async (q) => { const session = liqSession(); await bidAsk(Object.keys(q), 5000).catch(() => {}); shortsLoad(); await Promise.all(Object.entries(q).map(async ([s, x]) => { if (x && x.price > 0) try { q[s] = { ...x, liq: await termsOf(s, x, session) }; } catch { /* the flat rate is used */ } })); return q; };
+// Everything a fill needs to know about one symbol. flow: dollars really traded a minute lately, looked up only where it could limit an order.
+async function termsOf(s, x, session) {
+  const l = { ...(await liqOf(s, x)), session }; if (l.cls !== "stock" || !DIV.usStock(s)) return l; const half = halfOf(s, x.price), b = BIDASK.get(s), borrow = borrowOf(s);
+  if (half != null) Object.assign(l, { half, bid: b.bid, ask: b.ask, spreadFrom: b.source }); if (borrow) l.borrow = borrow;
+  if (!(l.adv > 1.2e9) && session !== "night") { try { const v = (await dtBars(s)).filter((y) => Date.now() / 1000 - y.t < 660).slice(-10); if (v.length) l.flow = Math.max(v.at(-1).c * v.at(-1).v, v.reduce((a, y) => a + y.c * y.v, 0) / 10); } catch { /* a normal minute is used */ } }
+  return l;
+}
 async function mtView() {
   const st = await mtLoad(), syms = Object.keys(st.positions);
   let q = {}; try { q = await mtNight(await mtUsd(withLive((await getQuotes([...syms, "^GSPC"])).quotes))); } catch {}
@@ -2891,6 +2949,7 @@ async function mtOrder(body) {
     let fq = null, qs = {}; if (TICKER_RE.test(sym)) { try { const q0 = (await getQuotes([sym])).quotes[sym]; if (!q0 || q0.error) throw new Error("no quote");
       if (!MYT.fxTradable(INST.normalize({ symbol: sym, quoteType: q0.instrumentType, currency: q0.currency }), q0)) return { ok: false, error: `${sym.replace("=X", "")} is quoted in ${q0.currency}, so this US-dollar paper account can't value it correctly. Trade forex pairs quoted in dollars instead (EURUSD, GBPUSD, AUDUSD, NZDUSD, JPYUSD, CHFUSD, CADUSD…).` };
       const q = (await mtNight(await mtUsd(withLive({ [sym]: q0 }))))[sym]; qs[sym] = q; if (q.price > 0) fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0, liq: (await mtLiq({ [sym]: q }))[sym].liq }; } catch {} }
+    splitBook(st);
     // a market order fills at the first trade after you press the button, as a real one does, unless that price is seconds old
     const r = MYT.place(st, body || {}, { now: Date.now(), open: mtOpenFn(m, qs), quote: fq, within: 5000 });
     if (r.ok) { if (r.filled) { try { await mtMark(st, (await getQuotes([...Object.keys(st.positions), "^GSPC"])).quotes); } catch {} } await mtStore.set("book", st); LB.t = 0; }
@@ -2993,7 +3052,7 @@ async function apTick() {
     }
     tradeBotActivity.update("swing", "working", "Checking stops and positions", "Open paper positions are checked against their latest usable prices and stop levels.");
     if (!AP.spx0) { try { AP.spx0 = (await quote("^GSPC")).price; AP.firstTrade = AP.firstTrade || now; } catch (e) { diagErr("swing", e); } }
-    let syms = Object.keys(AP.positions), q = syms.length ? await quotes23(syms) : {};
+    let syms = Object.keys(AP.positions), q = syms.length ? await quotes23(syms) : {}; if (splitBook(AP)) await apSave();
     const draft = { cash: AP.cash, positions: structuredClone(AP.positions), recent: { ...AP.recent }, trades: [], intents: [] };
     // stops every minute
     for (const s of syms) {
@@ -3262,7 +3321,7 @@ const dtEquity = () => DT.cash + Object.entries(DT.positions).reduce((a, [s, p])
 function dtLog(x) { DT.trades.unshift({ id: ++dtSeq.n + "-" + Date.now(), t: x.t || Date.now(), ...x, after: +dtEquity().toFixed(2) }); DT.trades = DT.trades.slice(0, 5000); }
 function dtExit(sym, px, why, t) {
   const p = DT.positions[sym]; if (!p) return;
-  const cost = p.shares * px * (p.costPerSide ?? DT_LEGACY_COST), gross = DTC.pnlOf(p, px), pnl = gross - cost - (p.cost0 || 0), R = pnl / (Math.abs(p.entry - p.stop0) * p.shares);
+  const cost = p.shares * px * costFor(sym, px, p.shares * px, p.costPerSide ?? DT_LEGACY_COST), gross = DTC.pnlOf(p, px), pnl = gross - cost - (p.cost0 || 0), R = pnl / (Math.abs(p.entry - p.stop0) * p.shares);
   DT.cash += (p.dir === "long" ? 1 : -1) * p.shares * px - cost; delete DT.positions[sym]; dtPx[sym] = px;
   if (DT.day) { DT.day.pnl += pnl; DT.day.closed = (DT.day.closed || 0) + 1; }
   const T = DT.tally || (DT.tally = dtTally()), held = Math.max(1, Math.round(((t ? t * 1000 : Date.now()) - p.at) / 60000));
@@ -3414,7 +3473,7 @@ function dtOpen(sym, forecast, bar, observedAt) {
   DT.day.reversalRiskUsed = (DT.day.reversalRiskUsed || 0) + shares * riskPerShare;
   const counter = idea.kind === "orb" || idea.kind === "vwap" ? "orbEntries" : idea.kind === "momentum-confirmed" ? "momentumEntries" : "reversalEntries";
   DT.day[counter] = (DT.day[counter] || 0) + 1;
-  const cost0 = shares * px * (dtCost() + (idea.dir === "short" ? DT_FEE_SHORT : 0));
+  const cost0 = shares * px * (costFor(sym, px, shares * px, dtCost()) + (idea.dir === "short" ? DT_FEE_SHORT : 0));
   dtPx[sym] = px;
   DT.positions[sym] = { dir: idea.dir, shares, ...fill, stop0: fill.stop, setup: DT_KIND[idea.kind], kind: idea.kind, why: idea.why, cost0, costPerSide: dtCost(), hold: idea.hold ?? DT_HOLD, bars: 0 };
   ticket.release();
@@ -3467,6 +3526,7 @@ async function dtTick() {
   tradeBotActivity.update("day", "working", "Checking the market session", "The opening-range strategy trades each session of the 23-hour day on its own first minutes.");
   try {
     if (!dtLoaded) await dtLoad();
+    if (splitBook(DT)) dtUnsaved = true;
     if (dtUnsaved) await dtSave(); // retry the complete state before processing another bar
     // Outside 9:30-4 the same rules run on that session's own first minutes (9 PM, 4 AM, 4 PM), read as if it opened at 9:30,
     // and everything is closed before the session ends. The regular session keeps two minutes after its close to settle.
@@ -4120,7 +4180,7 @@ async function qtExecuteExt(p) {
 }
 async function qtSettleOrders(plan, orders, prices, at, pending, ext = null) {
   if (!globalPaper.allowsOrders()) return;
-  const book = QTC.fillOrders(QT, orders, prices, at * 1000, ext ? `${plan.why} · filled ${ext.name}` : plan.why, ext ? ext.extra : 0);
+  const book = QTC.fillOrders(QT, orders, prices, at * 1000, ext ? `${plan.why} · filled ${ext.name}` : plan.why, (sym, dollars) => costFor(sym, prices[sym], dollars, QTC.QT_COST + (ext ? ext.extra : 0)) - QTC.QT_COST);
   const references = Object.fromEntries(plan.orders.map((o) => [o.sym, o.referencePrice]));
   for (const fill of book.trades) Object.assign(fill, {
     decisionAt: plan.at, riskApprovedAt: plan.approvedAt ?? null, decisionPrice: references[fill.sym], fillReferencePrice: prices[fill.sym], modeledCostBps: (QTC.QT_COST + (ext ? ext.extra : 0)) * 1e4,
@@ -4500,13 +4560,13 @@ const deskLive = async (syms) => { // freshest real price for the cards: overnig
       if (tick && Date.now() - tick.t < 120_000) p = tick.p;
       else if (x && x.overnight && x.overnight.fresh) p = x.overnight.price;
       else if (sess && sess.id !== "regular" && sess.id !== "night" && !s.startsWith("^")) { try { const b = (await dtBars(s)).at(-1); if (b && Date.now() / 1000 - b.t < 1800) p = b.c; } catch {} }
-      out[s] = p;
+      out[s] = p; seePx(s, p);
     }
     return out;
 };
-require("./desk-traders-runner.js").trade.model = modelCost;
+require("./desk-traders-runner.js").trade.rate = costFor;
 const deskTraders = createDeskTraders({
-  sizing: true, bench: benchOf,
+  sizing: true, bench: benchOf, splits: splitBook,
   store: paperStore("desk-traders-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock,
   nightReady: async () => Date.now() - (RH_LOGIN.lastOk || 0) < 10 * 60e3, // a saved login can be dead: only prices that are arriving count (SPY/QQQ are sampled every 20 s)
   nightBars: deskNightBars,
@@ -4565,7 +4625,7 @@ async function dailyReturns(syms) {
 }
 const headlines = createHeadlines({ read: async (url) => parseFeed(await get(url, "application/rss+xml, application/xml, text/xml, */*")), symbols: () => SP500.map((r) => r[0].replace(".", "-")) });
 let autoDeps; const autoBots = createAutoBots(autoDeps = {
-  sizing: true, bench: benchOf,
+  sizing: true, bench: benchOf, splits: splitBook,
   store: paperStore("auto-bots-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock, prevSession: (day) => adjacentSession(day, -1), news: headlines.poll, rows: () => SP500,
   print: async (sym) => { // the newest real trade: the live stream, else the last finished minute (overnight: the owner's Robinhood prints)
     const t = live.last.get(sym), sess = DTH.sessionAt(deskTradeClock()); if (t && Date.now() - t.t < 120_000) return { price: t.p, at: t.t };
@@ -4616,6 +4676,18 @@ async function marketCalendar(syms) {
 }
 async function dividendsOf(syms) {
   const out = {}; await oneAtATime(syms, 4, async (s) => { out[s] = await cached("divs:" + s, 4 * 3600e3, async () => { const r = JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=1y&interval=1d&events=div`, "application/json")).chart.result[0]; return Object.values((r.events && r.events.dividends) || {}).map((d) => ({ t: d.date * 1000, amount: d.amount })).filter((d) => d.amount > 0); }); }); return out;
+}
+// Every paper account after taxes, and what its own trades would have done with 1.5× the money (real-terms-core.js).
+async function afterTaxView(fed) {
+  if (fed) await divStore().set("tax", { fed: RT.ratesFor(fed).fed }); const saved = await divStore().get("tax").catch(() => null), rates = RT.ratesFor(saved && saved.fed); await rateLoad(); const now = Date.now(), today = etParts().day;
+  const [swing, day, quant, me] = await Promise.all([apView(false), dtView(), qtView(), mtView()]), spx = swing.spxNow || me.spxNow, st = await mtLoad(), sum = (l) => l.reduce((a, t) => a + (t.pnl != null ? t.pnl : 0), 0);
+  const main = (id, name, desk, B, V, start, since, trades) => ({ id, name, desk, start, value: V.value, since, trades, realized: sum(trades), splits: B.splits, divs: B.divs, interestBy: B.interestBy, points: V.equity || [], spxRet: V.spx0 > 0 && spx > 0 ? spx / V.spx0 - 1 : null });
+  const list = [...(me.firstTrade ? [main("me", "My Trader", "you", st, me, me.startValue, me.firstTrade, st.trades.filter((t) => t.t >= me.firstTrade))] : []),
+    ...(AP.firstTrade ? [main("swing", "Swing Trader", "swing", AP, swing, AP_START, AP.firstTrade, AP.trades)] : []), ...(DT.firstTrade ? [main("day", "Day Trader", "day", DT, day, DT_START, DT.firstTrade, DT.trades)] : []), ...(QT.firstTrade ? [main("quant", "Quant Trader", "quant", QT, quant, QTC.QT_START, QT.firstTrade, quant.trades)] : []),
+    ...(await deskTraders.accounts()), ...(await autoBots.accounts())].filter((a) => a.trades.length || a.value !== a.start);
+  const rows = list.map((a) => { const t = RT.afterTax(a, rates, now), L = RATE.list.length ? RT.levered({ start: a.start, points: a.points, value: a.value, sinceDay: etParts(new Date(a.since)).day, today, ffr: ffrOn }) : null, interest = Object.values(a.interestBy || {}).reduce((x, y) => x + y, 0);
+    return { id: a.id, name: a.name, desk: a.desk, since: a.since, value: a.value, ret: a.value / a.start - 1, spxRet: a.spxRet, interest: +interest.toFixed(2), tax: t, lev: L }; });
+  return { at: now, rates, brackets: RT.BRACKETS, ffr: ffrOn(today) || null, shortsAt: SHORTS.at || null, rows };
 }
 // One finished trading day in one-minute bars (five-minute bars once it is older than four weeks), with the day before for context.
 async function replayDay(sym, day) {
@@ -5950,14 +6022,15 @@ async function handle(req, res) {
         if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 405, { error: "Use Data Health to set this." });
         const r = await secContact(await readBody(req, 2000).catch(() => null)); return send(res, r.ok ? 200 : 400, r);
       }
-      if (req.method === "GET" && ["/api/screener", "/api/market-calendar", "/api/dividends", "/api/options-depth", "/api/filing-change", "/api/liquidity", "/api/replay-day"].includes(u.pathname)) { // owner-only (not public)
+      if (req.method === "GET" && ["/api/screener", "/api/market-calendar", "/api/dividends", "/api/options-depth", "/api/filing-change", "/api/liquidity", "/api/after-tax", "/api/replay-day"].includes(u.pathname)) { // owner-only (not public)
         const syms = parseList(u.searchParams.get("symbols") || u.searchParams.get("symbol"), 60);
         try {
           if (u.pathname === "/api/screener") return send(res, 200, await screener());
           if (u.pathname === "/api/market-calendar") return send(res, 200, await marketCalendar(syms));
           if (u.pathname === "/api/dividends") return send(res, 200, await dividendsOf(syms));
+          if (u.pathname === "/api/after-tax") return send(res, 200, await afterTaxView(u.searchParams.get("fed")));
           if (!syms[0]) return send(res, 400, { error: "symbol required" });
-          if (u.pathname === "/api/liquidity") return send(res, 200, { ...(await liqOf(syms[0], (await getQuotes([syms[0]])).quotes[syms[0]])), session: liqSession() });
+          if (u.pathname === "/api/liquidity") { const q = withLive((await getQuotes([syms[0]])).quotes); return send(res, 200, (await mtLiq(await mtNight(q)))[syms[0]].liq || { cls: "stock", sym: syms[0], session: liqSession() }); }
           if (u.pathname === "/api/replay-day") return send(res, 200, await replayDay(syms[0], u.searchParams.get("day") || ""));
           return send(res, 200, await (u.pathname === "/api/options-depth" ? optionsDepth : filingChange)(syms[0]));
         } catch (e) { return send(res, 502, { error: String(e.message || e) }); }

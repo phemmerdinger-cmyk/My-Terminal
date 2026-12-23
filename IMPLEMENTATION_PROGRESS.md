@@ -3,12 +3,20 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Real account terms, taxes and the 1.5× comparison (2026-12-23, owner request)
+- **Rules** in `real-terms-core.js`; `ftp-get.js` reads Interactive Brokers' public short list (hourly). Short fees and shares to borrow are real; without the list (36 h) the modeled fee in `cost-core.js` returns.
+- **Bid and ask** (`bidAsk`, `halfOf`): the owner's Robinhood connection in any session, else Yahoo in regular hours. `halfSpread` rejects empty, crossed or absurd quotes. `costFor` is the one place a bot's fill rate is decided: real half-spread + 1 bp + price impact, or the flat rate / estimate, whichever is higher.
+- **Splits** (`termsTick`, `splitBook`): Nasdaq's calendar ahead of time, Yahoo's event as confirmation (its exact ratio corrects a rounded one). A book changes when the price on screen does, before orders, stops or rebalancing look at it. Every price source used by a bot must call `seePx`.
+- **Cash interest** (`payInterest`, once a day in `divTick`): Interactive Brokers' published terms with the Fed funds rate from FRED. Nothing on the first $10,000; short proceeds excluded.
+- **Large orders** in My Trader fill at most a tenth of a real minute's volume a minute and stay one trade in the log (`order`, `parts`). A stop that has started keeps selling (`position.exit`).
+- **After taxes and 1.5×** (`/api/after-tax`, `public/after-tax.js`, bots page, owner only): federal bracket chosen by the owner plus Massachusetts, FIFO holding periods, wash sales; leverage repeats each account's daily returns at 1.5× less Fed funds + 1.5% on the borrowed half. The bots themselves never borrow.
+- Not modeled: queue position at the bid or ask, exchange fees on sales, the $3,000 loss deduction, and qualified-dividend rates (dividends are taxed as ordinary income).
+
 ### Realism: dividends, costs, shorts, past-day practice (2026-12-22, owner request)
 - **Dividends** (`dividend-core.js`, `divTick` in server.js, every 10 minutes): every paper account is credited on the ex-dividend day for shares held the evening before (from its own trade log); shorts pay. Booked once per symbol and day, back to the account's start; if a trade log no longer reaches that far, nothing is booked. The S&P 500 side uses `benchOf`: older levels are lowered by SPY's dividend yield, stored levels stay raw (`spx0Raw`, point `raw`). Any new S&P comparison must go through `benchOf`.
 - **Costs** (`public/cost-core.js`): half-spread from median daily dollar volume, wider before/after hours and overnight, plus price impact by order size. My Trader pays exactly this; bots pay it or their flat rate, whichever is higher. It is a model: free feeds have no bid and ask. The index-fund orders of the Day and Quant traders keep the flat rate.
 - **My Trader:** a market order fills on the first trade after it was placed unless the price is under 5 s old; orders over 2% of a normal day's volume and shorts of barely traded stocks are refused; borrow fee 0.5-30% a year by liquidity.
 - **Practice a Past Day** (`public/replay.js`, `replay-core.js`, `/api/replay-day`; command PAST): real 1-minute bars (5-minute beyond four weeks), next-bar-open fills, stop counts first when a bar touches both. Results in MDDesk `learning.replays`, apart from My Trader.
-- Not modeled: stock splits while a position is open, taxes, interest on cash, partial fills.
 
 ### Screener, trade plan, portfolio tools, commands, workspace, calendar, option depth (2026-12-22, owner request)
 - **Pages** (`public/desk-pages.js`, owner only): Stock Screener (`screen-core.js`, `/api/screener`), Trade Plan (levels, size, earnings, overlap; opens the Trade Desk ticket filled in through `/trade?sym=&side=&stop=&target=&risk=`), Calendar (`/api/market-calendar`: earnings, ex-dividend days, economic releases, Fed decisions, holidays), Workspace (four panels following one ticker).

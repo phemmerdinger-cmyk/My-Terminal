@@ -35,6 +35,7 @@
 | `trade-overlay.js` | Draws the zones and the draggable entry/stop/target/order lines over the Trade Desk chart |
 | `desk-pages.js` | Screener, trade plan, calendar, workspace, typed commands, option depth and quarterly-change cards (rules in `screen-core.js`, `commands-core.js`) |
 | `replay.js`, `replay-core.js` | Practice a Past Day (`/api/replay-day`) |
+| `after-tax.js`, `../real-terms-core.js`, `../ftp-get.js` | Real short fees, bid and ask, splits, cash interest, taxes, the 1.5× comparison (`/api/after-tax`, `termsTick` in server.js) |
 | `cost-core.js`, `../dividend-core.js` | What a fill costs; dividends for every paper account and the S&P 500 (`benchOf`, `divTick` in server.js) |
 | `pf-tools.js`, `pf-tools-core.js` | My Portfolio: share of risk, target weights, return breakdown |
 | `../options-depth-core.js` | Expected move, volatility history, quarterly change, Fed meeting dates (server) |

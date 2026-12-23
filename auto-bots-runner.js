@@ -6,7 +6,7 @@
 "use strict";
 const C = require("./auto-bots-core.js"), H = require("./desk-traders-hours.js");
 const BS = require("./bot-size-core.js"), DIV = require("./dividend-core.js");
-const { freshBook, value, trade, summarize, guard, plainBench } = require("./desk-traders-runner.js");
+const { freshBook, value, trade, summarize, guard, plainBench, paid, account } = require("./desk-traders-runner.js");
 
 const positive = (x) => Number.isFinite(x) && x > 0;
 const KEEP_NEWS = 200, NEWS_EVERY = 20_000, PLAN_EVERY = 60_000, RESCAN = 30 * 60_000, LAPSE = 5 * 60_000, STALE_ORDER = 10 * 60_000, BAN = 24 * 3600_000, DAY_STOP = 0.03, DAYS = 800, PORT_LIMIT = 0.01, END = 1200;
@@ -17,7 +17,7 @@ const weightsOf = (b) => { const t = value(b); return t > 0 ? Object.fromEntries
 // deps: store; clock() → { day, min, trading, close }; prevSession(day); news() → [{ id, title, link, source, time, tag }];
 // rows() → S&P 500 [symbol, name, sector]; print(sym) → { price, at } newest real trade; quotes(syms) → { SYM: { price, prev } };
 // closes(syms, day) → { SYM: [closes through day] }; liveAll() → { SYM: price } for the whole index
-function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, closes, liveAll = async () => ({}), sizing = false, now = Date.now, bench = plainBench }) {
+function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, closes, liveAll = async () => ({}), sizing = false, now = Date.now, bench = plainBench, splits = () => false }) {
   let state = null, serial = Promise.resolve(), busy = false, fault = null, index = null, indexN = 0;
   const feed = [], seen = new Map(), flow = [], at = { news: 0, plan: 0, scan: 0, scanFail: 0 };
   let scan = { day: null, closes: null, ranking: null, at: null }, newsState = { at: null, error: null, read: 0, matched: 0 };
@@ -25,7 +25,7 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
     if (!state) { state = (await store.get("books")) || fresh(now()); state.bans ||= {}; state.paused ||= {}; for (const b of C.BOTS) state.books[b.id] ||= book0(now()); }
     return fn(state); }); serial = next.catch(() => {}); return next; };
   // Work on a copy and swap it in only once saved, so a failed write never leaves a trade half recorded.
-  const update = (fn) => run(async (s) => { const copy = structuredClone(s); if (!fn(copy)) { state = copy; return false; } await store.set("books", copy); state = copy; return true; });
+  const update = (fn) => run(async (s) => { const copy = structuredClone(s), cut = Object.values(copy.books).map(splits).some(Boolean); if (!fn(copy) && !cut) { state = copy; return false; } await store.set("books", copy); state = copy; return true; });
   const pass = (from, to, what) => { flow.unshift({ t: now(), from, to, what: String(what).slice(0, 160) }); flow.length = Math.min(flow.length, 80); };
   const names = () => { const r = rows(); if (!index || indexN !== r.length) { index = C.companyIndex(r); indexN = r.length; } return index; };
   const sectors = () => Object.fromEntries(names().list.map((x) => [x.sym, x.sector]));
@@ -237,10 +237,11 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
   // symbols whose next trade matters: they get a place on the live price stream
   const watch = () => (state ? [...new Set(Object.values(state.books).flatMap((b) => [...b.pending.map((o) => o.sym), ...Object.keys(b.positions)]))] : []);
   const fills = () => run((s) => Object.fromEntries(C.BOTS.map((b) => [b.id, s.books[b.id].trades.map((x) => ({ t: x.t, sym: x.sym, side: x.side }))])));
-  async function credit(divsOf, today) {
+  const accounts = async () => { const s = await run((x) => structuredClone(x)); return (await view()).traders.map((t) => { const b = s.books[t.id]; return account(b, t, t.desk, bench(b.spx0, b.since, b.equity).points); }); };
+  async function credit(divsOf, today, interest = () => 0) {
     const divs = await divsOf(await run((s) => [...new Set(Object.values(s.books).flatMap(DIV.symbolsOf))]));
-    return update((s) => Object.values(s.books).map((b) => DIV.credit(b, { divs, since: b.since, today }).length).some(Boolean));
+    return update((s) => Object.values(s.books).map((b) => DIV.credit(b, { divs, since: b.since, today }).length | paid(b, today, interest)).some(Boolean));
   }
-  return { tick, view, latest, link, watch, fills, credit };
+  return { tick, view, latest, link, watch, fills, accounts, credit };
 }
 module.exports = { createAutoBots };
