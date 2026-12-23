@@ -3,6 +3,10 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Stale S&P close and quiet stock stream (2026-12-22)
+- Yahoo served the previous session's ^GSPC close as the current price after hours, so every "vs the S&P" figure dropped today's move. `staleMeta` (market-data-core.js) uses today's own bars when they are newer than the quote.
+- `/api/ticks10` reports what the Finnhub socket is doing. After hours on 2026-12-22 it was connected but sent no stock trades; pre-market trades had arrived at 7:19 AM that day.
+
 ### Ten-second candles, Trade Desk risk tools, Bot HQ scoreboard (2026-12-22, owner's request)
 - **10s chart:** `public/tick-bars-core.js` builds bars only from real trades on the existing Finnhub (US stocks/ETFs) and Coinbase (crypto) streams. `/api/ticks10` is owner-only. SPY, QQQ and My Trader holdings record all day; other symbols from when their 10s chart opens, for 2 hours after. Memory only (up to 6 hours, lost on restart, no backfill). At most 12 symbols of Finnhub's free 30.
 - **Resistance & support** (Indicators): confirmed swing highs/lows grouped into levels, up to two each way. The 10s chart also reads today's 1-minute bars.

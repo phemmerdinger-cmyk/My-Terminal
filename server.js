@@ -578,9 +578,12 @@ async function yahooQuote(sym) {
     const verifiedDebutMeta = firstPrint >= 0 && Number.isFinite(m.regularMarketPrice) && m.regularMarketPrice > 0 &&
       m.regularMarketVolume > 0 && m.regularMarketTime >= r.timestamp[firstPrint] && m.regularMarketTime <= regular?.end &&
       m.regularMarketTime <= Date.now() / 1000;
-    const price = debut && !verifiedDebutMeta ? (firstPrint >= 0 ? bars.close[firstPrint] : null)
+    // Yahoo sometimes keeps an index's previous close as its "current" price after today's session has traded (seen with
+    // ^GSPC on 2026-12-22). When today's own bars are newer, use them; the old price is then the previous close.
+    const fresher = debut ? null : MDC.staleMeta(m, regular, lastRegular >= 0 ? { t: r.timestamp[lastRegular], c: bars.close[lastRegular] } : null);
+    const price = fresher ? fresher.price : debut && !verifiedDebutMeta ? (firstPrint >= 0 ? bars.close[firstPrint] : null)
       : m.regularMarketPrice ?? (lastRegular >= 0 ? bars.close[lastRegular] : null);
-    const prev = debut ? null : m.chartPreviousClose ?? m.previousClose;
+    const prev = debut ? null : fresher ? fresher.prevClose : m.chartPreviousClose ?? m.previousClose;
     return {
       symbol: m.symbol,
       name: m.shortName || m.longName || m.symbol,
@@ -591,7 +594,7 @@ async function yahooQuote(sym) {
       currency: m.currency,
       exchange: m.fullExchangeName || m.exchangeName,
       ...(regular?.start < regular?.end ? { regularSession: { start: regular.start * 1000, end: regular.end * 1000 } } : {}),
-      marketTime: (debut && !verifiedDebutMeta ? (firstPrint >= 0 ? r.timestamp[firstPrint] : 0) : m.regularMarketTime || 0) * 1000,
+      marketTime: (fresher ? fresher.time : debut && !verifiedDebutMeta ? (firstPrint >= 0 ? r.timestamp[firstPrint] : 0) : m.regularMarketTime || 0) * 1000,
       ...(debut && firstPrint < 0 ? { status: "awaiting-market-print" } : {}),
       ...getExtendedQuotes(m, r.timestamp || [], bars, { debut: !!debut, barSeconds: 300 }),
       dayHigh: price == null && debut ? null : m.regularMarketDayHigh,
@@ -1486,7 +1489,7 @@ async function t10Base() { try { T10.base = [...new Set(["SPY", "QQQ", ...Object
 function t10View(sym, after) {
   const crypto = isCrypto(sym), first = !T10.asked.has(sym); T10.asked.set(sym, Date.now()); if (first) syncSubs();
   const b = T10.books.get(sym), source = crypto ? "Coinbase" : "Finnhub", ready = crypto ? typeof WebSocket !== "undefined" : !!FINNHUB;
-  return { symbol: sym, ready, connected: crypto ? cb.open : live.open, source, since: b ? b.since : null, lastTrade: b && b.last ? b.last.t : null, now: Date.now(), bars: TB.view(b, after),
+  return { symbol: sym, ready, connected: crypto ? cb.open : live.open, source, since: b ? b.since : null, lastTrade: b && b.last ? b.last.t : null, feed: crypto ? null : { watching: live.subs.has(sym), heardAt: live.heardAt || null, anyTradeAt: live.providerTradeAt, error: live.error || null }, now: Date.now(), bars: TB.view(b, after),
     why: ready ? null : "Ten-second candles need the free FINNHUB_API_KEY on the server." };
 }
 
@@ -1515,6 +1518,7 @@ function connectFinnhub() {
   ws.onopen = () => { live.open = true; live.retry = 1000; live.subs.clear(); syncSubs(); console.log("Finnhub stream connected"); };
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
+    live.heardAt = Date.now(); if (m.type === "error") live.error = String(m.msg || "error").slice(0, 160);
     if (m.type !== "trade" || !Array.isArray(m.data)) return;
     for (const t of m.data) {
       if (typeof t?.s !== "string" || !Number.isFinite(t.p) || t.p <= 0 || !Number.isFinite(t.t) || t.t <= 0 || !(t.v > 0)) continue;

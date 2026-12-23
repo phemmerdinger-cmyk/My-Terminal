@@ -257,7 +257,7 @@
       price.setData(seriesData(S.candles)); drawIndicators(); drawLines(); drawBotMarkers(); legend(null);
       if (fit) ts.setVisibleLogicalRange({ from: Math.max(0, S.candles.length - 120), to: Math.max(40, S.candles.length) + 6 }); else if (edge) ts.scrollToRealTime();
       msg.hidden = S.candles.length > 0;
-      if (!S.candles.length) msg.textContent = j.why || (j.connected ? `Waiting for the next ${disp(sym)} trade. Ten-second candles build from live trades, starting now.` : "Connecting to the live trade feed…");
+      if (!S.candles.length) msg.textContent = j.why || (j.connected ? j.feed?.error ? `The live trade feed reported: ${j.feed.error}` : `No live ${disp(sym)} trades are arriving right now. Ten-second candles start with the next one. Outside 9:30 AM–4 PM the free feed can be quiet; the 1m chart still works.` : "Connecting to the live trade feed…");
     } catch (e) { if (n === seq && fit) { msg.hidden = false; msg.textContent = `Chart unavailable: ${e.message}`; } }
     finally { ticking = false; }
   }
