@@ -1762,7 +1762,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
       <div class="ap-head"><div class="ap-kick">📈 PAPER TRADING EXPERIMENT</div><h1>Trading bots vs. the S&amp;P 500</h1><p class="ap-sub">Fixed rules decide every trade. Paper money only.</p></div>
       <script src="/bots-verdict-core.js?v=4"></script>
       <div class="ap-score"><div class="bot-sw" id="apSwitch"></div><div id="deskTeam" hidden></div><div id="apVs"></div></div>
-      <script defer src="/desk-traders.js?v=2"></script>
+      <script defer src="/desk-traders.js?v=3"></script>
       <script defer src="/order-preview-core.js?v=1"></script>
       <script defer src="/my-trader.js?v=7"></script>
       <div class="ap-tri">
@@ -1941,7 +1941,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <script src="/sell-tax-core.js"></script>
 <script src="/lazy-core.js"></script>
 <script src="/nav-core.js?v=1"></script>
-<script src="/quote-stream-core.js"></script>
+<script src="/quote-stream-core.js?v=2"></script>
 <script src="/doctor-client.js"></script>
 <script src="/instruments-core.js"></script>
 <script src="/terminal.js?v=3"></script>
@@ -4360,10 +4360,10 @@ $("addForm").onsubmit=e=>{
   $("addInput").value=""; renderWL(); loadQuotes(); loadNews(); selectSym(s);
 };
 
-/* ---------- real-time price stream (when the server has a Finnhub key) ---------- */
+/* ---------- real-time price stream (server: Yahoo, Finnhub and Coinbase streams) ---------- */
 let es=null, streamKey="", streamOn=false, paintPending=false, prevPaint={};
-const streamableSymbol=s=>typeof s==="string"&&/^[A-Z][A-Z0-9.\-]{0,9}$/.test(s);
-function streamSyms(focus){ return [...new Set([focus,...(S.tab==="nyse"&&typeof nyRows==="function"?nyRows().sort((a,b)=>b.mc-a.mc).slice(0,20).map(r=>r.s):[]),...S.wl,...S.port.map(h=>h.symbol),...S.alerts.filter(a=>!a.hit).map(a=>a.symbol)])].filter(streamableSymbol).slice(0,30); }
+const streamableSymbol=s=>typeof s==="string"&&/^[A-Z0-9^][A-Z0-9.\-=^]{0,14}$/.test(s);
+function streamSyms(focus){ return [...new Set([focus,...(S.tab==="nyse"&&typeof nyRows==="function"?nyRows().sort((a,b)=>b.mc-a.mc).slice(0,20).map(r=>r.s):[]),...S.wl,...S.port.map(h=>h.symbol),...S.alerts.filter(a=>!a.hit).map(a=>a.symbol),...INDEXES.map(i=>i[0]),...SECTORS.map(x=>x[0])])].filter(streamableSymbol).slice(0,60); }
 function startStream(){
   if(!streamOn||!("EventSource" in window)) return;
   const focus=S.tab==="research"&&streamableSymbol(S.rq?.sym)?S.rq.sym:"";

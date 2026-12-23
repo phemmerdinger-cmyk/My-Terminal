@@ -43,8 +43,11 @@ function parseQuotes(json) {
   for (const r of (json && Array.isArray(json.results) ? json.results : [])) {
     if (!r || !r.symbol || r.state === "inactive" || r.trading_halted) continue;
     const price = num(r.last_non_reg_trade_price ?? r.last_extended_hours_trade_price), at = time(r.venue_last_non_reg_trade_time ?? r.updated_at);
-    if (price == null || at == null) continue;
-    out[r.symbol] = { price, marketTime: at, bid: num(r.bid_price), ask: num(r.ask_price), prevClose: num(r.adjusted_previous_close ?? r.previous_close) };
+    // the newest trade in any session: regular hours and extended / overnight hours are separate fields
+    const reg = { price: num(r.last_trade_price), t: time(r.venue_last_trade_time) }, ext = { price: num(r.last_non_reg_trade_price), t: time(r.venue_last_non_reg_trade_time) };
+    const last = [reg, ext].filter((x) => x.price != null && x.t != null).sort((a, b) => b.t - a.t)[0] || null;
+    if (price == null || at == null) { if (last) out[r.symbol] = { price: null, marketTime: null, last }; continue; }
+    out[r.symbol] = { last, price, marketTime: at, bid: num(r.bid_price), ask: num(r.ask_price), prevClose: num(r.adjusted_previous_close ?? r.previous_close) };
   }
   return out;
 }

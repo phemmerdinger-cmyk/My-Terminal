@@ -81,7 +81,7 @@
     if (!el._wired) { el._wired = true; el.addEventListener("toggle", (e) => { const id = e.target.dataset && e.target.dataset.id; if (id) { if (e.target.open) open.add(id); else open.delete(id); const m = mounts.get(el); el._html = ""; if (m) load(m); } }, true); }
     load(desk);
   }
-  setInterval(() => { if (!document.hidden) for (const [el, d] of mounts) if (el.offsetParent !== null) load(d); }, 20_000);
+  setInterval(() => { if (!document.hidden) for (const [el, d] of mounts) if (el.offsetParent !== null) load(d); }, 10_000);
   window.MDTraders = { show };
 
   // Bots vs S&P 500: follow the Swing / Day / Quant tabs

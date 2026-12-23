@@ -305,7 +305,8 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
     return { at: now(), desk, session: sess ? sess.name : null, traders: all, fault: lastFault, counts: { traders: all.length, profitable: all.filter((t) => t.status === "profit").length, beating: all.filter((t) => t.lead > 0 && t.status !== "waiting").length, started: all.filter((t) => t.status !== "waiting").length } };
   }
   const fills = () => run((s) => Object.fromEntries(R.TRADERS.map((t) => [t.id, s.books[t.id].trades.map((x) => ({ t: x.t, sym: x.sym, side: x.side }))])));
-  return { tick, view, fills };
+  const held = () => run((s) => [...new Set(Object.values(s.books).flatMap((b) => Object.keys(b.positions)))]); // for live prices
+  return { tick, view, fills, held };
 }
 
 // Performance as a card shows it: return, the S&P 500 over the same dates, and whether it is making money.

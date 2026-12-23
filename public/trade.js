@@ -6,7 +6,7 @@
  * Layout, favorites and drawings are saved in the personal store (MDDesk "prefs".trade). */
 (function () {
   "use strict";
-  const T = window.MDTrade, TB = window.MDTickBars, J = window.MDJournalCore, I = window.MDInstruments, LC = window.LightweightCharts, $ = (id) => document.getElementById(id);
+  const T = window.MDTrade, TB = window.MDTickBars, Q = window.MDQuoteStream, J = window.MDJournalCore, I = window.MDInstruments, LC = window.LightweightCharts, $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const cls = (n) => (n > 0 ? "up" : n < 0 ? "down" : "dim");
   // [key, plain name, color, what it means]
@@ -19,13 +19,13 @@
     ["vwap", "Average price paid today", "#d9d9d9", "VWAP: today's average price weighted by volume. Above it = buyers in control today. Intraday charts only."],
     ["rsi", "Momentum (RSI 14)", "#ffb340", "Lower panel, 0–100. Above 70 = rose fast, may be stretched. Below 30 = fell fast, may bounce."],
     ["sr", "Resistance & support", "#ffb340", "Dashed lines where the price turned back before. Resistance is above the price, support below. ×3 means it turned there three times. They describe the past; price can go straight through."],
-    ["ext", "Pre-market & after-hours", "#7a7a7a", "Also show trading before 9:30 AM and after 4 PM ET (extended hours)."],
+    ["ext", "Pre-market & after-hours", "#7a7a7a", "Also show trading outside 9:30 AM–4 PM ET: pre-market, after-hours and, with Robinhood connected, overnight."],
   ];
   const INDN = Object.fromEntries(IND.map(([k, n]) => [k, n]));
   const TYPES = [["candle", "Candles", "🕯"], ["bar", "Bars", "┃"], ["line", "Line", "〰"], ["area", "Area", "◢"]];
   const RANGES = [["1d", "1m"], ["5d", "5m"], ["1M", "15m"], ["3M", "1H"], ["1y", "1D"], ["5y", "1W"], ["All", "1Mo"]];
   const DEF = { sym: "SPY", tf: "5m", ctype: "candle", scale: "auto", cat: "US ETFs", fav: ["SPY", "EURUSD=X", "BTC-USD", "GC=F"], panels: { markets: true, order: true, account: true }, scroll: false,
-    ind: { vol: true, sma9: true, sma20: true, sma50: false, ema9: false, vwap: false, rsi: true, sr: true, ext: false }, draw: {} };
+    ind: { vol: true, sma9: true, sma20: true, sma50: false, ema9: false, vwap: false, rsi: true, sr: true, ext: true }, draw: {} };
 
   // ---- saved layout (personal store when available, else this browser)
   const store = {
@@ -33,12 +33,13 @@
     set(v) { try { if (window.MDDesk) { const p = window.MDDesk.get("prefs", {}) || {}; window.MDDesk.set("prefs", { ...p, trade: v }); } else localStorage.setItem("md_trade", JSON.stringify(v)); } catch {} },
   };
   const S = { ...store.get(), tool: "cross", pend: null, candles: [], quotes: {}, acct: null, rows: [], search: null, side: "BUY", mode: "shares", review: false, busy: false, edit: null, sl: { on: false, px: "" }, tp: { on: false, px: "" }, tab: "pos", undo: [], redo: [], lines: { price: [], trend: [], pos: [] } };
-  S.ind = { ...DEF.ind, ...S.ind }; S.panels = { ...DEF.panels, ...S.panels }; S.draw = S.draw || {}; S.fav = S.fav || [];
+  S.ind = { ...DEF.ind, ...S.ind }; if (!S.all24) { S.ind.ext = true; S.all24 = true; } // owner's choice 2026-12-22: charts run around the clock (still switchable under Indicators)
+  S.panels = { ...DEF.panels, ...S.panels }; S.draw = S.draw || {}; S.fav = S.fav || [];
   let watchedBot = null;
   const chartSymbol = () => watchedBot?.symbol || S.sym;
   if (!T.TIMEFRAMES[S.tf]) S.tf = "5m";
   S.scroll = true; // the page always scrolls (owner's choice: the SCROLL toggle was removed 2026-12-03)
-  const save = () => store.set({ sym: S.sym, tf: S.tf, ctype: S.ctype, scale: S.scale, cat: S.cat, fav: S.fav, panels: S.panels, scroll: S.scroll, roomyV2: S.roomyV2, ind: S.ind, draw: S.draw, watch: S.watch });
+  const save = () => store.set({ sym: S.sym, tf: S.tf, ctype: S.ctype, scale: S.scale, cat: S.cat, fav: S.fav, panels: S.panels, scroll: S.scroll, roomyV2: S.roomyV2, all24: S.all24, ind: S.ind, draw: S.draw, watch: S.watch });
 
   async function api(path, opts) {
     const r = await fetch(path, { credentials: "same-origin", cache: "no-store", ...opts });
@@ -134,6 +135,8 @@
   }
 
   // ---- legend
+  // when the newest price on screen traded, in seconds, so you can see how live it is
+  function liveTag() { const q = S.quotes[chartSymbol()]; if (!q) return ""; const at = Math.max(q.marketTime || 0, q.postMarket?.marketTime || 0, q.preMarket?.marketTime || 0, q.overnight?.marketTime || 0), s = Math.round((Date.now() - at) / 1000); return at && s < 3600 ? ` · last trade ${s < 90 ? Math.max(0, s) + "s" : Math.round(s / 60) + " min"} ago` : ""; }
   function legend(c) {
     const lt = isLive() && loadedChart?.live;
     const q = S.quotes[chartSymbol()], nm = q && q.name ? q.name : "", bars = S.candles, bar = c || bars[bars.length - 1], i = bar ? bars.indexOf(bar) : -1, prev = i > 0 ? bars[i - 1] : null;
@@ -141,10 +144,12 @@
     const cl = bars.map((x) => x.close), at = (arr) => (i >= 0 && arr[i] != null ? f(arr[i]) : "—");
     const lines = []; if (S.ind.sma9) lines.push([INDN.sma9, at(T.sma(cl, 9)), "#4aa3ff"]); if (S.ind.sma20) lines.push([INDN.sma20, at(T.sma(cl, 20)), "#ffb340"]); if (S.ind.sma50) lines.push([INDN.sma50, at(T.sma(cl, 50)), "#e46cff"]);
     if (S.ind.ema9) lines.push([INDN.ema9, at(T.ema(cl, 9)), "#21c3c3"]); if (S.ind.vwap && intraday()) lines.push([INDN.vwap, at(T.vwap(bars)), "#d9d9d9"]); if (S.ind.vol && bar) lines.push(["Vol", T.vol(bar.volume), "#8b8b8b"]);
-    $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}${lt ? ` · real trades from ${esc(lt.source)}${lt.since ? `, recording since ${nyT(lt.since / 1000)}` : ""}${lt.lastTrade && Date.now() - lt.lastTrade > 60_000 ? ` · last trade ${nyS(lt.lastTrade / 1000)}` : ""}` : ""}${loadedChart?.usd ? ` · US$ (from ${esc(loadedChart.usd)})` : loadedChart?.local ? ` · ${esc(loadedChart.local)}: US$ rate unavailable` : ""}</span>`
+    $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}${lt ? ` · real trades from ${esc(lt.source)}${lt.since ? `, recording since ${nyT(lt.since / 1000)}` : ""}${lt.lastTrade && Date.now() - lt.lastTrade > 60_000 ? ` · last trade ${nyS(lt.lastTrade / 1000)}` : ""}` : ""}${!lt && !loadedChart?.usd ? liveTag() : ""}${loadedChart?.usd ? ` · US$ (from ${esc(loadedChart.usd)})` : loadedChart?.local ? ` · ${esc(loadedChart.local)}: US$ rate unavailable` : ""}</span>`
       + (bar ? `<span><i>O</i>${f(bar.open)}</span><span><i>H</i>${f(bar.high)}</span><span><i>L</i>${f(bar.low)}</span><span><i>C</i><b class="${cls(ch)}">${f(bar.close)}</b></span>${ch != null ? `<span class="${cls(ch)}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))} (${T.pct(chp)})</span>` : ""}${bar.ext ? `<span class="amb">${bar.ext === "pre" ? "PRE" : bar.ext === "night" ? "NIGHT · RH" : "POST"}</span>` : ""}` : "") + (!c ? nightTxt(q) : "") + `</div>`
       + (lines.length ? `<div class="l2">${lines.map(([n, v, col]) => `<span>${n} <b style="color:${col}">${v}</b></span>`).join("")}</div>` : "");
   }
+  let hovering = false;
+  main.subscribeCrosshairMove((p) => { hovering = !!(p && p.time); });
   main.subscribeCrosshairMove((p) => legend(p && p.time ? S.candles.find((c) => c.time === p.time) || null : null));
 
   // ---- indicators
@@ -239,7 +244,7 @@
 
   // ---- chart data
   let seq = 0, ticking = false;
-  // Ten-second candles: bars the server built from real trades. The first load takes all it has, then every 2 seconds the
+  // Ten-second candles: bars the server built from real trades. The first load takes all it has, then every second the
   // newest bar and anything after it.
   async function loadTicks(fit) {
     if (!fit && ticking) return; ticking = true;
@@ -257,7 +262,7 @@
       price.setData(seriesData(S.candles)); drawIndicators(); drawLines(); drawBotMarkers(); legend(null);
       if (fit) ts.setVisibleLogicalRange({ from: Math.max(0, S.candles.length - 120), to: Math.max(40, S.candles.length) + 6 }); else if (edge) ts.scrollToRealTime();
       msg.hidden = S.candles.length > 0;
-      if (!S.candles.length) msg.textContent = j.why || (j.connected ? j.feed?.error ? `The live trade feed reported: ${j.feed.error}` : `No live ${disp(sym)} trades are arriving right now. Ten-second candles start with the next one. Outside 9:30 AM–4 PM the free feed can be quiet; the 1m chart still works.` : "Connecting to the live trade feed…");
+      if (!S.candles.length) msg.textContent = j.why || (j.connected ? `No live ${disp(sym)} trades yet. Ten-second candles start with the next one.` : "Connecting to the live trade feed…");
     } catch (e) { if (n === seq && fit) { msg.hidden = false; msg.textContent = `Chart unavailable: ${e.message}`; } }
     finally { ticking = false; }
   }
@@ -382,17 +387,55 @@
   async function loadQuotes(extra = []) {
     const symbols = watchedBot ? [chartSymbol()] : [S.sym, ...listSyms(), ...(S.acct?.positions || []).map((p) => p.sym)];
     const want = [...new Set([...symbols, ...extra])].slice(0, 80);
-    for (let i = 0; i < want.length; i += 40) { try { const j = await api(`/api/quotes?symbols=${encodeURIComponent(want.slice(i, i + 40).join(","))}`); Object.assign(S.quotes, j.quotes); } catch {} }
+    for (let i = 0; i < want.length; i += 40) { try { const j = await api(`/api/quotes?symbols=${encodeURIComponent(want.slice(i, i + 40).join(","))}`); putQuotes(j.quotes); } catch {} }
     const rates = [...new Set(Object.values(S.quotes).filter((q) => q && q.currency && q.currency !== "USD" && q.instrumentType !== "CURRENCY").map((q) => "USD" + T.majorOf(q.currency).ccy + "=X"))];
     if (rates.length) { try { const j = await api(`/api/quotes?symbols=${encodeURIComponent(rates.join(","))}`); Object.assign(S.quotes, j.quotes); } catch {} }
-    if (watchedBot) { renderStatus(); legend(null); return; }
-    renderMarkets(); renderStatus(); legend(null); if (!S.edit) renderEst(); else renderEditVals();
+    paintQuotes();
+  }
+  const putQuotes = (incoming) => { for (const [s, q] of Object.entries(incoming || {})) S.quotes[s] = Q.mergeQuote(S.quotes[s], q); };
+  function paintQuotes() {
+    if (watchedBot) { renderStatus(); if (!hovering) legend(null); return; }
+    renderMarkets(); renderStatus(); if (!hovering) legend(null); if (!S.edit) renderEst(); else renderEditVals();
     { const q = S.quotes[S.sym], fp = q && q.price > 0 ? T.fillPrices(livePx(q), cost()) : null; // live Sell / Buy on the ticket, without redrawing what you're typing
       const sb = document.querySelector("#pOrder .side.sell b"), bb = document.querySelector("#pOrder .side.buy b"); if (fp && sb && bb) { sb.textContent = fu(S.sym, fp.sell); bb.textContent = fu(S.sym, fp.buy); } }
   }
 
-  // Ten-second chart: a new look every 2 seconds
-  setInterval(() => { if (!document.hidden && isLive() && loadedChart?.live?.ready !== false) loadTicks(false); }, 2000);
+  // Ten-second chart: a new look every second
+  setInterval(() => { if (!document.hidden && isLive() && loadedChart?.live?.ready !== false) loadTicks(false); }, 1000);
+
+  // ---- live prices: the server pushes every trade it hears (Yahoo, Finnhub, Coinbase). Screens repaint at most once a
+  // second, and never while a button is being pressed.
+  let es = null, esKey = "", dirty = false, pressing = false, lastPaint = 0;
+  addEventListener("pointerdown", () => { pressing = true; }, true); for (const ev of ["pointerup", "pointercancel", "blur"]) addEventListener(ev, () => setTimeout(() => { pressing = false; }, 60), true);
+  const SPANS = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600 };
+  function liveCandle(sym, t) {
+    if (isLive() || sym !== chartSymbol() || loadedChart?.sym !== sym || loadedChart.frame !== S.tf || loadedChart.usd || !S.candles.length) return;
+    const q = S.quotes[sym], rs = q && q.regularSession, a = inst(sym).assetClass, stock = a === "equity" || a === "stock" || a === "etf", regular = !!rs && t.t >= rs.start && t.t < rs.end;
+    if (stock && !regular && !(SPANS[S.tf] && S.ind.ext)) return; // regular-hours charts stay regular-hours
+    let bar = null;
+    if (SPANS[S.tf]) bar = TB.applyTick(S.candles, t, SPANS[S.tf]);
+    else { const last = S.candles[S.candles.length - 1]; if (T.candleAt(S.candles, Math.floor(t.t / 1000), S.tf) === last.time) bar = TB.applyTick(S.candles, { p: t.p, t: last.time * 1000 }, 1e9); }
+    if (!bar) return; if (stock && !regular) { const pe = q?.periods || {}; bar.ext = pe.pre && t.t >= pe.pre.start && t.t < pe.pre.end ? "pre" : pe.post && t.t >= pe.post.start && t.t < pe.post.end ? "post" : "night"; }
+    try { price.update(seriesData([bar])[0]); } catch {}
+    dirty = true;
+  }
+  function startLive() {
+    if (!("EventSource" in window)) return;
+    const syms = [...new Set([chartSymbol(), ...(S.acct?.positions || []).map((p) => p.sym), ...(watchedBot ? [] : listSyms())])].slice(0, 60), key = `/api/stream?symbols=${encodeURIComponent(syms.join(","))}&focus=${encodeURIComponent(chartSymbol())}`;
+    if (key === esKey && es && es.readyState !== 2) return;
+    if (es) es.close(); esKey = key; es = new EventSource(key);
+    es.onmessage = (e) => { let d; try { d = JSON.parse(e.data); } catch { return; } const now = Date.now();
+      for (const [s, t] of Object.entries(d)) { const q = S.quotes[s], next = q ? Q.applyTrade(q, t, now) : q; if (next !== q) { S.quotes[s] = next; dirty = true; } liveCandle(s, t); } };
+  }
+  setInterval(startLive, 1500);
+  setInterval(() => {
+    if (!dirty || document.hidden || pressing || Date.now() - lastPaint < 900) return; dirty = false; lastPaint = Date.now();
+    paintQuotes(); drawLevels();
+    if (S.acct && !watchedBot && S.tab === "pos") { // your positions at live prices: regular-session trades, or a fresh overnight print
+      const px = {}; for (const p of S.acct.positions) { const q = S.quotes[p.sym]; if (q && !q.error && !p.local && !curOf(p.sym) && q.price > 0) px[p.sym] = livePx(q); }
+      const next = T.markLive(S.acct, px); if (next !== S.acct) { S.acct = next; if (!$("abody").contains(document.activeElement)) { renderAcct(); drawPosLines(); } }
+    }
+  }, 250);
 
   // ---- order panel: new order (Buy / Sell) or edit an open position (stop loss / take profit)
   const posOf = (sym) => (S.acct ? S.acct.positions.find((p) => p.sym === sym) : null);
@@ -746,7 +789,7 @@
   $("rhGo").onclick = async () => {
     const login = $("rhLogin").value.trim(); if (!login) { $("rhMsg").innerHTML = '<span class="down">Paste the web:auth_state value first.</span>'; return; }
     $("rhGo").disabled = true; $("rhMsg").textContent = "Checking with Robinhood…";
-    try { await post("/api/robinhood", { login }); $("rhLogin").value = ""; $("rhMsg").innerHTML = '<span class="up">Connected. Overnight prices appear from 8 PM ET.</span>'; loadQuotes(); }
+    try { await post("/api/robinhood", { login }); $("rhLogin").value = ""; $("rhMsg").innerHTML = '<span class="up">Connected. Robinhood prices are now live on your screens.</span>'; loadQuotes(); }
     catch (e) { $("rhMsg").innerHTML = `<span class="down">${esc(e.message)}</span>`; }
     $("rhGo").disabled = false; rhRefreshState();
   };
