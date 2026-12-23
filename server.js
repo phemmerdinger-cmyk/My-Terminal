@@ -1506,7 +1506,7 @@ const ysFinnhub = new Map(); // sym → last Finnhub trade: ten-second bars use 
 function ysWanted() {
   const want = new Set();
   for (const c of live.clients) if (c.focus) want.add(c.focus);
-  for (const s of [...t10Symbols(), "^GSPC", ...ys.held]) if (YS.ok(s)) want.add(s);
+  for (const s of [...t10Symbols(), "^GSPC", ...ys.held, ...autoBots.watch()]) if (YS.ok(s)) want.add(s);
   for (const c of live.clients) for (const s of c.syms) { if (want.size >= ys.MAX) return want; want.add(s); }
   return want;
 }
@@ -1538,16 +1538,19 @@ if (!process.env.AP_TEST) setInterval(() => {
 // quotes for people to look at: the newest streamed trade on top of the last fetched quote. Bots keep the fetched quote.
 function withLive(quotes) { const now = Date.now(); return Object.fromEntries(Object.entries(quotes).map(([s, q]) => { const t = live.last.get(s); return [s, t ? QSC.applyTrade(q, t, now) : q]; })); }
 
+const foreignSym = (s) => /\.[A-Z]{1,3}$/.test(s) || (s.startsWith("^") && !/^\^(GSPC|DJI|IXIC|RUT|VIX|NDX|NYA|TNX|TYX|FVX|IRX|SOX)$/.test(s)); // exchanges whose free prices arrive 15-20 minutes late
 function t10Add(sym, p, t, v) {
   if (!T10.keep || !T10.keep.has(sym)) return;
   let b = T10.books.get(sym); if (!b) { b = TB.create(); T10.books.set(sym, b); }
-  TB.add(b, { p, t, v });
+  // a delayed exchange's trades are real but late: they are recorded at the time they happened, and the chart says how late
+  const now = Date.now(), late = foreignSym(sym) && now - t < 45 * 60_000; if (late) b.lateMin = Math.round((now - t) / 60_000);
+  TB.add(b, { p, t, v }, late ? t : now);
 }
 async function t10Base() { try { T10.base = [...new Set(["SPY", "QQQ", ...Object.keys((await mtLoad()).positions).filter(YS.ok)])]; ys.held = [...new Set([...T10.base, ...await deskTraders.held().catch(() => [])])]; } catch {} syncSubs(); }
 function t10View(sym, after) {
   const crypto = isCrypto(sym), first = !T10.asked.has(sym); T10.asked.set(sym, Date.now()); if (first) syncSubs();
   const b = T10.books.get(sym), source = T10.src.get(sym) || (crypto ? "Coinbase" : "the live feed"), ready = typeof WebSocket !== "undefined";
-  return { symbol: sym, ready, connected: ys.open || (crypto ? cb.open : live.open), source, since: b ? b.since : null, lastTrade: b && b.last ? b.last.t : null, feed: { finnhub: { open: live.open, tradeAt: live.providerTradeAt, error: live.error || null }, yahoo: { open: ys.open, tradeAt: ys.tradeAt } }, now: Date.now(), bars: TB.view(b, after),
+  return { symbol: sym, ready, connected: ys.open || (crypto ? cb.open : live.open), source, since: b ? b.since : null, delayMin: (b && b.lateMin) || 0, lastTrade: b && b.last ? b.last.t : null, feed: { finnhub: { open: live.open, tradeAt: live.providerTradeAt, error: live.error || null }, yahoo: { open: ys.open, tradeAt: ys.tradeAt } }, now: Date.now(), bars: TB.view(b, after),
     why: ready ? null : "This server can't open live price streams (it needs Node 22 or newer)." };
 }
 
@@ -1557,7 +1560,7 @@ function wanted() {
     if (c.focus && streamable(c.focus)) want.add(c.focus);
     if (want.size >= 30) return want;
   }
-  for (const s of [...T10.keep].slice(0, 12)) if (want.size < 30 && streamable(s)) want.add(s);
+  for (const s of [...T10.keep].slice(0, 12)) if (want.size < 30 && streamable(s) && !foreignSym(s)) want.add(s);
   for (const c of live.clients) for (const s of c.syms) { if (want.size >= 30) break; if (streamable(s)) want.add(s); }
   return want;
 }
@@ -1665,7 +1668,7 @@ function openStream(res, syms, focus, release, owner = false) {
   res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
   const client = { res, syms: new Set(syms.filter(YS.ok)), owner };
   if (client.syms.has(focus)) client.focus = focus;
-  if (owner && client.focus && !/\.[A-Z]{1,2}$/.test(focus)) { T10.asked.set(focus, Date.now()); if (streamable(focus) && !isCrypto(focus)) RH_TRACK.set(focus, Date.now()); } // whatever the owner opens keeps running
+  if (owner && client.focus) { T10.asked.set(focus, Date.now()); if (streamable(focus) && !isCrypto(focus) && !foreignSym(focus)) RH_TRACK.set(focus, Date.now()); } // whatever the owner opens keeps running
   live.clients.add(client);
   const snap = {};
   for (const s of client.syms) if (live.last.has(s)) snap[s] = live.last.get(s);
@@ -4300,23 +4303,15 @@ const { createDeskTraders } = require("./desk-traders-runner.js");
 const DTH = require("./desk-traders-hours.js"); // the 23-hour day: night (Robinhood prints), pre-market and after-hours (Yahoo), regular
 const nyseDay = (day) => { const wd = new Date(day + "T12:00:00Z").getUTCDay(); return wd > 0 && wd < 6 && !NYSE_HOLIDAYS.has(day); };
 const deskTradeClock = () => { const t = etParts(); return DTH.tradeClock({ day: t.day, min: t.min }, nyseDay, (d) => (NYSE_EARLY.has(d) ? 780 : 960)); };
-const deskTraders = createDeskTraders({
-  store: paperStore("desk-traders-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock,
-  nightReady: async () => Date.now() - (RH_LOGIN.lastOk || 0) < 10 * 60e3, // a saved login can be dead: only prices that are arriving count (SPY/QQQ are sampled every 20 s)
-  nightBars: async (sym) => { // finished minutes built from Robinhood's real overnight prints; asking keeps the symbol sampled
+const deskNightBars = async (sym) => { // finished minutes built from Robinhood's real overnight prints; asking keeps the symbol sampled
     const at = Date.now(); if (!RH.inOvernight(at)) return [];
     RH_TRACK.set(sym, at);
     return Object.entries(RH_BARS.get(sym) || {}).filter(([k, b]) => k !== "_last" && (b.time + 60) * 1000 <= at).map(([, b]) => {
       const e = etParts(new Date(b.time * 1000)), late = e.min >= 1200;
       return { t: b.time, d: late ? DTH.addDay(e.day, 1) : e.day, m: late ? e.min - 1440 : e.min, o: b.open, h: b.high, l: b.low, c: b.close, v: 0 };
     }).sort((a, b) => a.t - b.t);
-  },
-  halfHoursExt: async (sym) => cached(`desk:ext30:${sym}`, 30 * 60e3, async () => { // a month of half-hours with pre-market and after-hours
-    const j = JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1mo&interval=30m&includePrePost=true`, "application/json"));
-    const r = j.chart && j.chart.result && j.chart.result[0], q = r && r.indicators && r.indicators.quote && r.indicators.quote[0]; if (!q || !r.timestamp) throw new Error("no half-hour bars");
-    return r.timestamp.map((t, i) => { const e = etParts(new Date(t * 1000)); return { d: e.day, m: e.min, o: q.open[i], c: q.close[i] }; }).filter((b) => b.o > 0 && b.c > 0);
-  }),
-  live: async (syms) => { // freshest real price for the cards: overnight print, else the latest pre/post minute, else the quote
+};
+const deskLive = async (syms) => { // freshest real price for the cards: overnight print, else the latest pre/post minute, else the quote
     const q = withLive((await getQuotes(syms)).quotes), sess = DTH.sessionAt(deskTradeClock()), out = {};
     for (const s of syms) {
       const x = q[s], tick = live.last.get(s); let p = x && x.price;
@@ -4326,7 +4321,17 @@ const deskTraders = createDeskTraders({
       out[s] = p;
     }
     return out;
-  },
+};
+const deskTraders = createDeskTraders({
+  store: paperStore("desk-traders-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock,
+  nightReady: async () => Date.now() - (RH_LOGIN.lastOk || 0) < 10 * 60e3, // a saved login can be dead: only prices that are arriving count (SPY/QQQ are sampled every 20 s)
+  nightBars: deskNightBars,
+  halfHoursExt: async (sym) => cached(`desk:ext30:${sym}`, 30 * 60e3, async () => { // a month of half-hours with pre-market and after-hours
+    const j = JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1mo&interval=30m&includePrePost=true`, "application/json"));
+    const r = j.chart && j.chart.result && j.chart.result[0], q = r && r.indicators && r.indicators.quote && r.indicators.quote[0]; if (!q || !r.timestamp) throw new Error("no half-hour bars");
+    return r.timestamp.map((t, i) => { const e = etParts(new Date(t * 1000)); return { d: e.day, m: e.min, o: q.open[i], c: q.close[i] }; }).filter((b) => b.o > 0 && b.c > 0);
+  }),
+  live: deskLive,
   nextSession: (day) => adjacentSession(day, 1), prevSession: (day) => adjacentSession(day, -1),
   minuteBars: dtBars,
   halfHours: async (sym) => (await history(sym, "1mo", "30m")).candles.map((b) => ({ d: apDayFormat.format(b.time * 1000), m: labMinute(b.time), o: b.open, c: b.close })),
@@ -4359,6 +4364,28 @@ const deskTraders = createDeskTraders({
   },
 });
 if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => { const go = () => { if (onDuty()) deskTraders.tick().catch((e) => console.error("desk traders", e.message)); }; go(); setInterval(go, 60_000); }, 55_000);
+// ---- News trader and the three portfolio bots (auto-bots-core.js rules, auto-bots-runner.js books, web/live-headlines.js feeds).
+// Paper accounts only. The Robinhood login is used for overnight prices, as elsewhere; there is no order call to any broker.
+const { createAutoBots } = require("./auto-bots-runner.js"), { createHeadlines } = require("./web/live-headlines.js");
+const headlines = createHeadlines({ read: async (url) => parseFeed(await get(url, "application/rss+xml, application/xml, text/xml, */*")), symbols: () => SP500.map((r) => r[0].replace(".", "-")) });
+const autoBots = createAutoBots({
+  store: paperStore("auto-bots-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock, prevSession: (day) => adjacentSession(day, -1), news: headlines.poll, rows: () => SP500,
+  print: async (sym) => { // the newest real trade: the live stream, else the last finished minute (overnight: the owner's Robinhood prints)
+    const t = live.last.get(sym), sess = DTH.sessionAt(deskTradeClock()); if (t && Date.now() - t.t < 120_000) return { price: t.p, at: t.t };
+    const b = (sess && sess.id === "night" ? await deskNightBars(sym) : await dtBars(sym)).at(-1); return b ? { price: b.c, at: b.t * 1000 } : null; // stamped at the minute's start, so the whole minute came after the decision
+  },
+  quotes: async (syms) => { const [px, q] = [await deskLive(syms), (await getQuotes(syms, { overnight: false })).quotes]; return Object.fromEntries(syms.map((s) => [s, { price: px[s], prev: q[s] && q[s].prevClose }])); },
+  closes: async (syms, day) => { // a year of daily closes, 20 symbols a request
+    const out = {}, batches = []; for (let i = 0; i < syms.length; i += 20) batches.push(syms.slice(i, i + 20)); let k = 0;
+    const worker = async () => { while (k < batches.length) { const b = batches[k++];
+      try { const j = JSON.parse(await get(`https://query1.finance.yahoo.com/v8/finance/spark?symbols=${encodeURIComponent(b.join(","))}&range=1y&interval=1d`, "application/json"));
+        for (const [s, r] of Object.entries(j)) if (r && Array.isArray(r.close) && Array.isArray(r.timestamp)) out[s] = r.close.filter((c, i) => c > 0 && apDayFormat.format(r.timestamp[i] * 1000) <= day); } catch { /* the runner counts what's missing */ } } };
+    await Promise.all([worker(), worker(), worker()]); return out;
+  },
+  liveAll: async () => Object.fromEntries(Object.entries((await sp500Snapshot()).quotes).map(([s, v]) => [s, v[0]])),
+});
+if (!process.env.AP_TEST && DEPLOY.runJobs) setTimeout(() => { let subs = ""; const go = async () => { if (!onDuty()) return; try { await autoBots.tick(); } catch (e) { console.error("auto bots", e.message); }
+  const w = autoBots.watch().join(); if (w !== subs) { subs = w; ysSync(); } }; go(); setInterval(go, 5_000).unref(); }, 40_000).unref();
 const blOpenish = () => { const t = etParts(); return !(t.wd === "Sat" || t.wd === "Sun") && t.min >= 9 * 60 + 25 && t.min <= 16 * 60 + 5; };
 async function blRefresh() {
   if (BL.busy) return; BL.busy = true;
@@ -4462,7 +4489,7 @@ try {
     outcomes: async () => {
       const rows = [], trades = (bot, list) => { for (const t of (list || []).slice(0, 200)) if (Number.isFinite(t.t) && /^(BUY|SELL|SHORT|COVER)$/.test(t.side)) rows.push({ key: "trades", id: `${bot}:${t.id || t.t}:${t.sym}:${t.side}`, t: t.t }); };
       trades("swing", AP.trades); trades("day", DT.trades); trades("quant", QT.trades);
-      for (const [id, list] of Object.entries(await deskTraders.fills().catch(() => ({})))) trades(id, list);
+      for (const [id, list] of Object.entries({ ...await deskTraders.fills().catch(() => ({})), ...await autoBots.fills().catch(() => ({})) })) trades(id, list);
       // a research signal counts on the day its newest evidence came in (re-worked every 5 minutes)
       if (SPIDER && Date.now() - SIG_ROWS.at > 5 * 60e3) { SIG_ROWS.at = Date.now(); try { SIG_ROWS.rows = SPIDER.researchSignals().items.map((x) => ({ key: "signals", id: `${x.sym || "market"}:${x.name}`, t: Math.max(...x.inputs.map((i) => +i.at || 0)) })).filter((x) => x.t > 0); } catch {} }
       rows.push(...SIG_ROWS.rows.map((x) => ({ ...x, id: `${x.id}:${apDayFormat.format(x.t)}` })));
@@ -5657,6 +5684,9 @@ async function handle(req, res) {
         const desk = u.searchParams.get("desk"); if (!["day", "swing", "quant"].includes(desk)) return send(res, 400, { error: "desk must be day, swing or quant" });
         return send(res, 200, await deskTraders.view(desk, { full: u.searchParams.get("full") === "1" }));
       }
+      if (u.pathname === "/api/auto-bots" && req.method === "GET") return send(res, 200, await autoBots.view({ full: u.searchParams.get("full") === "1" })); // owner-only, like the next two
+      if (u.pathname === "/api/latest-news" && req.method === "GET") return send(res, 200, { ...autoBots.latest(80), feeds: headlines.status() });
+      if (u.pathname === "/api/auto-bots/link" && req.method === "POST") { try { const b = await readBody(req); return send(res, 200, await autoBots.link(String(b.bot || ""), b)); } catch (e) { return send(res, 400, { error: String(e.message || e) }); } }
       if (u.pathname === "/api/day-volume" && req.method === "GET") return send(res, 200, await dayVolume.view());
       if (u.pathname === "/api/strategy-lab/borrow" && req.method === "POST") {
         try { return send(res, 200, await strategyLab.saveBorrow(await readBody(req))); }
@@ -5718,7 +5748,7 @@ async function handle(req, res) {
       }
       if (u.pathname === "/api/ticks10" && req.method === "GET") { // owner-only (not in PUBLIC_API): ten-second bars from real trades
         const [s] = parseList(u.searchParams.get("symbol"), 1); if (!s) return send(res, 400, { error: "symbol required" });
-        if (!YS.ok(s) || /\.[A-Z]{1,2}$/.test(s)) return send(res, 200, { symbol: s, ready: false, bars: [], why: "Ten-second candles cover US stocks and ETFs, indexes, futures, currencies and crypto. Foreign shares aren't included." });
+        if (!YS.ok(s)) return send(res, 200, { symbol: s, ready: false, bars: [], why: "The live price feed doesn't carry this symbol." });
         return send(res, 200, t10View(s, Number(u.searchParams.get("after")) || 0));
       }
       if (u.pathname === "/api/stream") {

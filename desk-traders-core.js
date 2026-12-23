@@ -10,7 +10,7 @@ const START = 30_000;
 const OPEN = 570;
 const DESKS = ["day", "swing", "quant"];
 const SECTORS = ["XLK", "XLF", "XLV", "XLE", "XLI", "XLY", "XLP", "XLU", "XLB", "XLC", "XLRE"];
-const LARGE_CAPS = ["AAPL", "MSFT", "AMD", "NVDA", "META", "GOOGL", "AMZN", "TSLA", "JPM", "V", "XOM", "CVX", "PG", "WMT", "COST", "LLY", "UNH", "CAT", "GE", "NEE", "PLD", "LIN"];
+const LARGE_CAPS = ("AAPL MSFT AMD NVDA META GOOGL AMZN TSLA JPM V XOM CVX PG WMT COST LLY UNH CAT GE NEE PLD LIN AVGO BRK-B UNP MA JNJ HD ORCL ABBV BAC NFLX CRM KO PEP MRK ADBE TMO CSCO ACN MCD ABT WFC DIS INTC QCOM TXN IBM AMGN PFE NOW INTU UBER PLTR GS MS BA NKE SBUX MU T VZ PM ISRG HON RTX LMT DE LOW TJX BKNG SPGI AXP BLK C SCHW PGR CB MRSH ETN PH GEV LRCX AMAT KLAC PANW CRWD ANET APH ADI SYK BSX MDT VRTX REGN GILD ELV CI DHR SO").split(" "); // the 100 largest and most traded; was 22 until 2026-12-22
 const HAA = ["SPY", "IWM", "VWO", "VEA", "VNQ", "DBC", "IEF", "TLT"];
 const BAA = { canary: ["SPY", "VWO", "VEA", "BND"], offense: ["QQQ", "VWO", "VEA", "BND"], defense: ["TIP", "DBC", "BIL", "IEF", "TLT", "LQD", "BND"] };
 
@@ -44,7 +44,7 @@ const TRADERS = Object.freeze([
     caveat: "Treat the headline with doubt: one independent rebuild on QQQ got 9.3% a year, Sharpe 0.36 and a 35.6% drop." },
   { id: "swing-ath", desk: "swing", name: "All-Time-High Breakout", style: "Trend following", symbols: LARGE_CAPS, cost: 0.00075,
     summary: "Buys large caps closing at an all-time high and lets winners run behind a wide trailing stop.",
-    rules: ["Buy: closing at an all-time high (strongest 6-month return first)", "Sell: close under a trailing stop 10 average true ranges (42-day) below the high; the stop never moves down", "10 equal slots across 22 large caps"],
+    rules: ["Buy: closing at an all-time high (strongest 6-month return first)", "Sell: close under a trailing stop 10 average true ranges (42-day) below the high; the stop never moves down", "10 equal slots across 100 large caps"],
     published: "+15.2% a year before costs on U.S. stocks, 1991–2024", source: "Zarattini, Pagani & Wilcox (2025)", url: "https://concretumgroup.com/does-trend-following-still-work-on-stocks/",
     caveat: "After commissions the study's $100,000 account made only about 2.5% a year. This version holds far fewer names, picked from today's large caps." },
 

@@ -144,7 +144,7 @@
     const cl = bars.map((x) => x.close), at = (arr) => (i >= 0 && arr[i] != null ? f(arr[i]) : "—");
     const lines = []; if (S.ind.sma9) lines.push([INDN.sma9, at(T.sma(cl, 9)), "#4aa3ff"]); if (S.ind.sma20) lines.push([INDN.sma20, at(T.sma(cl, 20)), "#ffb340"]); if (S.ind.sma50) lines.push([INDN.sma50, at(T.sma(cl, 50)), "#e46cff"]);
     if (S.ind.ema9) lines.push([INDN.ema9, at(T.ema(cl, 9)), "#21c3c3"]); if (S.ind.vwap && intraday()) lines.push([INDN.vwap, at(T.vwap(bars)), "#d9d9d9"]); if (S.ind.vol && bar) lines.push(["Vol", T.vol(bar.volume), "#8b8b8b"]);
-    $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}${lt ? ` · real trades from ${esc(lt.source)}${lt.since ? `, recording since ${nyT(lt.since / 1000)}` : ""}${lt.lastTrade && Date.now() - lt.lastTrade > 60_000 ? ` · last trade ${nyS(lt.lastTrade / 1000)}` : ""}` : ""}${!lt && !loadedChart?.usd ? liveTag() : ""}${loadedChart?.usd ? ` · US$ (from ${esc(loadedChart.usd)})` : loadedChart?.local ? ` · ${esc(loadedChart.local)}: US$ rate unavailable` : ""}</span>`
+    $("legend").innerHTML = `<div class="l1"><span class="sym">${esc(disp(chartSymbol()))}</span><span class="meta">${esc(nm)} · ${esc(S.tf)} · ${esc(inst(chartSymbol()).assetClass || "")}${lt && loadedChart.fallback ? ` · <b class="amb">showing 1-minute candles</b>: ${lt.why ? esc(lt.why) : lt.bars.length ? "ten-second candles are building" : `no trades arriving right now; the last was ${nyD(S.candles.at(-1).time)}, ${nyT(S.candles.at(-1).time)}`}` : lt ? ` · real trades from ${esc(lt.source)}${lt.delayMin ? `, <b class="amb">delayed ${lt.delayMin} min by the exchange</b>` : ""}${lt.since ? `, recording since ${nyT(lt.since / 1000)}` : ""}${lt.lastTrade && Date.now() - lt.lastTrade > 60_000 + (lt.delayMin || 0) * 60_000 ? ` · last trade ${nyS(lt.lastTrade / 1000)}` : ""}` : ""}${lt && curOf(chartSymbol()) ? ` · prices in ${esc(curOf(chartSymbol()))}` : ""}${!lt && !loadedChart?.usd ? liveTag() : ""}${loadedChart?.usd ? ` · US$ (from ${esc(loadedChart.usd)})` : loadedChart?.local ? ` · ${esc(loadedChart.local)}: US$ rate unavailable` : ""}</span>`
       + (bar ? `<span><i>O</i>${f(bar.open)}</span><span><i>H</i>${f(bar.high)}</span><span><i>L</i>${f(bar.low)}</span><span><i>C</i><b class="${cls(ch)}">${f(bar.close)}</b></span>${ch != null ? `<span class="${cls(ch)}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))} (${T.pct(chp)})</span>` : ""}${bar.ext ? `<span class="amb">${bar.ext === "pre" ? "PRE" : bar.ext === "night" ? "NIGHT · RH" : "POST"}</span>` : ""}` : "") + (!c ? nightTxt(q) : "") + `</div>`
       + (lines.length ? `<div class="l2">${lines.map(([n, v, col]) => `<span>${n} <b style="color:${col}">${v}</b></span>`).join("")}</div>` : "");
   }
@@ -187,7 +187,7 @@
     let rows = [];
     if (on) {
       const px = c[c.length - 1].close, sets = [TB.levels(c.slice(-600), { price: px })];
-      if (isLive() && loadedChart.minutes) sets.push(TB.levels(loadedChart.minutes, { price: px }));
+      if (isLive() && loadedChart.minutes && !loadedChart.fallback) sets.push(TB.levels(loadedChart.minutes, { price: px }));
       const tol = Math.max(...sets.map((s) => s.tol || 0));
       const near = (k, sign) => sets.flatMap((s) => s[k]).sort((a, b) => sign * (a.price - b.price) || b.touches - a.touches)
         .reduce((a, x) => { const e = a[a.length - 1]; if (e && Math.abs(e.price - x.price) <= tol) { e.touches = Math.max(e.touches, x.touches); return a; } a.push({ ...x }); return a; }, []).slice(0, 2);
@@ -248,21 +248,26 @@
   // newest bar and anything after it.
   async function loadTicks(fit) {
     if (!fit && ticking) return; ticking = true;
-    const n = fit ? ++seq : seq, sym = chartSymbol(), msg = $("chartMsg"), same = !fit && loadedChart?.sym === sym && loadedChart.frame === "10s";
+    const n = fit ? ++seq : seq, sym = chartSymbol(), msg = $("chartMsg"), same = !fit && loadedChart?.sym === sym && loadedChart.frame === "10s", was1m = same && loadedChart.fallback;
     if (fit) { msg.hidden = false; msg.textContent = `Loading ${disp(sym)} 10s…`; }
     try {
-      const last = same && S.candles.length ? S.candles[S.candles.length - 1].time : 0;
+      const last = same && !was1m && S.candles.length ? S.candles[S.candles.length - 1].time : 0;
       const j = await api(`/api/ticks10?symbol=${encodeURIComponent(sym)}${last ? `&after=${last}` : ""}`);
       if (n !== seq || sym !== chartSymbol() || S.tf !== "10s") return;
       let minutes = same ? loadedChart.minutes : null, at = same ? loadedChart.minutesAt : 0;
-      if (j.ready && Date.now() - at > 60_000) { at = Date.now(); try { const h = await api(`/api/history?symbol=${encodeURIComponent(sym)}&range=1d&interval=1m&ext=1`); minutes = (h.candles || []).filter((x) => [x.high, x.low, x.close].every(Number.isFinite)); } catch {} if (n !== seq || S.tf !== "10s") return; }
+      if (Date.now() - at > 60_000) { at = Date.now(); try { const h = await api(`/api/history?symbol=${encodeURIComponent(sym)}&range=1d&interval=1m&ext=1`); minutes = (h.candles || []).filter((x) => [x.open, x.high, x.low, x.close].every(Number.isFinite)); } catch {} if (n !== seq || S.tf !== "10s") return; }
       const ts = main.timeScale(), edge = !fit && ts.scrollPosition() > -2;
-      S.candles = same ? TB.merge(S.candles, j.bars) : j.bars;
-      loadedChart = { sym, frame: "10s", usd: null, local: null, live: j, minutes, minutesAt: at };
+      // Too few ten-second bars yet (a quiet or closed market, or just opened): real one-minute candles, labelled as such,
+      // with the newest trades folded into the last one. Never ten-second bars made out of minutes.
+      const fallback = (!same || was1m) && j.bars.length < 6 && minutes?.length > 0;
+      if (fallback) { const m = [...minutes]; for (const b of j.bars) for (const p of [b.open, b.high, b.low, b.close]) TB.applyTick(m, { p, t: b.time * 1000 }, 60); S.candles = m; }
+      else S.candles = same && !was1m ? TB.merge(S.candles, j.bars) : j.bars;
+      if (was1m && !fallback) fit = true;
+      loadedChart = { sym, frame: "10s", usd: null, local: null, live: j, minutes, minutesAt: at, fallback };
       price.setData(seriesData(S.candles)); drawIndicators(); drawLines(); drawBotMarkers(); legend(null);
       if (fit) ts.setVisibleLogicalRange({ from: Math.max(0, S.candles.length - 120), to: Math.max(40, S.candles.length) + 6 }); else if (edge) ts.scrollToRealTime();
       msg.hidden = S.candles.length > 0;
-      if (!S.candles.length) msg.textContent = j.why || (j.connected ? `No live ${disp(sym)} trades yet. Ten-second candles start with the next one.` : "Connecting to the live trade feed…");
+      if (!S.candles.length) msg.textContent = j.why || (j.connected ? `${disp(sym)} hasn't traded since you opened it, and its one-minute history is unavailable. Candles start with the next trade.` : "Connecting to the live trade feed…");
     } catch (e) { if (n === seq && fit) { msg.hidden = false; msg.textContent = `Chart unavailable: ${e.message}`; } }
     finally { ticking = false; }
   }
