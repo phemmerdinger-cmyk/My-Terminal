@@ -1554,18 +1554,21 @@ if (!process.env.AP_TEST) setInterval(() => {
 function withLive(quotes) { const now = Date.now(); return Object.fromEntries(Object.entries(quotes).map(([s, q]) => { const t = live.last.get(s); return [s, t ? QSC.applyTrade(q, t, now) : q]; })); }
 
 const foreignSym = (s) => /\.[A-Z]{1,3}$/.test(s) || (s.startsWith("^") && !/^\^(GSPC|DJI|IXIC|RUT|VIX|NDX|NYA|TNX|TYX|FVX|IRX|SOX)$/.test(s)); // exchanges whose free prices arrive 15-20 minutes late
-function t10Add(sym, p, t, v) {
+const T1 = new Map(); // the same trades in one-second bars, about the last hour of them
+function t10Add(sym, p, t, v, side) {
   if (!T10.keep || !T10.keep.has(sym)) return;
+  for (const c of live.clients) if (c.owner && c.focus === sym) { (c.tape = c.tape || []).push({ p, t, v: v || 0, ...(side ? { side } : {}) }); if (c.tape.length > 60) c.tape.shift(); }
   let b = T10.books.get(sym); if (!b) { b = TB.create(); T10.books.set(sym, b); }
   // a delayed exchange's trades are real but late: they are recorded at the time they happened, and the chart says how late
   const now = Date.now(), late = foreignSym(sym) && now - t < 45 * 60_000; if (late) b.lateMin = Math.round((now - t) / 60_000);
   TB.add(b, { p, t, v }, late ? t : now);
+  let o = T1.get(sym); if (!o) { o = TB.create(1, 3600); T1.set(sym, o); } TB.add(o, { p, t, v }, late ? t : now);
 }
 async function t10Base() { try { T10.base = [...new Set(["SPY", "QQQ", ...Object.keys((await mtLoad()).positions).filter(YS.ok)])]; ys.held = [...new Set([...T10.base, ...await deskTraders.held().catch(() => [])])]; } catch {} syncSubs(); }
-function t10View(sym, after) {
+function t10View(sym, after, span = 10) {
   const crypto = isCrypto(sym), first = !T10.asked.has(sym); T10.asked.set(sym, Date.now()); if (first) syncSubs();
   const b = T10.books.get(sym), source = T10.src.get(sym) || (crypto ? "Coinbase" : "the live feed"), ready = typeof WebSocket !== "undefined";
-  return { symbol: sym, ready, connected: ys.open || (crypto ? cb.open : live.open), source, since: b ? b.since : null, delayMin: (b && b.lateMin) || 0, lastTrade: b && b.last ? b.last.t : null, feed: { finnhub: { open: live.open, tradeAt: live.providerTradeAt, error: live.error || null }, yahoo: { open: ys.open, tradeAt: ys.tradeAt } }, now: Date.now(), bars: TB.view(b, after),
+  return { symbol: sym, ready, connected: ys.open || (crypto ? cb.open : live.open), source, since: b ? b.since : null, delayMin: (b && b.lateMin) || 0, lastTrade: b && b.last ? b.last.t : null, feed: { finnhub: { open: live.open, tradeAt: live.providerTradeAt, error: live.error || null }, yahoo: { open: ys.open, tradeAt: ys.tradeAt } }, now: Date.now(), span, bars: TB.view(span === 1 ? T1.get(sym) : b, after),
     why: ready ? null : "This server can't open live price streams (it needs Node 22 or newer)." };
 }
 
@@ -1581,7 +1584,7 @@ function wanted() {
 }
 function syncSubs() {
   cbSync(); // crypto streams from Coinbase's free public feed, with or without a Finnhub key
-  T10.keep = new Set(t10Symbols()); for (const s of T10.books.keys()) if (!T10.keep.has(s)) { T10.books.delete(s); T10.src.delete(s); }
+  T10.keep = new Set(t10Symbols()); for (const s of T10.books.keys()) if (!T10.keep.has(s)) { T10.books.delete(s); T1.delete(s); T10.src.delete(s); }
   ysSync(); // everything, from Yahoo
   if (!live.open) return;
   const want = new Set([...wanted()].filter((s) => !(cb.products ? cb.products[s] : isCrypto(s))));
@@ -1645,7 +1648,7 @@ function connectCoinbase() {
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     const t = MDC.coinbaseTick(m); if (!t) return;
-    ysFinnhub.set(t.sym, Date.now()); T10.src.set(t.sym, "Coinbase"); t10Add(t.sym, t.p, t.t, +m.last_size || 0);
+    ysFinnhub.set(t.sym, Date.now()); T10.src.set(t.sym, "Coinbase"); t10Add(t.sym, t.p, t.t, +m.last_size || 0, m.side === "buy" || m.side === "sell" ? m.side : null);
     const prev = live.last.get(t.sym);
     if (!prev || t.t >= prev.t) { live.last.set(t.sym, { p: t.p, t: t.t }); live.dirty.add(t.sym); }
   };
@@ -1667,6 +1670,17 @@ setInterval(() => {
   }
 }, 500);
 if (!process.env.AP_TEST) { setTimeout(t10Base, 20_000).unref(); setInterval(t10Base, 60_000).unref(); }
+// The owner's open chart gets every single trade, ten times a second.
+setInterval(() => { for (const c of live.clients) if (c.tape && c.tape.length) { c.res.write(`event: tape\ndata: ${JSON.stringify({ s: c.focus, x: c.tape })}\n\n`); c.tape = []; } }, 100).unref();
+// Coinbase publishes its full order book for free, so for crypto the waiting buy and sell orders can be shown. No free
+// source has this for US stocks. Orders within 1.5% of the price, in 30 steps each side.
+async function depthOf(sym) {
+  if (!isCrypto(sym)) return { symbol: sym, available: false, why: "No free source publishes the order book for stocks." };
+  return cached(`depth:${sym}`, 5000, async () => {
+    const j = JSON.parse(await get(`https://api.exchange.coinbase.com/products/${encodeURIComponent(sym)}/book?level=2`, "application/json"));
+    return { symbol: sym, available: true, at: Date.now(), source: "Coinbase", ...require("./public/levels-core.js").depth(j.bids, j.asks) };
+  });
+}
 // Keep connections alive through proxies
 setInterval(() => { for (const c of live.clients) c.res.write(": ping\n\n"); }, 25_000);
 
@@ -2774,7 +2788,7 @@ async function mtTick() {
     const st = await mtLoad(), race = await racePeek();
     if (!st.firstTrade && !st.pending.length && !st.race && !race) return;
     const m = await apMarketOpen(), syms = [...new Set([...Object.keys(st.positions), ...st.pending.map((o) => o.sym)])];
-    const q = await mtNight(await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes));
+    const q = await mtNight(await mtUsd(withLive((await getQuotes([...syms, "^GSPC"])).quotes)));
     const joined = race && MYT.joinRace(st, race, { day: etParts(new Date(race.at)).day, value: MYT.value(st, Object.fromEntries(Object.keys(st.positions).filter((x) => q[x] && q[x].price > 0).map((x) => [x, q[x].price]))).value });
     if (joined) st.lastSaved = 0; // save right away
     const done = MYT.work(st, q, { now: Date.now(), open: mtOpenFn(m, q) });
@@ -2792,6 +2806,14 @@ if (DEPLOY.runJobs && /^https:\/\//.test(SELF_URL) && !process.env.AP_TEST) {
   setInterval(() => { if (DM.keepAwake(process.env)) fetch(selfUrl, { signal: AbortSignal.timeout(20_000) }).catch(() => {}); }, 9 * 60_000).unref();
 }
 if (DEPLOY.runJobs) setTimeout(() => { mtTick().catch((e) => diagErr("my", e)); setInterval(() => mtTick().catch((e) => diagErr("my", e)), 60e3); }, process.env.AP_TEST ? 4000 : 50_000);
+// Stops, targets and waiting orders are compared with every live trade (twice a second); the full check above then runs at
+// once with its usual rules (open session, fresh quote). The once-a-minute pass stays as the backstop.
+const MT_WATCH = { at: 0, busy: false };
+if (DEPLOY.runJobs) setInterval(() => {
+  const now = Date.now(); if (!MT || MT_WATCH.busy || now - MT_WATCH.at < 1500) return;
+  if (!MYT.due(MT, (s) => { const t = live.last.get(s); return t && now - t.t < 60_000 ? t.p : null; }, (s) => !foreignSym(s) && !/=X$/.test(s))) return;
+  MT_WATCH.at = now; MT_WATCH.busy = true; mtTick().catch((e) => diagErr("my", e)).finally(() => { MT_WATCH.busy = false; });
+}, 500).unref();
 async function mtView() {
   const st = await mtLoad(), syms = Object.keys(st.positions);
   let q = {}; try { q = await mtNight(await mtUsd(withLive((await getQuotes([...syms, "^GSPC"])).quotes))); } catch {}
@@ -2806,7 +2828,7 @@ async function mtView() {
   const rv = MYT.raceView(st); // S&P comparison window: the shared race start when joined (same S&P as the bots)
   return { startValue: rv.startValue, value: v.value, cash: st.cash, positions, pending: st.pending, trades: st.trades.slice(0, 300), equity: rv.equity, intraday: st.intraday, spx0: rv.spx0,
     race: st.race || null, lifetime: { startValue: st.start, spx0: st.spx0, firstTrade: st.firstTrade },
-    spxNow: q["^GSPC"] && q["^GSPC"].price > 0 ? q["^GSPC"].price : null, firstTrade: rv.since, marketOpen: !!m.open || us23().open, unpriced: v.missing, stats: MYT.stats(st),
+    spxNow: q["^GSPC"] && q["^GSPC"].price > 0 ? q["^GSPC"].price : null, firstTrade: rv.since, marketOpen: !!m.open || us23().open, unpriced: v.missing, stats: MYT.stats(st), practice: MYT.practice(st),
     buyingPower: MYT.buyingPower(st, pxMap), shortReserve: +MYT.shortReserve(st, pxMap).toFixed(2),
     rules: { cost: MYT.COST, start: MYT.START, maxQuoteAge: MYT.MAX_QUOTE_AGE, borrowYr: MYT.BORROW_YR, shortStop: MYT.SHORT_STOP }, durable: mtStore.durable };
 }
@@ -2815,7 +2837,7 @@ async function mtOrder(body) {
     const st = await mtLoad(), sym = String(body && body.sym || "").trim().toUpperCase(), m = await apMarketOpen();
     let fq = null, qs = {}; if (TICKER_RE.test(sym)) { try { const q0 = (await getQuotes([sym])).quotes[sym]; if (!q0 || q0.error) throw new Error("no quote");
       if (!MYT.fxTradable(INST.normalize({ symbol: sym, quoteType: q0.instrumentType, currency: q0.currency }), q0)) return { ok: false, error: `${sym.replace("=X", "")} is quoted in ${q0.currency}, so this US-dollar paper account can't value it correctly. Trade forex pairs quoted in dollars instead (EURUSD, GBPUSD, AUDUSD, NZDUSD, JPYUSD, CHFUSD, CADUSD…).` };
-      const q = (await mtNight(await mtUsd({ [sym]: q0 })))[sym]; qs[sym] = q; if (q.price > 0) fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0 }; } catch {} }
+      const q = (await mtNight(await mtUsd(withLive({ [sym]: q0 }))))[sym]; qs[sym] = q; if (q.price > 0) fq = { price: q.price, marketTime: q.marketTime, delayMin: q.delayMin || 0 }; } catch {} }
     const r = MYT.place(st, body || {}, { now: Date.now(), open: mtOpenFn(m, qs), quote: fq });
     if (r.ok) { if (r.filled) { try { await mtMark(st, (await getQuotes([...Object.keys(st.positions), "^GSPC"])).quotes); } catch {} } await mtStore.set("book", st); LB.t = 0; }
     return r;
@@ -5802,7 +5824,7 @@ async function handle(req, res) {
       if (u.pathname === "/api/mytrader/order" && req.method === "POST") { const b = await readBody(req, 4000).catch(() => null); if (!b) return send(res, 400, { error: "Bad order." }); try { const r = await mtOrder(b); return send(res, r.ok ? 200 : 400, r); } catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
       // stop loss / take profit on an open position (checked every My Trader tick against a fresh quote)
       if (u.pathname === "/api/mytrader/brackets" && req.method === "POST") { const b = await readBody(req, 4000).catch(() => null); if (!b) return send(res, 400, { error: "Bad request." });
-        try { const r = await mtLocked(async () => { const st = await mtLoad(), sym = String(b.sym || "").trim().toUpperCase(); let ref = null; if (TICKER_RE.test(sym)) { try { ref = (await quote(sym)).price; } catch {} }
+        try { const r = await mtLocked(async () => { const st = await mtLoad(), sym = String(b.sym || "").trim().toUpperCase(); let ref = null; if (TICKER_RE.test(sym)) { try { ref = (await mtNight(await mtUsd(withLive((await getQuotes([sym])).quotes))))[sym].price; } catch {} }
           const out = MYT.setBrackets(st, sym, { stop: b.stop, target: b.target }, ref); if (out.ok) await mtStore.set("book", st); return out; }); return send(res, r.ok ? 200 : 400, r); }
         catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
       if (u.pathname === "/api/mytrader/cancel" && req.method === "POST") { const b = await readBody(req, 4000).catch(() => null); try { const ok = await mtLocked(async () => { const st = await mtLoad(); const did = MYT.cancel(st, String(b && b.id || "")); if (did) await mtStore.set("book", st); return did; }); return send(res, ok ? 200 : 404, ok ? { ok: true } : { error: "No waiting order with that id." }); } catch (e) { return send(res, 502, { error: String(e.message || e) }); } }
@@ -5917,7 +5939,11 @@ async function handle(req, res) {
       if (u.pathname === "/api/ticks10" && req.method === "GET") { // owner-only (not in PUBLIC_API): ten-second bars from real trades
         const [s] = parseList(u.searchParams.get("symbol"), 1); if (!s) return send(res, 400, { error: "symbol required" });
         if (!YS.ok(s)) return send(res, 200, { symbol: s, ready: false, bars: [], why: "The live price feed doesn't carry this symbol." });
-        return send(res, 200, t10View(s, Number(u.searchParams.get("after")) || 0));
+        return send(res, 200, t10View(s, Number(u.searchParams.get("after")) || 0, u.searchParams.get("span") === "1" ? 1 : 10));
+      }
+      if (u.pathname === "/api/depth" && req.method === "GET") { // owner-only (not in PUBLIC_API)
+        const [s] = parseList(u.searchParams.get("symbol"), 1); if (!s) return send(res, 400, { error: "symbol required" });
+        try { return send(res, 200, await depthOf(s)); } catch { return send(res, 502, { error: "The order book is unavailable right now." }); }
       }
       if (u.pathname === "/api/stream") {
         if (typeof WebSocket === "undefined") return send(res, 404, { error: "streaming_off" }); // crypto streams without a key

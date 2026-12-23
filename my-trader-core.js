@@ -52,7 +52,14 @@ function validate(st, o) {
     if (queued) return { ok: false, error: `An order to close ${sym} is already waiting. Cancel it first.` };
     if (shares != null && shares > held + 1e-9) return { ok: false, error: `You only have ${r4(held)} shares of ${sym}.` };
   } else if (p && have !== OPENS[side]) return { ok: false, error: have === "long" ? `You own ${sym}. Sell it before shorting.` : `You're short ${sym}. Cover it before buying.` };
-  return { ok: true, order: { side, sym, shares, amount, all: closing && all, note: String(o.note || "").slice(0, 280) } };
+  // limit = "this price or better"; stop = "once it gets there". Both wait on the server until the market reaches them.
+  const type = String(o.type || "market").toLowerCase(), trigger = type === "market" ? null : +o.trigger;
+  if (!["market", "limit", "stop"].includes(type)) return { ok: false, error: "Choose a market, limit or stop order." };
+  if (trigger != null && !(trigger > 0)) return { ok: false, error: `Enter the price for your ${type} order.` };
+  const lv = (v) => (v == null || v === "" ? null : +v), stop = closing ? null : lv(o.stop), target = closing ? null : lv(o.target);
+  if (stop != null && !(stop > 0)) return { ok: false, error: "The stop loss must be a positive price." };
+  if (target != null && !(target > 0)) return { ok: false, error: "The take profit must be a positive price." };
+  return { ok: true, order: { side, sym, shares, amount, all: closing && all, note: String(o.note || "").slice(0, 280), ...(trigger != null ? { type, trigger } : {}), ...(stop != null ? { stop } : {}), ...(target != null ? { target } : {}) } };
 }
 // cash set aside for open shorts: their current value twice (proceeds + the same again of your own money)
 function shortReserve(st, px = {}) { let r = 0; for (const [s, p] of Object.entries(st.positions)) if (dirOf(p) === "short") r += 2 * p.shares * multOf(p) * (Number.isFinite(px[s]) && px[s] > 0 ? px[s] : p.cost); return r; }
@@ -82,12 +89,28 @@ function fill(st, ord, q, now, why = "") {
   st.cash = r2(st.cash + (side === "SELL" ? amt : -amt));
   return rec({ shares, amount: r2(amt), cost: r2(shares * m * q.price * COST), pnl: r2(pnl), pnlPct: r4(side === "SELL" ? px / p.cost - 1 : 1 - px / p.cost) });
 }
+// The stop / target typed on the ticket must sit on the right side of the price the order is expected to fill at.
+function badBrackets(ord, ref) {
+  if (!(ref > 0) || !OPENS[ord.side]) return null; const long = OPENS[ord.side] === "long";
+  if (ord.stop != null && (long ? ord.stop >= ref : ord.stop <= ref)) return `The stop loss must be ${long ? "below" : "above"} the price you ${long ? "buy" : "short"} at (about ${r4(ref)}).`;
+  if (ord.target != null && (long ? ord.target <= ref : ord.target >= ref)) return `The take profit must be ${long ? "above" : "below"} the price you ${long ? "buy" : "short"} at (about ${r4(ref)}).`;
+  return null;
+}
+// Has the market reached a waiting order? A limit also has to fill at its price or better after the modeled costs.
+function reached(ord, q) {
+  if (ord.trigger == null) return true; const pays = ord.side === "BUY" || ord.side === "COVER";
+  if (ord.type === "stop") return pays ? q.price >= ord.trigger : q.price <= ord.trigger;
+  const px = tickFill(instOf(ord.sym), q.price * (pays ? 1 + COST : 1 - COST), pays); return pays ? px <= ord.trigger + 1e-9 : px >= ord.trigger - 1e-9;
+}
+// a filled opening order puts its stop and target on the position in the same step
+function attach(st, ord) { const p = st.positions[ord.sym]; if (!p || !OPENS[ord.side]) return; if (ord.stop != null) p.stop = ord.stop; if (ord.target != null) p.target = ord.target; }
 // place: fills now when the market is open and the quote is fresh; otherwise waits for the first fresh quote after the order.
 function place(st, raw, { now = Date.now(), open = false, quote = null } = {}) {
   const v = validate(st, raw); if (!v.ok) return v;
   const ord = { ...v.order, id: "o" + (++st.seq), at: now }, isOpen = isOpenFor(open)(ord.sym);
-  if (isOpen && usable(quote, now)) { const t = fill(st, ord, quote, now); return t.error ? { ok: false, error: t.error } : { ok: true, filled: true, trade: t }; }
-  st.pending.push(ord); return { ok: true, filled: false, order: ord, why: isOpen ? "No fresh price right now; it fills at the next fresh quote." : "The market is closed; it fills at the first fresh price after the next open." };
+  const bad = badBrackets(ord, ord.trigger ?? (quote && quote.price)); if (bad) return { ok: false, error: bad };
+  if (isOpen && usable(quote, now) && reached(ord, quote)) { const t = fill(st, ord, quote, now); return t.error ? { ok: false, error: t.error } : (attach(st, ord), { ok: true, filled: true, trade: t }); }
+  st.pending.push(ord); return { ok: true, filled: false, order: ord, why: ord.trigger != null ? `Waiting for ${ord.sym} to reach ${ord.trigger}. The server watches it even with this page closed.` : isOpen ? "No fresh price right now; it fills at the next fresh quote." : "The market is closed; it fills at the first fresh price after the next open." };
 }
 // called every minute: fill waiting orders with quotes stamped after they were placed, each in its own market's session.
 // open: true/false for every symbol, or a function sym → whether that instrument's market is open now.
@@ -116,8 +139,9 @@ function work(st, quotes, { now = Date.now(), open = false } = {}) {
   }
   for (const o of st.pending) {
     const q = quotes[o.sym];
-    if (!isOpen(o.sym) || !usable(q, now, o.at)) { keep.push(o); continue; }
+    if (!isOpen(o.sym) || !usable(q, now, o.at) || !reached(o, q)) { keep.push(o); continue; }
     const t = fill(st, o, q, now);
+    if (!t.error) attach(st, o);
     if (t.error) st.trades.unshift({ id: ++st.seq, t: now, side: "REJECTED", sym: o.sym, note: t.error, placedAt: o.at });
     done.push({ order: o, result: t });
   }
@@ -205,4 +229,17 @@ function stats(st) {
   return { closed: closed.length, wins: w.length, winRate: closed.length ? w.length / closed.length : null, realized: r2(gw - gl), profitFactor: gl > 0 ? r2(gw / gl) : null,
     costs: r2(st.trades.reduce((a, t) => a + (t.cost || 0), 0)), borrow: r2(st.borrowPaid || 0), fills: st.trades.filter((t) => SIDES.includes(t.side)).length };
 }
-module.exports = { quoteCcy, toUsd, fxTradable, setBrackets, tickFill, multOf, START, COST, MAX_QUOTE_AGE, BORROW_YR, SHORT_STOP, SIDES, fresh, usable, validate, place, work, cancel, value, mark, joinRace, raceView, stats, borrow, buyingPower, shortReserve };
+// Is anything waiting on the price it has right now? Lets the server look the moment a trade prints instead of once a minute.
+function due(st, priceOf, isDollar = () => true) {
+  for (const [sym, p] of Object.entries(st.positions)) { if ((p.stop == null && p.target == null) || !isDollar(sym)) continue; const x = priceOf(sym); if (!(x > 0)) continue; const long = dirOf(p) === "long";
+    if ((p.stop != null && (long ? x <= p.stop : x >= p.stop)) || (p.target != null && (long ? x >= p.target : x <= p.target))) return sym; }
+  for (const o of st.pending) { const x = isDollar(o.sym) ? priceOf(o.sym) : null; if (x > 0 && reached(o, { price: x })) return o.sym; }
+  return null;
+}
+// Where a trader's results come from, in R (1R = what the stop risked). Trades without a stop have no R.
+function practice(st) {
+  const c = st.trades.filter((t) => CLOSES[t.side] && Number.isFinite(t.pnl)), w = c.filter((t) => t.pnl > 0), l = c.filter((t) => t.pnl <= 0), avg = (a) => (a.length ? r2(a.reduce((x, t) => x + t.pnl, 0) / a.length) : null);
+  return { closed: c.length, avgWin: avg(w), avgLoss: avg(l), perTrade: avg(c), best: c.length ? r2(Math.max(...c.map((t) => t.pnl))) : null, worst: c.length ? r2(Math.min(...c.map((t) => t.pnl))) : null,
+    stops: c.filter((t) => /^Stop loss/.test(t.auto || "")).length, targets: c.filter((t) => /^Take profit/.test(t.auto || "")).length, byHand: c.filter((t) => !t.auto).length };
+}
+module.exports = { due, practice, reached, quoteCcy, toUsd, fxTradable, setBrackets, tickFill, multOf, START, COST, MAX_QUOTE_AGE, BORROW_YR, SHORT_STOP, SIDES, fresh, usable, validate, place, work, cancel, value, mark, joinRace, raceView, stats, borrow, buyingPower, shortReserve };

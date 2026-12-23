@@ -30,7 +30,9 @@
 | `public/trade.html` / `trade.js` / `trade.css` / `trade-core.js` | Trade Desk (`/trade`, owner-only): chart, markets, order ticket and account panel use the same `/api/mytrader*` account. Layout in MDDesk `prefs.trade`. The Market Desk header opens Trade Desk. The left rail requests strategy checks through `/api/trade/bot/run` and uses the owner-only `/api/trade/bot/live` snapshot to show paper fills on the chart and bot decisions in a separate panel |
 | `coach-core.js` | Coach agent rules: chart read, trade-journal review, −20% stress + hedge. Server `/api/coach` (coachView in server.js); Bot HQ Coach desk; Research → Why chart-read card (teamwork.js) |
 | `yahoo-stream-core.js` | Decoder for Yahoo's live price stream; the socket lives in server.js (`ys`) beside Finnhub (`live`) and Coinbase (`cb`) |
-| `tick-bars-core.js` | Ten-second bars and resistance/support levels, shared by server.js (`/api/ticks10`) and `trade.js` |
+| `tick-bars-core.js` | One- and ten-second bars, shared by server.js (`/api/ticks10?span=`) and `trade.js` |
+| `levels-core.js` | `MDLevels`: support/resistance zones, volume by price, level breaks, suggested stop/target, buy/sell pressure (`trade.js`) |
+| `trade-overlay.js` | Draws the zones and the draggable entry/stop/target/order lines over the Trade Desk chart |
 | `hq.html` / `hq.js` / `hq-core.js` (desk screens and walls: root `hq-screens-core.js` via `/api/hq/screens`) | Bot HQ, a separate site: desk port 3001 or `MODE=hq` service (`handleHq` in server.js); overview, every bot in depth, agent room, spider, risk & costs |
 | `teamwork.js` | Morning brief pop-up (once a day + ☀ top-bar button) + Research "Why (bots)" card; lazy group `team` |
 | `lazy-core.js` | `MDLazyCore.GROUPS` (quant / studio / web / team script lists) + `createLoader`; `window.MDLazy` in index.html loads a group when `setTab` opens a tool |

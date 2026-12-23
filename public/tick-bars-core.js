@@ -7,7 +7,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
   const SPAN = 10, KEEP = 4320, JUMP = 0.02; // 12 hours of continuous trading; a lone print 2% away waits for a second one
-  const create = () => ({ bars: [], since: null, last: null, odd: null });
+  const create = (span = SPAN, keep = KEEP) => ({ bars: [], since: null, last: null, odd: null, span, keep }); // span: seconds per bar
 
   // trade: { p, t (ms), v }. Returns true when it changed a bar.
   function add(book, { p, t, v } = {}, now = Date.now()) {
@@ -19,8 +19,8 @@
     book.odd = null;
     if (book.since == null) book.since = t;
     if (!book.last || t >= book.last.t) book.last = { p, t };
-    const time = Math.floor(t / 1000 / SPAN) * SPAN, end = book.bars[book.bars.length - 1];
-    if (!end || time > end.time) { book.bars.push({ time, open: p, high: p, low: p, close: p, volume: vol, n: 1, a: t, z: t }); if (book.bars.length > KEEP) book.bars.shift(); return true; }
+    const time = Math.floor(t / 1000 / (book.span || SPAN)) * (book.span || SPAN), end = book.bars[book.bars.length - 1];
+    if (!end || time > end.time) { book.bars.push({ time, open: p, high: p, low: p, close: p, volume: vol, n: 1, a: t, z: t }); if (book.bars.length > (book.keep || KEEP)) book.bars.shift(); return true; }
     let b = null; for (let i = book.bars.length - 1; i >= 0 && book.bars[i].time >= time; i--) if (book.bars[i].time === time) b = book.bars[i];
     if (!b) return false; // a late trade for a slot already passed over
     b.high = Math.max(b.high, p); b.low = Math.min(b.low, p); b.volume += vol; b.n++;

@@ -33,3 +33,7 @@ test("live gate: single bad trades are dropped, a real move passes once three tr
   assert.ok(!g.accept("SPY", 690, 10000)); assert.ok(!g.accept("SPY", 690, 10100)); assert.ok(!g.accept("SPY", 690.2, 10200)); assert.ok(g.accept("SPY", 690.1, 12500));
   assert.ok(g.accept("QQQ", 500, 0)); assert.ok(g.accept("QQQ", 540, 31 * 60e3)); assert.equal(g.stats().dropped, 5);
 });
+test("a lone long wick on no reported volume is trimmed; one with volume stays", () => {
+  const a = flat(12).map((b, i) => ({ ...b, open: b.open + (i % 3) * 0.1, high: b.high + 0.2 })); a[6] = { ...a[6], high: 731.6 };
+  assert.ok(B.cleanBars(a)[6].high < 730.5); a[6].volume = 5000; assert.equal(B.cleanBars(a)[6].high, 731.6);
+});

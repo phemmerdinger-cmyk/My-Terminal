@@ -279,3 +279,58 @@ body:has(>.td.bot-workspace:not(.full)){height:auto;overflow:visible}
 .chk{list-style:none;margin:8px 0;padding:0;display:grid;gap:5px}.chk li{padding:7px 9px;border:1px solid #2a2a2a;border-left:3px solid #6a6a6a;border-radius:4px;font-size:12px;line-height:1.45;color:#d8d8d8}
 .chk .med{border-left-color:#ff991f}.chk .high{border-left-color:#ff5c5c}.chk .ok{border-left-color:#21c37a}
 @media (max-width:560px){.legend .meta{display:none}}
+
+/* chart overlay, live strip, trade tape (2026-12-22) */
+.cmain{position:relative}
+.ov-canvas{position:absolute;left:0;top:0;z-index:3;pointer-events:none}
+.ov-lines{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:hidden}
+.ov-line{position:absolute;left:0;height:0;border-top:1.5px solid var(--c,#999);--c:#b9b5af}
+.ov-line.k-stop{--c:var(--down)}.ov-line.k-target{--c:var(--up)}.ov-line.k-plan,.ov-line.k-order{--c:var(--amber)}.ov-line.dashed,.ov-line.k-order{border-top-style:dashed}
+.ov-line[data-off=up],.ov-line[data-off=down]{border-top-color:transparent}
+.ov-line.drag{pointer-events:auto;cursor:ns-resize;touch-action:none}.ov-line.drag::before{content:"";position:absolute;inset:-7px 0}
+.ov-chip{position:absolute;left:8px;top:-10px;height:19px;display:flex;align-items:center;gap:7px;padding:0 8px;background:var(--c);color:#080808;border-radius:4px;font:700 11px var(--mono);white-space:nowrap}
+.ov-line.k-stop .ov-chip{color:#fff;background:#c93a3a}.ov-chip b{font:800 10px system-ui,sans-serif;letter-spacing:.03em}
+.ov-line.drag .ov-chip::after{content:"⇕";font-size:12px;opacity:.75}.ov-line[data-off=up] .ov-chip::before{content:"▲"}.ov-line[data-off=down] .ov-chip::before{content:"▼"}
+.ov-line.moving{border-top-width:2px}
+.zoom{position:absolute;right:76px;bottom:38px;z-index:7;display:flex;gap:4px}
+.zoom button{height:28px;min-width:30px;padding:0 8px;border-radius:6px;border:1px solid var(--line2);background:#151515e6;color:var(--text);font-weight:700}.zoom button:hover{border-color:var(--orange);color:var(--orange)}
+.strip{display:flex;align-items:center;gap:20px;min-height:50px;padding:5px 12px;border-bottom:1px solid var(--line);overflow:hidden}
+.st{display:flex;flex-direction:column;white-space:nowrap}.st small{color:var(--dim);font-size:11px}.st b{font:700 14px var(--mono)}.st em{font:600 11px var(--mono);font-style:normal;color:var(--dim)}
+.st em.up{color:var(--up)}.st em.down{color:var(--down)}
+.st.big{min-width:104px}.st.big b{font-size:21px;line-height:1.15;border-radius:4px}
+.st.say{white-space:normal;flex:1;min-width:150px;font-size:12.5px;color:#c9c5bf;line-height:1.4}.st.say b{font-size:12.5px}
+.pbar{width:96px;height:7px;border-radius:4px;background:var(--down);overflow:hidden;margin:3px 0 2px}.pbar i{display:block;height:100%;background:var(--up);transition:width .3s}
+.lnk{background:none;border:0;padding:0;color:var(--orange);font-weight:700;text-decoration:underline}
+@keyframes fu{from{background:#21c37a66}}@keyframes fd{from{background:#ff5c5c66}}.flash-up{animation:fu .7s}.flash-down{animation:fd .7s}
+@media (prefers-reduced-motion:reduce){.flash-up,.flash-down{animation:none}.pbar i{transition:none}}
+.cwrap{flex:1;display:flex;min-height:0}.cwrap .chart{min-width:0}
+.tape{width:172px;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}.tape h3{margin:0;padding:7px 9px;font-size:11.5px;color:var(--dim);border-bottom:1px solid var(--line)}
+#tapeRows{flex:1;overflow-y:auto;scrollbar-width:thin;font:11.5px var(--mono)}#tapeRows div{display:grid;grid-template-columns:1fr auto;gap:0 6px;padding:2px 9px;color:var(--dim)}#tapeRows b{font-weight:600;color:var(--text)}#tapeRows .up b{color:var(--up)}#tapeRows .down b{color:var(--down)}#tapeRows time{grid-column:1/-1;font-size:10px;color:var(--dim2);display:none}#tapeRows p{padding:8px 9px;margin:0;font-family:system-ui,sans-serif}
+.guide{position:absolute;left:12px;bottom:40px;z-index:8;width:min(400px,calc(100% - 24px));background:#141414f5;border:1px solid var(--orange);border-radius:8px;padding:10px 14px;line-height:1.45}
+.gh{display:flex;justify-content:space-between;align-items:center}.gh b{font-size:14px}.gh button{background:none;border:0;color:var(--dim);font-size:15px;padding:4px}.guide ol{margin:6px 0 2px;padding-left:18px}.guide li{margin:3px 0;color:#c9c5bf}.guide li b{color:var(--text)}
+.side em{display:block;font-style:normal;font-size:11px;color:var(--dim);margin-top:1px}
+.qrow{display:flex;gap:6px;align-items:center}.qrow input{flex:1;min-width:0;height:34px;font-size:15px}.qrow .seg{flex:1.5}.qrow .seg button{height:34px}.qrow.trig{margin-top:5px}.qrow.trig small{flex:1.5;color:var(--dim);line-height:1.35}
+.seg button{white-space:nowrap}
+.chips{display:flex;gap:4px;margin-top:3px}.chips button{flex:1;height:25px;border-radius:13px;border:1px solid var(--line2);background:none;color:#c9c5bf;font:600 11.5px var(--mono)}.chips button:hover{border-color:var(--orange);color:var(--orange)}
+.oc{display:flex;gap:3px}.oc>div{padding:6px 10px;border-radius:6px;min-width:0}.oc small{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.oc b{font:700 16px var(--mono)}.oc .l{background:#331313;color:#ff9b9b}.oc .w{background:#0e2b1c;color:#6fe0ab}.oc .none b{font-size:12.5px;font-family:inherit}
+.rr{margin:5px 0 0;color:#c9c5bf;line-height:1.45}.warnline{margin:0;color:var(--down);font-weight:600}
+.note summary{cursor:pointer;color:var(--dim)}.note input{width:100%;height:32px;margin-top:6px;background:#000;border:1px solid var(--line2);border-radius:6px;padding:0 9px}.note small{color:var(--dim)}
+.acts.one{display:flex}.acts.one .act{flex:1;height:42px;font-size:14.5px}.acts.one #oBack{flex:.4}
+.act.go.buy{color:#04150c}.oneclick{display:flex;gap:7px;align-items:center;color:var(--dim);cursor:pointer}.oneclick input{accent-color:var(--orange)}
+.tips{margin:0;padding:10px 12px 12px 28px;line-height:1.6;color:#c9c5bf}
+.mstat.night{color:var(--amber)}
+@media (width > 1100px){
+  .td:not(.bot-workspace,.full){grid-template-areas:"rail chart order" "rail chart markets" "rail acct acct";grid-template-columns:48px minmax(0,1fr) 380px}
+  .td.no-markets:not(.bot-workspace,.full){grid-template-areas:"rail chart order" "rail chart order" "rail acct acct"}
+  .td.no-order:not(.bot-workspace,.full){grid-template-areas:"rail chart markets" "rail chart markets" "rail acct acct"}
+  .td.roomy:not(.full,.bot-workspace){grid-template-rows:minmax(590px,68vh) minmax(210px,24vh) minmax(260px,36vh)}
+  .td.roomy.no-account:not(.full,.bot-workspace){grid-template-rows:minmax(590px,68vh) minmax(210px,24vh) 0}
+}
+@media (max-width:1300px){.tape{width:128px}#tapeRows div{padding:2px 7px}}
+@media (max-width:1100px){.td:not(.bot-workspace,.full){grid-template-areas:"rail chart" "rail order" "rail markets" "rail acct"}}
+@media (max-width:760px){.tape{display:none}.strip{flex-wrap:wrap;gap:6px 16px}.st.say{flex-basis:100%}.st.push{display:none}.zoom button{height:36px;min-width:38px}.tbar .ctype,.tbar .sep{display:none}}
+.td.full .tape{display:flex}
+.st.say{display:block}
+.brk .val{height:20px;border:0;background:none;padding:0 2px}.brk{gap:4px 6px}
+@media (max-width:760px){.ov-chip{height:17px;top:-9px;padding:0 5px;gap:5px;font-size:9.5px}.ov-chip b{font-size:8.5px}.cwrap .chart{min-height:430px}.zoom{right:70px}}
+@media (max-width:760px){.td.roomy:not(.full,.bot-workspace),.td:not(.full,.bot-workspace){grid-template-rows:660px auto auto auto}}

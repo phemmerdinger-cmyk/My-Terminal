@@ -9,6 +9,7 @@
 
   // timeframe button → /api/history range + interval (enough bars for the 50-period average where possible)
   const TIMEFRAMES = Object.freeze({
+    "1s": { range: "1d", interval: "1s", intraday: true, live: true, span: 1 },
     "10s": { range: "1d", interval: "10s", intraday: true, live: true }, // from /api/ticks10, not the history feed
     "1m": { range: "1d", interval: "1m", intraday: true },
     "5m": { range: "5d", interval: "5m", intraday: true },

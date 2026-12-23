@@ -3,6 +3,13 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Trade Desk rebuilt for practice (2026-12-22, owner request)
+- **Levels** (`public/levels-core.js`): shaded support and resistance zones from today's minutes, five days and six months, with how often the price turned there, plus yesterday's and today's high/low/close. A turn counts only if the price then left by two typical bars. Volume by price is optional. Crypto shows real waiting orders from Coinbase (`GET /api/depth`); no free source has that for stocks and the site says so.
+- **Speed:** one-second candles, drawn trade by trade from `event: tape` on `/api/stream` (every 100 ms, owner's open symbol only), a live trade list and a last-minute buying share. For stocks that share is inferred from price direction.
+- **Lines on the chart** (`public/trade-overlay.js`): entry, stop, target and waiting orders with dollars; drag to move, off-screen ones wait at the edge. The wheel zooms at the pointer; + − 0 keys and buttons.
+- **Ticket:** dollars by default, stop and target filled in from the levels until edited, limit and breakout orders, win/loss after costs, optional one-click. Stop and target are attached on the server with the fill, also for waiting orders.
+- Stops, targets and waiting orders are checked on live prices twice a second (was once a minute) with the page closed. "My progress" tab shows average win and loss and what to fix.
+
 ### Audit fixes: false prices, loading totals, SEC contact, shock betas (2026-12-22, owner request)
 - **False after-hours prints** (`bad-print-core.js`): Yahoo mixes late-reported trades into extended-hours bars and its stream (SPY $690.85 while trading at $729). Bars must agree with their neighbours, live trades with the last accepted one (three agreeing trades confirm a real jump), before any chart, quote or bot sees them. Regular-session bars are untouched. Nothing is invented: a bar keeps only its own believable prices.
 - **My Portfolio** shows a dash while prices load; gains compare only holdings that have a price.

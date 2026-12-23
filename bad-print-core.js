@@ -12,13 +12,16 @@ function cleanBars(bars, { keys = ["open", "high", "low", "close"], check = () =
   const [O, H, L, C] = keys, list = bars || [], closes = list.map((b) => b[C]), out = [];
   const moves = []; for (let i = 1; i < closes.length; i++) if (pos(closes[i]) && pos(closes[i - 1])) moves.push(Math.abs(closes[i] / closes[i - 1] - 1));
   let prevOk = null; // the last close that was accepted: a confirmed move counts at once
+  const wick = 3 * (median(list.filter(check).map((b) => b[H] - b[L]).filter((x) => x > 0)) || 0); // a lone wick far longer than the bars around it, on no reported volume
   const lim = Math.min(0.05, Math.max(tol, 6 * (median(moves) || 0)));
   for (let i = 0; i < list.length; i++) {
     const b = list[i]; if (!check(b)) { out.push(b); prevOk = b[C]; continue; }
     const before = closes.slice(Math.max(0, i - AROUND), i).filter(pos), after = closes.slice(i + 1, i + 1 + AROUND).filter(pos);
     if (before.length + after.length < 3) { out.push(b); continue; } // too little to judge by
     const refs = [before.length ? median(before) : null, after.length ? median(after) : null, prevOk].filter(pos);
-    const lo = Math.min(...refs) * (1 - lim), hi = Math.max(...refs) * (1 + lim), ok = (p) => pos(p) && p >= lo && p <= hi;
+    const near = list.slice(Math.max(0, i - 2), i).concat(list.slice(i + 1, i + 3)), room = Math.max(wick, Math.max(...refs) * 0.0015);
+    const hiN = Math.max(...near.map((x) => Math.max(x[O], x[C])), b[C]), loN = Math.min(...near.map((x) => Math.min(x[O], x[C])), b[C]);
+    const lo = Math.max(Math.min(...refs) * (1 - lim), wick > 0 && near.length >= 3 && !(b.volume > 0 || b.v > 0) ? loN - room : 0), hi = Math.min(Math.max(...refs) * (1 + lim), wick > 0 && near.length >= 3 && !(b.volume > 0 || b.v > 0) ? hiN + room : Infinity), ok = (p) => pos(p) && p >= lo && p <= hi;
     if (ok(b[O]) && ok(b[H]) && ok(b[L]) && ok(b[C])) { out.push(b); prevOk = b[C]; continue; }
     const good = [b[O], b[H], b[L], b[C]].filter(ok); if (!good.length) continue; // nothing believable yet: a real move is confirmed by the next bar
     const c = ok(b[C]) ? b[C] : ok(b[O]) ? b[O] : good[0], o = ok(b[O]) ? b[O] : c;

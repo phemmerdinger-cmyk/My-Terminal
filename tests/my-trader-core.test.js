@@ -227,3 +227,28 @@ test("foreign-currency quotes become US dollars before any fill; pence are divid
   assert.equal(M.fxTradable({ assetClass: "forex" }, { currency: "USD" }), true);
   assert.equal(M.fxTradable({ assetClass: "stock" }, { currency: "JPY" }), true, "stocks are converted instead");
 });
+
+test("queued and limit orders keep their stop and target, and a limit never fills worse than its price", () => {
+  const M = require("../my-trader-core.js"), t0 = 1_800_000_000_000, q = (price, dt = 0) => ({ price, marketTime: t0 + dt });
+  let st = M.fresh(t0), r = M.place(st, { side: "BUY", sym: "SPY", shares: 2, stop: 95, target: 110 }, { now: t0, open: false, quote: q(100) });
+  assert.equal(r.filled, false); M.work(st, { SPY: q(100, 60e3) }, { now: t0 + 61e3, open: true });
+  assert.equal(st.positions.SPY.stop, 95); assert.equal(st.positions.SPY.target, 110);
+  st = M.fresh(t0); r = M.place(st, { side: "BUY", sym: "SPY", shares: 2, type: "limit", trigger: 98, stop: 95 }, { now: t0, open: true, quote: q(100) });
+  assert.equal(r.filled, false); M.work(st, { SPY: q(98, 1e3) }, { now: t0 + 2e3, open: true }); assert.equal(st.pending.length, 1, "98 plus costs is above the limit");
+  M.work(st, { SPY: q(97.9, 3e3) }, { now: t0 + 4e3, open: true }); assert.equal(st.pending.length, 0); assert.ok(st.trades[0].price <= 98); assert.equal(st.positions.SPY.stop, 95);
+  st = M.fresh(t0); M.place(st, { side: "BUY", sym: "SPY", shares: 1, type: "stop", trigger: 102 }, { now: t0, open: true, quote: q(100) });
+  M.work(st, { SPY: q(101, 1e3) }, { now: t0 + 2e3, open: true }); assert.equal(st.pending.length, 1); M.work(st, { SPY: q(102.5, 3e3) }, { now: t0 + 4e3, open: true }); assert.equal(st.positions.SPY.shares, 1);
+});
+test("a stop on the wrong side is refused before anything fills; practice numbers count how trades ended", () => {
+  const M = require("../my-trader-core.js"), t0 = 1_800_000_000_000, st = M.fresh(t0), q = (price, dt = 0) => ({ price, marketTime: t0 + dt });
+  assert.match(M.place(st, { side: "BUY", sym: "SPY", shares: 1, stop: 101 }, { now: t0, open: true, quote: q(100) }).error, /below/); assert.deepEqual(st.positions, {});
+  assert.match(M.place(st, { side: "SHORT", sym: "SPY", shares: 1, target: 101 }, { now: t0, open: true, quote: q(100) }).error, /below/);
+  assert.match(M.place(st, { side: "BUY", sym: "SPY", shares: 1, type: "limit" }, { now: t0, open: true, quote: q(100) }).error, /price for your limit/);
+  M.place(st, { side: "BUY", sym: "SPY", shares: 1, stop: 95 }, { now: t0, open: true, quote: q(100) }); M.work(st, { SPY: q(94, 1e3) }, { now: t0 + 2e3, open: true });
+  const p = M.practice(st); assert.equal(p.closed, 1); assert.equal(p.stops, 1); assert.ok(p.avgLoss < 0); assert.equal(p.avgWin, null);
+});
+test("due: names the symbol whose stop, target or waiting order the live price has reached", () => {
+  const M = require("../my-trader-core.js"), st = M.fresh(1); st.positions.SPY = { shares: 1, cost: 100, stop: 95, target: 110 };
+  assert.equal(M.due(st, () => 100), null); assert.equal(M.due(st, () => 95), "SPY"); assert.equal(M.due(st, () => 111), "SPY"); assert.equal(M.due(st, () => null), null);
+  st.pending.push({ side: "BUY", sym: "QQQ", type: "limit", trigger: 50 }); assert.equal(M.due(st, (s) => (s === "QQQ" ? 49 : 100)), "QQQ");
+});
