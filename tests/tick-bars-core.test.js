@@ -35,3 +35,7 @@ test("resistance: needs later bars to confirm a high, and enough bars", () => {
   const c = wave(40, (i) => 100 + i * 0.1); assert.deepEqual(B.levels(c).resistance, [], "a straight rise has no turning point");
   assert.deepEqual(B.levels(c.slice(0, 5)).resistance, []); assert.deepEqual(B.levels([]).resistance, []);
 });
+test("ordinary candles: a live trade moves the newest candle or starts the next on the chart's own grid", () => {
+  const c = [{ time: 1800, open: 1, high: 2, low: 1, close: 1.5, volume: 9 }]; assert.equal(B.applyTick(c, { p: 3, t: 1900e3 }, 3600).high, 3); assert.equal(c[0].volume, 9); assert.equal(c.length, 1);
+  assert.equal(B.applyTick(c, { p: 4, t: 5500e3 }, 3600).time, 5400); assert.equal(c.length, 2); assert.equal(B.applyTick(c, { p: 4, t: 100e3 }, 3600), null);
+});

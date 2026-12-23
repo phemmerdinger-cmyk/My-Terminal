@@ -149,3 +149,7 @@ test("pre-trade facts: size, stop, earnings and overlap, with gaps named instead
   assert.match(T.preTrade({ sym: "X", orderValue: 1000, equity: 30000, stop: 9, earnings: undefined, today: "2026-12-22" })[0].text, /Couldn't check/);
   const c = (k) => Array.from({ length: 60 }, (_, i) => ({ time: 1.79e9 + i * 86400, close: 100 + k * Math.sin(i) })); assert.ok(T.correlation(c(1), c(2)) > 0.99); assert.equal(T.correlation(c(1).slice(0, 20), c(2)), null);
 });
+test("live account: positions re-value at live prices, cash and unpriced positions stay put", () => {
+  const a = { value: 10000, positions: [{ sym: "A", dir: "long", shares: 10, cost: 100, price: 110, pnl: 100, value: 1100, priced: true }, { sym: "S", dir: "short", shares: 5, cost: 50, price: 50, pnl: 0, value: 250, priced: true }, { sym: "X", dir: "long", shares: 1, cost: 1, price: null, priced: false }] };
+  const n = T.markLive(a, { A: 112, S: 48, X: 9 }); assert.equal(n.positions[0].pnl, 120); assert.equal(n.positions[1].pnl, 10); assert.equal(n.value, 10030); assert.equal(n.positions[2].price, null); assert.equal(T.markLive(a, { A: 110 }), a);
+});

@@ -58,13 +58,15 @@
   // ---------------------------------------------------------------- data
   async function loadBots() {
     const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor", "hq/desk-work", "desk-traders?desk=swing&full=1", "desk-traders?desk=day&full=1", "desk-traders?desk=quant&full=1", "robinhood", "mytrader", "hq/flow"];
-    const res = await Promise.allSettled(names.map((n) => get("/api/" + n)));
+    // what moves with prices is asked for every 10 seconds, the rest every 30
+    const fast = new Set([0, 1, 2, 11, 12, 13, 14, 15]), all = !D.loadedAt || Date.now() - (D.fullAt || 0) > 28_000; if (all) D.fullAt = Date.now();
+    const res = await Promise.allSettled(names.map((n, i) => (all || fast.has(i) ? get("/api/" + n) : Promise.reject({ skip: true }))));
     // a request that fails (e.g. while the public server restarts after an update) keeps the last good answer
     const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor", "work", "dSwing", "dDay", "dQuant", "rh", "my", "flow"], prev = D.raw || {};
     const v = (i) => (res[i].status === "fulfilled" ? res[i].value : prev[keys[i]] || null);
-    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: res[10].status === "fulfilled" ? res[10].value : null, dSwing: v(11), dDay: v(12), dQuant: v(13), rh: v(14), my: v(15), flow: v(16) };
+    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: v(10), dSwing: v(11), dDay: v(12), dQuant: v(13), rh: v(14), my: v(15), flow: v(16) };
     D.failed = [[0, "Swing bot"], [1, "Day trader"], [2, "Quant trader"], [11, "swing desk"], [12, "day desk"], [13, "quant desk"]].filter(([i]) => res[i].status === "rejected").map(([, n]) => n); D.loadedAt = Date.now();
-    const bad = res.filter((r) => r.status === "rejected");
+    const bad = res.filter((r) => r.status === "rejected" && !r.reason?.skip);
     $("errBox").innerHTML = bad.length === names.length ? `<div class="err">Bot HQ can't reach the bots (${h(bad[0].reason && bad[0].reason.message)}). Keep Market Desk running, or sign in.</div>` : "";
     D.bots = [C.fromMain("swing", D.raw.swing), C.fromMain("day", D.raw.day), C.fromMain("quant", D.raw.quant), ...C.fromDesk("swing", D.raw.dSwing), ...C.fromDesk("day", D.raw.dDay), ...C.fromDesk("quant", D.raw.dQuant), ...C.fromLab(D.raw.lab)].filter(Boolean);
     render();
@@ -1015,6 +1017,6 @@
   $("homeBtn").onclick = () => { G.open = false; show("board"); };
   $("toGlobe").onclick = () => show("board");
   const start = location.hash.slice(1); if (/^bot\/[a-z]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["board", "globe", "overview", "lab", "research", "strategies", "rules", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("board");
-  loadBots(); loadSpider(); loadCoach(); loadPm(); loadGh(); setInterval(loadCoach, 10 * 60_000); setInterval(loadBots, 30_000); setInterval(loadSpider, 5_000); setInterval(loadFlow, 1_000); // live research stream: new arrivals and results light the globe about every second
+  loadBots(); loadSpider(); loadCoach(); loadPm(); loadGh(); setInterval(loadCoach, 10 * 60_000); setInterval(() => { if (!document.hidden) loadBots(); }, 10_000); setInterval(loadSpider, 5_000); setInterval(loadFlow, 1_000); // live research stream: new arrivals and results light the globe about every second
   requestAnimationFrame(frame);
 })();

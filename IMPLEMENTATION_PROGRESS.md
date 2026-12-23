@@ -3,6 +3,13 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Live prices (2026-12-22, owner's request)
+- `yahoo-stream-core.js` decodes Yahoo's free live stream (stocks, ETFs, indexes, futures, currencies, crypto; pre-market and after-hours too). Format confirmed on real messages, which are the test fixtures. It joins Finnhub and Coinbase in the shared live-price map; the newest trade wins. Unofficial feed: it can change without notice, and the 15-second quotes remain underneath.
+- Trade Desk: prices, newest candle, position P&L and the 10s chart update about once a second. The chart shows how long ago the last trade was. Main site: the same stream, now with indexes, sectors and extended hours. Bot HQ and desk cards: every 10 seconds.
+- Every symbol the owner opens on Trade Desk keeps recording ten-second bars (up to 40 symbols, 12 hours of bars, 24 hours after last viewed) and overnight Robinhood prints. Charts include extended hours by default.
+- After-hours trades move the pre-market/after-hours line, never the regular close. Bots still decide on finished minutes.
+- Robinhood (owner's login): every 5 seconds around the clock while the owner has a page open, overnight always. Pushed only to the owner's screens. Failing logins back off instead of retrying constantly.
+
 ### Stale S&P close and quiet stock stream (2026-12-22)
 - Yahoo served the previous session's ^GSPC close as the current price after hours, so every "vs the S&P" figure dropped today's move. `staleMeta` (market-data-core.js) uses today's own bars when they are newer than the quote.
 - `/api/ticks10` reports what the Finnhub socket is doing. After hours on 2026-12-22 it was connected but sent no stock trades; pre-market trades had arrived at 7:19 AM that day.

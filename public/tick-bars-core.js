@@ -6,7 +6,7 @@
   if (typeof module === "object" && module.exports) module.exports = api; else root.MDTickBars = api;
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
-  const SPAN = 10, KEEP = 2160, JUMP = 0.02; // 6 hours of continuous trading; a lone print 2% away waits for a second one
+  const SPAN = 10, KEEP = 4320, JUMP = 0.02; // 12 hours of continuous trading; a lone print 2% away waits for a second one
   const create = () => ({ bars: [], since: null, last: null, odd: null });
 
   // trade: { p, t (ms), v }. Returns true when it changed a bar.
@@ -31,6 +31,15 @@
   // replace the tail of `old` with `fresh` (the poll re-sends the newest bar, which is still forming)
   const merge = (old, fresh) => (fresh.length ? [...old.filter((b) => b.time < fresh[0].time), ...fresh].slice(-KEEP) : old);
 
+  // Move the newest candle of an ordinary chart with a live trade, or start the next one. Candle times follow the chart's own
+  // grid (hourly bars start at :30). Returns the changed candle, or null when the trade is older than the newest candle.
+  function applyTick(candles, tick, span) {
+    const last = candles[candles.length - 1], t = tick.t / 1000; if (!last || !(tick.p > 0) || t < last.time) return null;
+    const time = last.time + Math.floor((t - last.time) / span) * span;
+    if (time === last.time) { const b = { ...last, close: tick.p, high: Math.max(last.high, tick.p), low: Math.min(last.low, tick.p) }; candles[candles.length - 1] = b; return b; }
+    const b = { time, open: tick.p, high: tick.p, low: tick.p, close: tick.p, volume: 0 }; candles.push(b); return b;
+  }
+
   /* Resistance: prices where rallies turned back. A swing high is a bar higher than its `wing` neighbours on both sides, so
    * the newest bars can't count until later bars confirm them. Nearby swing highs merge into one level; more touches and
    * more recent ones rank it higher. Support is the same with swing lows. Levels are history, not forecasts. */
@@ -51,5 +60,5 @@
     const up = group(swings("high", (a, b, later) => (later ? a >= b : a > b))).filter((x) => x.price > px), dn = group(swings("low", (a, b, later) => (later ? a <= b : a < b))).filter((x) => x.price < px);
     return { resistance: pick(up, (a, b) => a.price - b.price), support: pick(dn, (a, b) => b.price - a.price), tol };
   }
-  return { SPAN, KEEP, create, add, view, merge, levels };
+  return { SPAN, KEEP, create, add, view, merge, applyTick, levels };
 });

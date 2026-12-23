@@ -80,10 +80,10 @@
   </section>
 
   <dialog class="rh-dlg" id="rhDlg" aria-labelledby="rhTitle">
-    <h2 id="rhTitle">Overnight prices from Robinhood</h2>
+    <h2 id="rhTitle">Live prices from Robinhood</h2>
     <p class="rh-state" id="rhState">Checking…</p>
-    <p>From 8 PM to 4 AM ET the free feed has no US stock prices. Robinhood's 24 Hour Market does. Connect your Robinhood login and the server reads those prices (read-only: it only calls Robinhood's quotes page, never places Robinhood orders). My Trader's paper orders then fill overnight at those prices.</p>
-    <ol class="rh-how"><li>Sign in at robinhood.com in Chrome or Edge.</li><li>Press F12 → Application → Local storage → https://robinhood.com.</li><li>Click the key <code>web:auth_state</code> and copy its whole value.</li><li>Paste it below and press Connect.</li></ol>
+    <p>Robinhood adds its own live prices around the clock, checked every 5 seconds. From 8 PM to 4 AM ET it is the main source for US stocks. Connect your Robinhood login and the server reads those prices (read-only: it only calls Robinhood's quotes page, never places Robinhood orders). My Trader's paper orders then fill overnight at those prices.</p>
+    <ol class="rh-how"><li>Sign in at robinhood.com in Chrome or Edge.</li><li>Press Ctrl+Shift+I (Mac: Cmd+Option+I). In Chrome click Application; in Edge click + and choose Application. Then Local storage → https://robinhood.com.</li><li>Click the key <code>web:auth_state</code> and copy its whole value.</li><li>Paste it below and press Connect.</li></ol>
     <p class="rh-warn">This login can also see your Robinhood account, so it is kept only on your server, never shown again, and you can disconnect any time. Robinhood has no official stock-data API, so this may stop working without notice.</p>
     <textarea id="rhLogin" rows="4" spellcheck="false" autocomplete="off" placeholder='{"access_token":"…","refresh_token":"…"}' aria-label="Robinhood web:auth_state value"></textarea>
     <p class="rh-msg" id="rhMsg" role="status"></p>
@@ -169,10 +169,11 @@
 </div>
 <script src="/desk-store.js"></script>
 <script src="/instruments-core.js"></script>
-<script src="/tick-bars-core.js"></script>
+<script src="/quote-stream-core.js?v=2"></script>
+<script src="/tick-bars-core.js?v=3"></script>
 <script src="/journal-core.js"></script>
-<script src="/trade-core.js?v=3"></script>
-<script src="/trade.js?v=5"></script>
-<script src="/desk-traders.js?v=2"></script>
+<script src="/trade-core.js?v=4"></script>
+<script src="/trade.js?v=7"></script>
+<script src="/desk-traders.js?v=3"></script>
 </body>
 </html>

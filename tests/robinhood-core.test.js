@@ -99,3 +99,7 @@ test("overnight bars join the chart after the day's candles, grouped to the char
   assert.equal(RHB.mergeNight(day, { histBars, intervalSec: 60 }), day); // a 1-minute chart never shows 5-minute bars
   assert.equal(RHB.mergeNight([{ time: t, open: 1, high: 1, low: 1, close: 1 }], { minuteBars: minuteBars.slice(0, 1), intervalSec: 60 }).length, 1);
 });
+test("the newest trade in any session is available for live prices", () => {
+  const g = RH.parseQuotes({ results: [{ symbol: "SPY", last_trade_price: "729.5", venue_last_trade_time: "2026-12-22T15:00:01Z", last_non_reg_trade_price: "728", venue_last_non_reg_trade_time: "2026-12-22T14:20:00Z" }, { symbol: "NEW", last_trade_price: "5", venue_last_trade_time: "2026-12-22T15:00:01Z", last_non_reg_trade_price: null }] });
+  assert.deepEqual(g.SPY.last, { price: 729.5, t: Date.parse("2026-12-22T15:00:01Z") }); assert.equal(g.NEW.last.price, 5); assert.equal(RH.overnightOf(g.NEW, { now: et("2026-12-03T22:30:00") }), null);
+});

@@ -245,10 +245,19 @@
     return { usd, pct: (usd / (entry * shares * mult)) * 100 };
   }
 
+  // Re-value the account at live prices between server refreshes. prices: { SYM: US$ price }. Positions without one keep
+  // the server's figure.
+  function markLive(acct, prices) {
+    if (!acct || !Array.isArray(acct.positions)) return acct; let delta = 0, hit = false;
+    const positions = acct.positions.map((p) => { const px = prices[p.sym]; if (!(px > 0) || !p.priced || px === p.price) return p; hit = true;
+      const m = p.mult || 1, pnl = +((p.dir === "short" ? p.cost - px : px - p.cost) * p.shares * m).toFixed(2); delta += pnl - (p.pnl || 0);
+      return { ...p, price: px, pnl, value: +(p.shares * m * px).toFixed(2) }; });
+    return hit ? { ...acct, positions, value: +(acct.value + delta).toFixed(2) } : acct;
+  }
   // Trade Desk opens on a holding: the last chart if it's one you hold, otherwise your largest position
   function startSymbol(saved, positions) {
     const p = [...(positions || [])].sort((a, b) => Math.abs(b.value || 0) - Math.abs(a.value || 0));
     return !p.length || p.some((x) => x.sym === saved) ? saved : p[0].sym;
   }
-  return { startSymbol, riskSize, unprotected, correlation, preTrade, CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl, usdCandles };
+  return { markLive, startSymbol, riskSize, unprotected, correlation, preTrade, CATALOG, majorOf, usdPrice, fillPrices, levelPnl, TIMEFRAMES, sma, ema, rsi, vwap, nyDay, line, num, usd, pct, vol, cleanSym, estimate, paperFillMarkers, candleAt, tradeTrips, tripPnl, usdCandles };
 });

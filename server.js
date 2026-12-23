@@ -663,12 +663,13 @@ async function rhGet(url, retry = true) {
   return r.json();
 }
 // fresh Robinhood prints for US stocks/ETFs (batched, 15 s cache)
-async function rhQuotes(syms) {
-  const now = Date.now(), need = syms.filter((s) => !(RH_Q.get(s) && now - RH_Q.get(s).t < 15_000));
+async function rhQuotes(syms, maxAge = 15_000) {
+  const now = Date.now(), need = syms.filter((s) => !(RH_Q.get(s) && now - RH_Q.get(s).t < maxAge));
+  if (need.length && now < (RH_LOGIN.waitUntil || 0)) throw new Error(RH_LOGIN.lastError || "Robinhood paused after an error"); // don't hammer a login that is failing
   for (let i = 0; i < need.length; i += RH.BATCH) {
     const url = RH.quoteUrl(need.slice(i, i + RH.BATCH)); if (!url) continue;
-    try { const got = RH.parseQuotes(await rhGet(url)); RH_LOGIN.lastOk = Date.now(); RH_LOGIN.lastError = null; for (const s of need.slice(i, i + RH.BATCH)) { RH_Q.set(s, { t: now, v: got[s] || null }); rhBar(s, got[s], now); } }
-    catch (e) { RH_LOGIN.lastError = String(e.message || e).slice(0, 160); throw e; }
+    try { const got = RH.parseQuotes(await rhGet(url)); RH_LOGIN.lastOk = Date.now(); RH_LOGIN.lastError = null; RH_LOGIN.fails = 0; RH_LOGIN.waitUntil = 0; for (const s of need.slice(i, i + RH.BATCH)) { RH_Q.set(s, { t: now, v: got[s] || null }); rhBar(s, got[s], now); rhFeed(s, got[s], now); } }
+    catch (e) { RH_LOGIN.lastError = String(e.message || e).slice(0, 160); RH_LOGIN.fails = (RH_LOGIN.fails || 0) + 1; RH_LOGIN.waitUntil = Date.now() + Math.min(10 * 60e3, 15_000 * 2 ** Math.min(6, RH_LOGIN.fails)); throw e; }
   }
   if (RH_Q.size > 2000) RH_Q.delete(RH_Q.keys().next().value);
   return Object.fromEntries(syms.map((s) => [s, (RH_Q.get(s) || {}).v || null]));
@@ -715,16 +716,33 @@ async function rhChart(sym, h, interval) {
   const candles = RH.mergeNight(h.candles, { minuteBars, histBars, intervalSec: sec });
   return candles === h.candles ? h : { ...h, candles, overnight: { source: "Robinhood 24 Hour Market", sampledEverySec: 20 } };
 }
-// overnight: keep sampling prints for what the owner watched in the last 2 hours (and SPY/QQQ), so bars keep coming
+// overnight: keep sampling prints for what the owner watched in the last 24 hours (and SPY/QQQ), so bars keep coming
 // every minute even between page refreshes. Robinhood quotes only; nothing else is called.
 async function rhSample() {
   const now = Date.now(); if (!RH.inOvernight(now)) return;
   await rhLoad(); if (!(RH_LOGIN.access || RH_LOGIN.refresh)) return;
-  for (const [s, t] of RH_TRACK) if (now - t > 2 * 3600e3) RH_TRACK.delete(s);
+  for (const [s, t] of RH_TRACK) if (now - t > 24 * 3600e3) RH_TRACK.delete(s);
   const syms = [...new Set(["SPY", "QQQ", ...RH_TRACK.keys()])].slice(0, 150);
   await rhQuotes(syms).catch(() => {});
 }
 if (!process.env.AP_TEST) setInterval(() => { rhSample().catch(() => {}); }, 20_000).unref();
+// Around the clock, while the owner has a page open: Robinhood's newest trade for the symbol on screen (and the ten-second
+// recorder's symbols) every 5 seconds, pushed to the owner's screens when it is newer than what the other feeds have.
+// Owner only: these prints come from the owner's login, so visitors never receive them.
+const RH_SENT = new Map();
+function rhFeed(sym, v, now) {
+  const x = v && v.last; if (!x || x.t > now + 5000 || now - x.t > 120_000 || RH_SENT.get(sym) === x.t) return; RH_SENT.set(sym, x.t);
+  if (now - Math.max(ysFinnhub.get(sym) || 0, T10.heard.get(sym) || 0) > 20_000) { T10.src.set(sym, "Robinhood"); t10Add(sym, x.price, x.t, 0); }
+  const prev = live.last.get(sym); if (prev && prev.t >= x.t) return;
+  for (const c of live.clients) if (c.owner && c.syms.has(sym)) c.res.write(`data: ${JSON.stringify({ [sym]: { p: x.price, t: Math.min(x.t, now) } })}\n\n`);
+}
+async function rhLive() {
+  const night = RH.inOvernight(), d = deskTradeClock(), day = d.trading && d.min >= 240 && d.min < 1200, owners = [...live.clients].filter((c) => c.owner); if (!night && !(day && owners.length)) return;
+  await rhLoad(); if (!(RH_LOGIN.access || RH_LOGIN.refresh)) return;
+  const syms = [...new Set([...owners.map((c) => c.focus), ...(T10.keep || []), "IWM", "IYR"])].filter((s) => s && /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) && !isCrypto(s) && !/\.[A-Z]{1,2}$/.test(s)).slice(0, RH.BATCH);
+  if (syms.length) await rhQuotes(syms, 4000).catch(() => {});
+}
+if (!process.env.AP_TEST) { let busy = false; setInterval(() => { if (busy) return; busy = true; rhLive().catch(() => {}).finally(() => { busy = false; }); }, 5_000).unref(); }
 function rhStatus() {
   return { connected: !!(RH_LOGIN.access || RH_LOGIN.refresh), since: RH_LOGIN.at, renews: !!RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt, expired: !!RH_LOGIN.expiresAt && RH_LOGIN.expiresAt < Date.now(),
     lastOk: RH_LOGIN.lastOk, lastError: RH_LOGIN.lastError, overnightNow: RH.inOvernight(), watching: RH_TRACK.size,
@@ -732,8 +750,8 @@ function rhStatus() {
 }
 async function rhConnect(raw) {
   const login = RH.parseLogin(raw); if (!login) return { ok: false, error: "That doesn't look like a Robinhood login. Paste the web:auth_state value (or the access token)." };
-  const keep = { ...RH_LOGIN }; Object.assign(RH_LOGIN, login, { at: Date.now(), loaded: true });
-  try { RH_Q.clear(); await rhGet(RH.quoteUrl(["SPY"])); await rhStore(); return { ok: true, robinhood: rhStatus() }; }
+  const keep = { ...RH_LOGIN }; Object.assign(RH_LOGIN, login, { at: Date.now(), loaded: true, waitUntil: 0, fails: 0, lastError: null });
+  try { RH_Q.clear(); await rhGet(RH.quoteUrl(["SPY"])); RH_LOGIN.lastOk = Date.now(); await rhStore(); return { ok: true, robinhood: rhStatus() }; }
   catch (e) { Object.assign(RH_LOGIN, keep); return { ok: false, error: String(e.message || e).slice(0, 200) }; }
 }
 
@@ -1471,41 +1489,82 @@ const streamable = (s) => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s); // stocks, ETFs and
 const toFeed = (s) => (isCrypto(s) ? `BINANCE:${base(s)}USDT` : s);
 const fromFeed = (f) => { const m = f.match(/^BINANCE:(\w+)USDT$/); return m ? m[1] + "-USD" : f; };
 
-// ---- ten-second candles (Trade Desk): bars built from the trades below, kept in memory for up to 6 hours of trading.
-// SPY, QQQ and the owner's paper positions record all day; any other symbol records from when its 10s chart is opened,
-// and for 2 hours after. At most 12 symbols, so the free 30-symbol limit keeps room for live prices.
+// ---- ten-second candles (Trade Desk): bars built from the trades below, kept in memory for up to 12 hours of trading.
+// SPY, QQQ and the owner's paper positions record all day; any other symbol the owner opens records from then on,
+// for 24 hours after it was last on screen. At most 40 symbols, newest first.
 const TB = require("./public/tick-bars-core.js");
-const T10 = { books: new Map(), asked: new Map(), base: ["SPY", "QQQ"], MAX: 12 };
+const T10 = { books: new Map(), asked: new Map(), src: new Map(), heard: new Map(), base: ["SPY", "QQQ"], MAX: 40 };
 function t10Symbols(now = Date.now()) {
-  for (const [s, t] of T10.asked) if (now - t > 2 * 3600e3) T10.asked.delete(s);
-  return [...new Set([...[...T10.asked].sort((a, b) => b[1] - a[1]).map(([s]) => s), ...T10.base])].slice(0, T10.MAX);
+  for (const [s, t] of T10.asked) if (now - t > 24 * 3600e3) T10.asked.delete(s);
+  return [...new Set([...[...T10.asked].sort((a, b) => b[1] - a[1]).map(([s]) => s).slice(0, T10.MAX - T10.base.length), ...T10.base])].slice(0, T10.MAX);
 }
+// ---- Yahoo's live price stream (yahoo-stream-core.js): free, no login, and it keeps going before the open and after the
+// close, when Finnhub's free feed can go quiet. It feeds the same live-price map as Finnhub and Coinbase; the newest wins.
+const YS = require("./yahoo-stream-core.js"), QSC = require("./public/quote-stream-core.js");
+const ys = { ws: null, open: false, subs: new Set(), retry: 1000, heardAt: null, tradeAt: null, held: [], timer: null, MAX: 250 };
+const ysFinnhub = new Map(); // sym → last Finnhub trade: ten-second bars use one source at a time
+function ysWanted() {
+  const want = new Set();
+  for (const c of live.clients) if (c.focus) want.add(c.focus);
+  for (const s of [...t10Symbols(), "^GSPC", ...ys.held]) if (YS.ok(s)) want.add(s);
+  for (const c of live.clients) for (const s of c.syms) { if (want.size >= ys.MAX) return want; want.add(s); }
+  return want;
+}
+function ysSync() {
+  if (typeof WebSocket === "undefined" || process.env.AP_TEST) return;
+  const want = ysWanted(); if (!ys.ws) { if (want.size) ysConnect(); return; } if (!ys.open) return;
+  const add = [...want].filter((s) => !ys.subs.has(s)), drop = [...ys.subs].filter((s) => !want.has(s));
+  if (drop.length) { ys.ws.send(JSON.stringify({ unsubscribe: drop })); drop.forEach((s) => ys.subs.delete(s)); }
+  if (add.length) { ys.ws.send(JSON.stringify({ subscribe: add })); add.forEach((s) => ys.subs.add(s)); }
+}
+function ysConnect() {
+  const ws = new WebSocket(YS.URL); ys.ws = ws; let done = false;
+  const end = () => { if (done) return; done = true; if (ys.ws === ws) { ys.ws = null; ys.open = false; ys.subs.clear(); } clearTimeout(ys.timer); ys.timer = setTimeout(ysSync, ys.retry); if (ys.timer.unref) ys.timer.unref(); ys.retry = Math.min(ys.retry * 2, 60_000); };
+  ws.onopen = () => { ys.open = true; ys.heardAt = Date.now(); ys.subs.clear(); ysSync(); };
+  ws.onmessage = (ev) => {
+    const now = Date.now(); ys.heardAt = now; const x = YS.parse(ev.data, now); if (!x) return; ys.retry = 1000; ys.tradeAt = Math.max(ys.tradeAt || 0, x.t);
+    T10.heard.set(x.sym, now);
+    if (now - (ysFinnhub.get(x.sym) || 0) > 20_000) { T10.src.set(x.sym, "Yahoo Finance"); t10Add(x.sym, x.p, x.t, x.v); }
+    const prev = live.last.get(x.sym); if (!prev || x.t >= prev.t) { live.last.set(x.sym, { p: x.p, t: x.t }); live.dirty.add(x.sym); }
+  };
+  ws.onclose = end; ws.onerror = () => { try { ws.close(); } catch {} end(); };
+}
+// the feed drops quiet subscriptions, so they are renewed; a socket that has said nothing for 3 minutes is replaced
+if (!process.env.AP_TEST) setInterval(() => {
+  if (!ys.open) return ysSync();
+  if (Date.now() - ys.heardAt > 180_000) { const w = ys.ws; ys.heardAt = Date.now(); try { w.close(); } catch {} return; }
+  if (ys.subs.size) ys.ws.send(JSON.stringify({ subscribe: [...ys.subs] }));
+}, 15_000).unref();
+// quotes for people to look at: the newest streamed trade on top of the last fetched quote. Bots keep the fetched quote.
+function withLive(quotes) { const now = Date.now(); return Object.fromEntries(Object.entries(quotes).map(([s, q]) => { const t = live.last.get(s); return [s, t ? QSC.applyTrade(q, t, now) : q]; })); }
+
 function t10Add(sym, p, t, v) {
   if (!T10.keep || !T10.keep.has(sym)) return;
   let b = T10.books.get(sym); if (!b) { b = TB.create(); T10.books.set(sym, b); }
   TB.add(b, { p, t, v });
 }
-async function t10Base() { try { T10.base = [...new Set(["SPY", "QQQ", ...Object.keys((await mtLoad()).positions).filter(streamable)])]; } catch {} syncSubs(); }
+async function t10Base() { try { T10.base = [...new Set(["SPY", "QQQ", ...Object.keys((await mtLoad()).positions).filter(YS.ok)])]; ys.held = [...new Set([...T10.base, ...await deskTraders.held().catch(() => [])])]; } catch {} syncSubs(); }
 function t10View(sym, after) {
   const crypto = isCrypto(sym), first = !T10.asked.has(sym); T10.asked.set(sym, Date.now()); if (first) syncSubs();
-  const b = T10.books.get(sym), source = crypto ? "Coinbase" : "Finnhub", ready = crypto ? typeof WebSocket !== "undefined" : !!FINNHUB;
-  return { symbol: sym, ready, connected: crypto ? cb.open : live.open, source, since: b ? b.since : null, lastTrade: b && b.last ? b.last.t : null, feed: crypto ? null : { watching: live.subs.has(sym), heardAt: live.heardAt || null, anyTradeAt: live.providerTradeAt, error: live.error || null }, now: Date.now(), bars: TB.view(b, after),
-    why: ready ? null : "Ten-second candles need the free FINNHUB_API_KEY on the server." };
+  const b = T10.books.get(sym), source = T10.src.get(sym) || (crypto ? "Coinbase" : "the live feed"), ready = typeof WebSocket !== "undefined";
+  return { symbol: sym, ready, connected: ys.open || (crypto ? cb.open : live.open), source, since: b ? b.since : null, lastTrade: b && b.last ? b.last.t : null, feed: { finnhub: { open: live.open, tradeAt: live.providerTradeAt, error: live.error || null }, yahoo: { open: ys.open, tradeAt: ys.tradeAt } }, now: Date.now(), bars: TB.view(b, after),
+    why: ready ? null : "This server can't open live price streams (it needs Node 22 or newer)." };
 }
 
 function wanted() {
   const want = new Set();
   for (const c of live.clients) {
-    if (c.focus) want.add(c.focus);
+    if (c.focus && streamable(c.focus)) want.add(c.focus);
     if (want.size >= 30) return want;
   }
-  T10.keep = new Set(t10Symbols()); for (const s of T10.books.keys()) if (!T10.keep.has(s)) T10.books.delete(s);
-  for (const s of T10.keep) if (want.size < 30) want.add(s);
-  for (const c of live.clients) for (const s of c.syms) { if (want.size >= 30) break; want.add(s); }
+  for (const s of [...T10.keep].slice(0, 12)) if (want.size < 30 && streamable(s)) want.add(s);
+  for (const c of live.clients) for (const s of c.syms) { if (want.size >= 30) break; if (streamable(s)) want.add(s); }
   return want;
 }
 function syncSubs() {
   cbSync(); // crypto streams from Coinbase's free public feed, with or without a Finnhub key
+  T10.keep = new Set(t10Symbols()); for (const s of T10.books.keys()) if (!T10.keep.has(s)) { T10.books.delete(s); T10.src.delete(s); }
+  ysSync(); // everything, from Yahoo
   if (!live.open) return;
   const want = new Set([...wanted()].filter((s) => !(cb.products ? cb.products[s] : isCrypto(s))));
   for (const s of live.subs) if (!want.has(s)) { live.ws.send(JSON.stringify({ type: "unsubscribe", symbol: toFeed(s) })); live.subs.delete(s); }
@@ -1524,7 +1583,7 @@ function connectFinnhub() {
       if (typeof t?.s !== "string" || !Number.isFinite(t.p) || t.p <= 0 || !Number.isFinite(t.t) || t.t <= 0 || !(t.v > 0)) continue;
       const sym = fromFeed(t.s);
       live.providerTradeAt = Math.max(live.providerTradeAt || 0, t.t);
-      t10Add(sym, t.p, t.t, t.v);
+      ysFinnhub.set(sym, Date.now()); T10.src.set(sym, "Finnhub"); t10Add(sym, t.p, t.t, t.v);
       const prev = live.last.get(sym);
       if (!prev || t.t >= prev.t) { live.last.set(sym, { p: t.p, t: t.t }); live.dirty.add(sym); }
     }
@@ -1567,7 +1626,7 @@ function connectCoinbase() {
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     const t = MDC.coinbaseTick(m); if (!t) return;
-    t10Add(t.sym, t.p, t.t, +m.last_size || 0);
+    ysFinnhub.set(t.sym, Date.now()); T10.src.set(t.sym, "Coinbase"); t10Add(t.sym, t.p, t.t, +m.last_size || 0);
     const prev = live.last.get(t.sym);
     if (!prev || t.t >= prev.t) { live.last.set(t.sym, { p: t.p, t: t.t }); live.dirty.add(t.sym); }
   };
@@ -1602,14 +1661,15 @@ function streamSlot(req, owner) {
   streamIps.set(ip, n + 1);
   return () => { const m = (streamIps.get(ip) || 1) - 1; if (m > 0) streamIps.set(ip, m); else streamIps.delete(ip); };
 }
-function openStream(res, syms, focus, release) {
+function openStream(res, syms, focus, release, owner = false) {
   res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
-  const client = { res, syms: new Set(syms.filter(streamable)) };
+  const client = { res, syms: new Set(syms.filter(YS.ok)), owner };
   if (client.syms.has(focus)) client.focus = focus;
+  if (owner && client.focus && !/\.[A-Z]{1,2}$/.test(focus)) { T10.asked.set(focus, Date.now()); if (streamable(focus) && !isCrypto(focus)) RH_TRACK.set(focus, Date.now()); } // whatever the owner opens keeps running
   live.clients.add(client);
   const snap = {};
   for (const s of client.syms) if (live.last.has(s)) snap[s] = live.last.get(s);
-  res.write(`event: hello\ndata: ${JSON.stringify({ streaming: live.open || cb.open, crypto: cb.open })}\n\n`);
+  res.write(`event: hello\ndata: ${JSON.stringify({ streaming: live.open || cb.open || ys.open, crypto: cb.open })}\n\n`);
   if (Object.keys(snap).length) res.write(`data: ${JSON.stringify(snap)}\n\n`);
   syncSubs();
   res.once("close", () => { live.clients.delete(client); syncSubs(); if (release) release(); });
@@ -2673,7 +2733,7 @@ if (DEPLOY.runJobs && /^https:\/\//.test(SELF_URL) && !process.env.AP_TEST) {
 if (DEPLOY.runJobs) setTimeout(() => { mtTick().catch((e) => diagErr("my", e)); setInterval(() => mtTick().catch((e) => diagErr("my", e)), 60e3); }, process.env.AP_TEST ? 4000 : 50_000);
 async function mtView() {
   const st = await mtLoad(), syms = Object.keys(st.positions);
-  let q = {}; try { q = mtNight(await mtUsd((await getQuotes([...syms, "^GSPC"])).quotes)); } catch {}
+  let q = {}; try { q = mtNight(await mtUsd(withLive((await getQuotes([...syms, "^GSPC"])).quotes))); } catch {}
   const v = MYT.value(st, Object.fromEntries(syms.filter((s) => q[s] && q[s].price > 0).map((s) => [s, q[s].price])));
   const m = await apMarketOpen().catch(() => ({ open: false }));
   const pxMap = {};
@@ -4257,10 +4317,11 @@ const deskTraders = createDeskTraders({
     return r.timestamp.map((t, i) => { const e = etParts(new Date(t * 1000)); return { d: e.day, m: e.min, o: q.open[i], c: q.close[i] }; }).filter((b) => b.o > 0 && b.c > 0);
   }),
   live: async (syms) => { // freshest real price for the cards: overnight print, else the latest pre/post minute, else the quote
-    const q = (await getQuotes(syms)).quotes, sess = DTH.sessionAt(deskTradeClock()), out = {};
+    const q = withLive((await getQuotes(syms)).quotes), sess = DTH.sessionAt(deskTradeClock()), out = {};
     for (const s of syms) {
-      const x = q[s]; let p = x && x.price;
-      if (x && x.overnight && x.overnight.fresh) p = x.overnight.price;
+      const x = q[s], tick = live.last.get(s); let p = x && x.price;
+      if (tick && Date.now() - tick.t < 120_000) p = tick.p;
+      else if (x && x.overnight && x.overnight.fresh) p = x.overnight.price;
       else if (sess && sess.id !== "regular" && sess.id !== "night" && !s.startsWith("^")) { try { const b = (await dtBars(s)).at(-1); if (b && Date.now() / 1000 - b.t < 1800) p = b.c; } catch {} }
       out[s] = p;
     }
@@ -5619,7 +5680,7 @@ async function handle(req, res) {
         let doc = null; try { doc = await readBody(req); } catch {}
         return send(res, 200, apRestore(doc));
       }
-      if (u.pathname === "/api/quotes") return send(res, 200, await getQuotes(parseList(u.searchParams.get("symbols"), 160), { overnight: isOwner(req) })); // Robinhood prints only for the owner
+      if (u.pathname === "/api/quotes") { const r = await getQuotes(parseList(u.searchParams.get("symbols"), 160), { overnight: isOwner(req) }); return send(res, 200, { ...r, quotes: withLive(r.quotes) }); } // Robinhood prints only for the owner
       if (u.pathname === "/api/sp500") return send(res, 200, await sp500Snapshot());
       if (u.pathname === "/api/history") {
         const [s] = parseList(u.searchParams.get("symbol"), 1);
@@ -5657,7 +5718,7 @@ async function handle(req, res) {
       }
       if (u.pathname === "/api/ticks10" && req.method === "GET") { // owner-only (not in PUBLIC_API): ten-second bars from real trades
         const [s] = parseList(u.searchParams.get("symbol"), 1); if (!s) return send(res, 400, { error: "symbol required" });
-        if (!streamable(s) || /\.[A-Z]{1,2}$/.test(s)) return send(res, 200, { symbol: s, ready: false, bars: [], why: "Ten-second candles cover US stocks, ETFs and crypto. The free feeds don't stream this market trade by trade." });
+        if (!YS.ok(s) || /\.[A-Z]{1,2}$/.test(s)) return send(res, 200, { symbol: s, ready: false, bars: [], why: "Ten-second candles cover US stocks and ETFs, indexes, futures, currencies and crypto. Foreign shares aren't included." });
         return send(res, 200, t10View(s, Number(u.searchParams.get("after")) || 0));
       }
       if (u.pathname === "/api/stream") {
@@ -5666,7 +5727,7 @@ async function handle(req, res) {
         const focus = streamOwner ? parseList(u.searchParams.get("focus"), 1)[0] : undefined;
         const release = streamSlot(req, streamOwner);
         if (!release) return send(res, 429, { error: "Too many open live-price connections.", code: "stream_busy" }, "application/json", { "Retry-After": "30" });
-        return openStream(res, parseList(u.searchParams.get("symbols"), 60), focus, release);
+        return openStream(res, parseList(u.searchParams.get("symbols"), 60), focus, release, streamOwner);
       }
       if (u.pathname === "/api/econ-calendar") return send(res, 200, await econCalendar()); // owner-only (not in PUBLIC_API)
       if (u.pathname === "/api/desk") return deskRoute(req, res); // owner-only (not in PUBLIC_API): personal layouts, profile, research
@@ -5685,7 +5746,7 @@ async function handle(req, res) {
           }
         } catch (e) { return send(res, 502, { error: String(e.message || e) }); }
       }
-      if (u.pathname === "/api/health") return send(res, 200, { ok: true, mode: DEPLOY.mode || "legacy", duty: { on: onDuty(), hours: workdayOnly ? "Mon–Fri 6:00 AM–5:00 PM ET" : "24/7" }, hqUrl: isOwner(req) ? (MAIN_HQ ? "/hq" : process.env.HQ_URL || null) : null, durableSync: !!(UP_URL && UP_TOKEN), streaming: typeof WebSocket !== "undefined", stocksStreaming: !!FINNHUB, feeds: { yahoo: YGATE.stats(), coinbase: cb.open }, streamConnected: live.open, streamTradeAt: live.providerTradeAt, web: SPIDER ? { on: true, durable: !!(UP_URL && UP_TOKEN) } : { on: false } });
+      if (u.pathname === "/api/health") return send(res, 200, { ok: true, mode: DEPLOY.mode || "legacy", duty: { on: onDuty(), hours: workdayOnly ? "Mon–Fri 6:00 AM–5:00 PM ET" : "24/7" }, hqUrl: isOwner(req) ? (MAIN_HQ ? "/hq" : process.env.HQ_URL || null) : null, durableSync: !!(UP_URL && UP_TOKEN), streaming: typeof WebSocket !== "undefined", stocksStreaming: !!FINNHUB, feeds: { yahoo: YGATE.stats(), coinbase: cb.open }, streamConnected: live.open || ys.open, streamTradeAt: Math.max(live.providerTradeAt || 0, ys.tradeAt || 0) || null, streams: { yahoo: { open: ys.open, tradeAt: ys.tradeAt, symbols: ys.subs.size }, finnhub: { open: live.open, tradeAt: live.providerTradeAt } }, web: SPIDER ? { on: true, durable: !!(UP_URL && UP_TOKEN) } : { on: false } });
       // The dashboard is owner-only.
       const owner = isOwner(req);
       const go = (loc, extra = {}) => send(res, 302, "", "text/plain", { Location: loc, ...extra });
