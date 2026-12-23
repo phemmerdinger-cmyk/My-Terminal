@@ -9,7 +9,7 @@ const OPEN = 570;
 // extra: added cost per side, because spreads are wider when few people trade. limit: furthest an entry may fill from
 // the price it was decided on (night trading takes limit orders only). Both are our assumptions.
 const SESSIONS = { night: { name: "overnight", extra: 0.0008, limit: 0.003 }, pre: { name: "pre-market", extra: 0.0003, limit: 0.003 }, post: { name: "after-hours", extra: 0.0003, limit: 0.003 } };
-const DAILY_LIMIT = 0.01, FRESH_MS = 5 * 60_000, FLAT_BEFORE = 4, BAND = 0.001, MIN_BARS = 10;
+const DAILY_LIMIT = 0.01, FRESH_MS = 5 * 60_000, FLAT_BEFORE = 15, BAND = 0.001, MIN_BARS = 10;
 const SPAN = { night: [-180, 235], pre: [240, 567], post: [null, 1200] };
 
 const addDay = (day, n) => { const d = new Date(day + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -60,17 +60,18 @@ function band(s, sess, sym, ctx, days = 14) {
   return { target: dir ? { [sym]: dir } : {}, why: `${sym} ${c.toFixed(2)} ${dir > 0 ? "broke above" : dir < 0 ? "broke below" : "is inside"} its normal ${sess.name} range (${lo.toFixed(2)}–${hi.toFixed(2)})` };
 }
 
-// the first half-hour's direction, traded in the last half-hour of the same session
+// the first half-hour's direction, traded late in the same session: entered at the last :00 or :30 that leaves at least
+// 20 minutes before everything is closed (3:00 AM, 8:30 AM, 7:00 PM)
 function lastHalf(bySym, sess, ctx) {
-  const union = [...new Map(Object.values(bySym).flat().map((b) => [b.m, b])).values()].sort((a, b) => a.m - b.m), mark = sess.to - (sess.to % 30 ? sess.to % 30 : 30);
+  const union = [...new Map(Object.values(bySym).flat().map((b) => [b.m, b])).values()].sort((a, b) => a.m - b.m), mark = Math.floor((sess.to - FLAT_BEFORE - 20) / 30) * 30;
   if (!crossed(union, mark)) return null;
   const target = {}, bits = [];
   for (const [sym, s] of Object.entries(bySym)) {
     const first = s.filter((b) => b.m < sess.from + 30).at(-1), last = s.at(-1), prev = ctx.prevClose[sym];
-    if (!first || !(prev > 0) || last.m + 10 < union.at(-1).m || first.c === prev) continue;
+    if (!first || !(prev > 0) || last.m + 10 < union.at(-1).m || Math.abs(first.c / prev - 1) < BAND) continue;
     const r = first.c / prev - 1; target[sym] = Math.sign(r) / 3; bits.push(`${sym} ${p2(r)}`);
   }
-  return { target, why: bits.length ? `First half-hour of ${sess.name}: ${bits.join(", ")}` : `No usable first-half-hour prices in ${sess.name}` };
+  return { target, why: bits.length ? `First half-hour of ${sess.name}: ${bits.join(", ")}` : `No first-half-hour move of 0.1% or more in ${sess.name}` };
 }
 
 function planExt(id, symbols, ctx) {
@@ -93,4 +94,4 @@ function extFills(orders, positions, prices, equity, now) {
   if (rows.every((x) => !x.sell || x.px)) out.push(...rows.filter((x) => !x.sell && x.px)); // buys wait for the sales that pay for them
   return out;
 }
-module.exports = { SESSIONS, SPAN, DAILY_LIMIT, FRESH_MS, tradeClock, sessionAt, planExt, extFills, addDay };
+module.exports = { FLAT_BEFORE, SESSIONS, SPAN, DAILY_LIMIT, FRESH_MS, tradeClock, sessionAt, planExt, extFills, addDay };

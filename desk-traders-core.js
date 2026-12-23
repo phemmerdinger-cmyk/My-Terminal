@@ -28,7 +28,7 @@ const TRADERS = Object.freeze([
     caveat: "In-sample result using up to 4× leverage, which magnifies losses too. Margin interest isn't modeled. Nothing outside 9:30 AM–4 PM was part of the study; those hours are an untested extension." },
   { id: "day-lasthalf", desk: "day", name: "Last Half-Hour", style: "Time-of-day momentum", symbols: ["SPY", "IWM", "IYR"], cost: 0.0002,
     summary: "The first half-hour's direction tends to repeat in the last half-hour, so it trades only the final 30 minutes.",
-    rules: ["At 10:00 ET note each ETF's return since yesterday's close", "30 minutes before the close go long if that return was up, short if down", "One third of the account each in SPY, IWM and IYR; flat before the close", "Repeats inside the overnight, pre-market and after-hours sessions: their first half-hour, traded in their last"],
+    rules: ["At 10:00 ET note each ETF's return since yesterday's close", "30 minutes before the close go long if that return was up, short if down", "One third of the account each in SPY, IWM and IYR; flat before the close", "Repeats inside the overnight, pre-market and after-hours sessions: their first half-hour's direction if it moved 0.1% or more, traded from 3:00 AM, 8:30 AM and 7:00 PM, flat 15 minutes before each ends"],
     published: "+14.2% a year average across SPY, IWM and IYR", source: "Gao, Han, Li & Zhou; QuantConnect write-up", url: "https://www.quantconnect.com/research/15348/intraday-etf-momentum/p1",
     caveat: "Those three ETFs were picked because they looked best in the study, which flatters the figure. Nothing outside 9:30 AM–4 PM was part of the study; those hours are an untested extension." },
 

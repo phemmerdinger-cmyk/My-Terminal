@@ -723,7 +723,7 @@ async function rhSample() {
 }
 if (!process.env.AP_TEST) setInterval(() => { rhSample().catch(() => {}); }, 20_000).unref();
 function rhStatus() {
-  return { connected: !!(RH_LOGIN.access || RH_LOGIN.refresh), since: RH_LOGIN.at, renews: !!RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt,
+  return { connected: !!(RH_LOGIN.access || RH_LOGIN.refresh), since: RH_LOGIN.at, renews: !!RH_LOGIN.refresh, expiresAt: RH_LOGIN.expiresAt, expired: !!RH_LOGIN.expiresAt && RH_LOGIN.expiresAt < Date.now(),
     lastOk: RH_LOGIN.lastOk, lastError: RH_LOGIN.lastError, overnightNow: RH.inOvernight(), watching: RH_TRACK.size,
     nightBars: [...RH_BARS.values()].reduce((a, b) => a + Object.keys(b).length - (b._last != null ? 1 : 0), 0), rhBarsOff: Date.now() < RH_HIST_OFF };
 }
@@ -4210,7 +4210,7 @@ const nyseDay = (day) => { const wd = new Date(day + "T12:00:00Z").getUTCDay(); 
 const deskTradeClock = () => { const t = etParts(); return DTH.tradeClock({ day: t.day, min: t.min }, nyseDay, (d) => (NYSE_EARLY.has(d) ? 780 : 960)); };
 const deskTraders = createDeskTraders({
   store: paperStore("desk-traders-v1", { url: UP_URL, token: UP_TOKEN }), clock: deskTradeClock,
-  nightReady: async () => { await rhLoad(); return !!(RH_LOGIN.access || RH_LOGIN.refresh); },
+  nightReady: async () => Date.now() - (RH_LOGIN.lastOk || 0) < 10 * 60e3, // a saved login can be dead: only prices that are arriving count (SPY/QQQ are sampled every 20 s)
   nightBars: async (sym) => { // finished minutes built from Robinhood's real overnight prints; asking keeps the symbol sampled
     const at = Date.now(); if (!RH.inOvernight(at)) return [];
     RH_TRACK.set(sym, at);

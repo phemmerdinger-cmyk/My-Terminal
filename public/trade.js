@@ -651,7 +651,7 @@
 
   // Robinhood overnight-price login (owner-only /api/robinhood; the server keeps the login and never returns it)
   async function rhRefreshState() {
-    try { const r = await api("/api/robinhood"); $("rhState").innerHTML = r.connected ? `<b>Connected</b>${r.lastOk ? ` · last overnight read ${detailTime(r.lastOk)}` : ""}${r.lastError ? ` · <span class="down">${esc(r.lastError)}</span>` : ""}${r.overnightNow ? " · overnight session now" : " · outside 8 PM–4 AM ET"}` : "Not connected.";
+    try { const r = await api("/api/robinhood"); $("rhState").innerHTML = r.connected ? `${r.expired ? '<b class="down">Login expired</b> · it tries to renew itself at 8 PM ET; if no overnight read shows after that, paste a fresh one' : "<b>Connected</b>"}${r.lastOk ? ` · last overnight read ${detailTime(r.lastOk)}` : ""}${r.lastError ? ` · <span class="down">${esc(r.lastError)}</span>` : ""}${r.overnightNow ? " · overnight session now" : " · outside 8 PM–4 AM ET"}` : "Not connected.";
       $("rhOff").hidden = !r.connected; showRh(!r.connected); }
     catch (e) { $("rhState").textContent = e.message; }
   }

@@ -47,7 +47,7 @@ test("noise band: that session's own normal moves; sits out overnight; never lev
 });
 
 test("last half-hour: first half-hour of the session, traded in its last, stale symbols left out", () => {
-  const s = sess(1000), full = run(960, up(210, 0.00001)), d = H.planExt("day-lasthalf", ["SPY", "IWM", "IYR"], { day: DAY, sess: s, minute: { SPY: full, IWM: full.map((b) => ({ ...b, c: 200 - b.c })), IYR: full.slice(0, 100) }, prevClose: { SPY: 100, IWM: 100, IYR: 99 } });
+  const s = sess(1000), full = run(960, up(180, 0.0001)), d = H.planExt("day-lasthalf", ["SPY", "IWM", "IYR"], { day: DAY, sess: s, minute: { SPY: full, IWM: full.map((b) => ({ ...b, c: 200 - b.c })), IYR: full.slice(0, 100) }, prevClose: { SPY: 100, IWM: 100, IYR: 99 } });
   assert.ok(Math.abs(d.target.SPY - 1 / 3) < 1e-9); assert.ok(Math.abs(d.target.IWM + 1 / 3) < 1e-9); assert.equal(d.target.IYR, undefined);
 });
 
@@ -76,6 +76,22 @@ test("a full day: trades in several sessions, ends each one flat, never fills on
   const when = new Set(b.trades.map((x) => { const m = x.t / 60000 - MID / 60; return m < 240 ? "night" : m < 570 ? "pre" : m < 960 ? "regular" : "post"; }));
   assert.ok(when.has("night") && when.has("pre") && when.has("post"), [...when].join());
   assert.ok(Math.abs(value(b) - b.cash) < 1e-6);
+});
+
+test("a feed that stops before the session ends: the position is closed by the clock, not carried into the next session", () => {
+  const t = R.byId("day-lasthalf"), b = freshBook(), mem = new Map(), first = run(240, up(30, -0.0002)), all = [...first, ...run(270, Array(285).fill(99.4))]; // last print 9:14, as SPY did on 2026-12-22
+  let held = 0;
+  for (let m = 241; m <= 570; m++) {
+    const now = (MID + m * 60) * 1000 + 20_000;
+    stepDay(b, t, { day: DAY, close: 960, min: m, now, minute: { SPY: all.filter((x) => (x.t + 60) * 1000 <= now) }, prevClose: { SPY: 100 }, sess: H.sessionAt({ day: DAY, min: m, trading: true, close: 960 }) }, mem);
+    held = Math.max(held, Object.keys(b.positions).length);
+  }
+  assert.equal(held, 1, "it did trade"); assert.deepEqual(b.positions, {}); assert.equal(b.pending.length, 0);
+});
+
+test("last half-hour outside regular hours ignores moves too small to pay for the trade", () => {
+  const d = H.planExt("day-lasthalf", ["SPY"], { day: DAY, sess: sess(1000), minute: { SPY: run(960, up(180, 0.000001)) }, prevClose: { SPY: 100 } });
+  assert.deepEqual(d.target, {});
 });
 
 test("limit price: a jump past it skips the entry but still closes a reversal", () => {

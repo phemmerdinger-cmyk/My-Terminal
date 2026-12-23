@@ -88,10 +88,17 @@ function stepDay(book, t, ctx, memory) {
   const bars = Object.fromEntries(t.symbols.map((s) => [s, (ctx.minute[s] || []).filter((b) => b.d === day && b.m >= from && b.m < close)]));
   for (const [s, p] of Object.entries(book.positions)) {
     const b = bars[s] && bars[s].at(-1); if (b) p.mark = b.c;
-    if ((p.day < day || (p.sess || "regular") !== sid) && !book.pending.some((o) => o.sym === s)) { book.pending.push({ sym: s, weight: 0, why: "Left open by a data gap", decidedAt: now, day }); changed = true; }
+    if ((p.day < day || (p.sess || "regular") !== sid) && !book.pending.some((o) => o.sym === s)) { book.pending.push({ sym: s, weight: 0, why: "No fresh price before the last session ended", decidedAt: now, day }); changed = true; }
   }
   if (!book.today || book.today.d !== day) { book.today = { d: day, v: value(book), stopped: false }; changed = true; }
   if (!book.today.stopped && value(book) <= book.today.v * (1 - DAY_STOP)) { book.today.stopped = true; changed = true; }
+  // Thin sessions can stop printing well before they end, so getting flat goes by the clock, not by the next bar.
+  const ending = !!sess && ctx.min >= close - H.FLAT_BEFORE;
+  if (ending) {
+    for (const o of [...book.pending]) if (o.weight !== 0) { changed = true; if (book.positions[o.sym]) o.weight = 0; else book.pending = book.pending.filter((x) => x !== o); }
+    for (const s of Object.keys(book.positions)) if (!book.pending.some((o) => o.sym === s)) { book.pending.push({ sym: s, weight: 0, why: `Flat before ${sess.name} ends`, decidedAt: now, day }); changed = true; }
+    if (book.note !== `Flat before ${sess.name} ends`) { book.note = `Flat before ${sess.name} ends`; changed = true; }
+  }
   // 1) fills: the open of the first bar that starts after the decision
   for (const o of [...book.pending]) {
     const exit = o.weight === 0, b = (bars[o.sym] || []).find((x) => x.t * 1000 > o.decidedAt), late = o.day !== day || (b ? b.t * 1000 : now) - o.decidedAt > 5 * 60_000;
@@ -113,6 +120,7 @@ function stepDay(book, t, ctx, memory) {
     if (book.pending.length) { book.pending = book.pending.filter((o) => book.positions[o.sym]); changed = true; }
     return changed;
   }
+  if (ending) return changed;
   // 3) decisions: the newest bars not yet judged (at most three minutes back, in case a poll was missed)
   const top = Math.max(-Infinity, ...Object.values(bars).map((b) => (b.length ? b.at(-1).m : -Infinity))), key = day + t.id;
   if (top === -Infinity) return changed;
@@ -178,7 +186,7 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
   async function dayTickExt(t, sess) {
     const ts = of("day"), night = sess.id === "night";
     if (night && !(nightBars && await nightReady())) {
-      const why = "Waiting for pre-market: overnight prices need your Robinhood connection";
+      const why = "Waiting for pre-market: no overnight prices are arriving from Robinhood. Paste a fresh login on Trade Desk";
       await update((s) => ts.map((x) => (s.books[x.id].note === why ? false : ((s.books[x.id].note = why), true))).some(Boolean)); return;
     }
     const minute = await gather(symsOf(ts), night ? nightBars : minuteBars), half = await gather(symsOf(ts), halfHours), prev = {}, before = prevSession(t.day);

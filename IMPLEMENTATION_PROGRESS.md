@@ -10,6 +10,8 @@ Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phas
 - Day traders trade each session separately and end it flat. VWAP Trend uses a plain average price outside regular hours (no free volume there). Noise Band sits out overnight (no history). Entries have a 0.3% limit.
 - Prices: Yahoo minutes 4 AM–8 PM; 9 PM–4 AM only Robinhood overnight prints from the owner's connection. Not connected → they wait and say so. No price is estimated.
 - Extra modeled cost per side: overnight 8 bps, pre-market and after-hours 3 bps. These, the limits and all extended-hours rules are our assumptions, not part of the published studies, and are not backtested.
+- Replayed on 2026-12-22's real minute prices (4 AM–7 PM) before release. Fixed from that: SPY stopped printing at 9:14, so getting flat now goes by the clock from 15 minutes before each extra session ends; Last Half-Hour enters earlier there and ignores moves under 0.1%.
+- Overnight trading needs a Robinhood price read in the last 10 minutes. A saved login isn't enough: the owner's token showed as expired since Dec 10 while the page said Connected.
 
 ### Desk fixes and finance tools (2026-12-21)
 Bot engines, rules, accounts and bot pages were left alone (another session was adding bots).
