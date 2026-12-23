@@ -4887,16 +4887,16 @@ function nySession(){
   const S0=MDInstruments.usSession(), sec=(+parts.hour%24)*3600+ +parts.minute*60+ +parts.second;
   const P=4*3600, O=9.5*3600, C=S0.close*60, A=S0.end*60;
   let st,label,target,from,to;
-  if(S0.id==="regular"){ st="open"; label="MARKET OPEN"; target="CLOSING BELL IN"; from=O; to=C; }
-  else if(S0.id==="pre"){ st="pre"; label="OPEN · PRE-MARKET"; target="OPENING BELL IN"; from=P; to=O; }
-  else if(S0.id==="post"){ st="post"; label="OPEN · AFTER HOURS"; target="AFTER-HOURS ENDS IN"; from=C; to=A; }
+  if(S0.id==="regular"){ st="open"; label="MARKET OPEN"; target="REGULAR ENDS IN"; from=O; to=C; }
+  else if(S0.id==="pre"){ st="pre"; label="OPEN · PRE-MARKET"; target="9:30 BELL IN"; from=P; to=O; }
+  else if(S0.id==="post"){ st="post"; label="OPEN · AFTER HOURS"; target="PAUSES IN"; from=C; to=A; }
   else if(S0.id==="night"){ st="night"; label="OPEN · OVERNIGHT"; target="PRE-MARKET IN"; }
-  else { st="closed"; label="CLOSED"; target="OPENING BELL IN"; }
+  else { st="closed"; label="CLOSED"; target="REOPENS IN"; }
   let left;
   if(st==="night"){ left=(sec>=21*3600?86400-sec:-sec)+P; from=sec>=21*3600?sec-(7*3600-left):sec-(7*3600-left); to=from+7*3600; }
   else
   if(st==="closed"){ let add=1, d=MDInstruments.nextDate(S0.day); while(!MDInstruments.tradingDay(d)){ add++; d=MDInstruments.nextDate(d); }
-    left=add*86400+O-sec; from=0; to=1; }
+    left=(add-1)*86400+21*3600-sec; from=0; to=1; } // trading reopens at 9 PM the evening before the next trading day
   else left=to-sec;
   const prog=st==="closed"?0:(sec-from)/(to-from);
   const dd=Math.floor(left/86400), hh=Math.floor(left%86400/3600), mm=Math.floor(left%3600/60), ss=left%60;
@@ -4905,14 +4905,14 @@ function nySession(){
 function nyTick(){ // every second: clock and session ring
   if(S.tab!=="nyse") return; const s=nySession();
   setHTML("nyClock",s.time); setHTML("nyDate",new Date().toLocaleDateString("en-US",{timeZone:"America/New_York",weekday:"short",month:"short",day:"numeric"}));
-  const e=$("nyStatus"); e.textContent=s.label; e.className=s.st;
-  const R=78, Cc=2*Math.PI*R, col=s.st==="open"?"#2dffa0":s.st==="closed"?"#ffbe6e":"#ffb000";
+  const e=$("nyStatus"); e.textContent=s.label; e.className=s.st==="closed"?"closed":"open";
+  const R=78, Cc=2*Math.PI*R, col=s.st==="closed"?"#ffbe6e":"#2dffa0";
   setHTML("nyRing",`<svg viewBox="-100 -100 200 200"><defs><filter id="nyGl"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
     <circle r="${R+12}" fill="none" stroke="rgba(245,199,107,.12)" stroke-dasharray="1 5"/>
     <circle r="${R}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="9"/>
     <circle r="${R}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(Cc*s.prog).toFixed(1)} ${Cc.toFixed(1)}" transform="rotate(-90)" filter="url(#nyGl)"/>
     ${s.st!=="closed"?`<circle r="5" fill="#fff" filter="url(#nyGl)" transform="rotate(${(s.prog*360-90).toFixed(2)}) translate(${R} 0)"/>`:""}</svg>
-    <div class="lbl"><small>${s.target}</small><b>${s.left}</b><span>${s.st==="open"?"REGULAR SESSION":s.st==="pre"?"PRE-MARKET SESSION":s.st==="post"?"EXTENDED HOURS":s.st==="night"?"OVERNIGHT SESSION":"NEXT SESSION"}</span></div>`);
+    <div class="lbl"><small>${s.target}</small><b>${s.left}</b><span>${s.st==="closed"?"CLOSED":"OPEN NOW"}</span></div>`);
 }
 setInterval(nyTick,1000);
 const capw=r=>r.mc||1;
