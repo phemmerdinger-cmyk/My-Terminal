@@ -138,7 +138,18 @@ body.home main{padding:0}
 .gport:hover{color:var(--text);border-color:var(--orange)}.gport b{display:block;font:400 15px var(--mono);color:var(--text);letter-spacing:0;margin-top:2px}
 .err{background:#1a0b0b;border:1px solid #5a2020;color:#ffb3b3;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px}
 @media (max-width:1200px){.strip{grid-template-columns:repeat(4,minmax(0,1fr))}.kc{grid-template-columns:repeat(2,minmax(0,1fr))}.g2,.split,.rule{grid-template-columns:minmax(0,1fr)}.src{width:130px}.agentcard{position:static;width:auto;margin-top:10px}}
-.globe .src small{display:inline-block;max-width:92px;letter-spacing:.1em;line-height:1.3;vertical-align:top}.globe .src.out canvas{display:none}.globe .src.out .sub{clear:both;padding-top:4px}
+.src{padding:7px 10px;overflow:hidden}.src small,.globe .src small{display:block;max-width:none;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.src b{float:none;display:block;line-height:1.25}
+.src canvas,.globe .src canvas{height:12px;margin-top:3px}.src.out canvas,.globe .src.out canvas{display:none}.src .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* scoreboard */
+.bd-h{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:4px 0 12px}.bd-h h1{margin:0;font-size:24px;font-weight:500}.bd-h p{margin:4px 0 0;color:var(--muted);font-size:13.5px}
+.bd-nav{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.bd-nav button{background:var(--panel2);border:1px solid var(--line2);border-radius:4px;padding:7px 11px;font:500 11px var(--mono);color:var(--muted);cursor:pointer}.bd-nav button:hover{color:var(--text);border-color:var(--orange)}
+.bd-g{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start}.bd-t{overflow-x:auto}.bd-t thead th{font-size:10px;letter-spacing:.08em}
+.bd-t th,.bd-t td{white-space:nowrap;padding:9px 10px;font-size:13px}.bd-t td:not(:first-child){font-family:var(--mono);font-size:12.5px}.bd-t tr[data-b]{cursor:pointer}.bd-t tr[data-b]:hover td{background:#111}.bd-t tr[data-b]:focus-visible{outline:1px solid var(--orange);outline-offset:-1px}
+.bd-t td small{display:block;font:11px var(--sans);color:var(--dim);margin-top:2px;max-width:340px;overflow:hidden;text-overflow:ellipsis}.bd-t .wait td{color:var(--muted)}
+.att{border-left:3px solid var(--line2);padding:8px 0 8px 11px;margin-bottom:10px;font-size:13px;line-height:1.45}.att.high{border-color:var(--down)}.att.med{border-color:var(--orange)}.att b{display:block;font-weight:600}.att span{color:var(--muted)}.att a,.att button{display:inline-block;margin-top:4px;color:var(--orange);background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline}
+.fun{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;font:12.5px var(--mono);color:var(--muted)}.fun b{color:var(--text);font-weight:500;font-size:16px}
+@media (max-width:1100px){.bd-g{grid-template-columns:minmax(0,1fr)}.bd-g .bd-a{display:contents}.bd-a>.card:first-child{order:-1}}
+@media (max-width:760px){.bd-nav{margin-left:0}.bd-t .opt{display:none}.bd-t th,.bd-t td:not(:first-child),.bd-t td{padding:9px 6px;font-size:12px}.bd-t td small{max-width:112px}.bd-t td:first-child{white-space:normal}}
 @media (max-width:1280px){.top .hs{display:none}}
 @media (max-width:760px){.globe .colhead{display:none}.gport{min-width:88px;padding:7px 6px}.shell{grid-template-columns:minmax(0,1fr)}nav.side{position:static;height:auto;display:flex;overflow-x:auto}nav.side h6,nav.side .foot{display:none}nav.side button{white-space:nowrap}.top .hs{display:none}.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.src{display:none}}
 </style>
@@ -177,8 +188,9 @@ body.home main{padding:0}
     <div class="foot"><span id="footState">brain starting</span><a id="signOut" href="/logout">sign out</a></div>
   </nav>
   <main>
-    <div class="backbar" id="backbar" hidden><button class="gback" id="toGlobe" style="position:static">‹ back to the globe</button><span id="crumb"></span></div>
+    <div class="backbar" id="backbar" hidden><button class="gback" id="toGlobe" style="position:static">‹ scoreboard</button><span id="crumb"></span></div>
     <div id="errBox"></div>
+    <section class="view" id="v-board"><div id="board"></div></section>
     <section class="view" id="v-overview">
       <div class="strip" id="strip"></div>
       <div class="card"><div class="ch">Brain core <em>· today · sources flow in, signals and trades come out</em><span class="r" id="brainState">● brain idle</span></div>

@@ -287,7 +287,7 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
     } finally { lastFault = faults.length ? faults.join(" · ") : null; ticking = false; }
   }
 
-  async function view(desk) {
+  async function view(desk, { full = false } = {}) { // full: every kept trade, for Bot HQ's statistics
     if (!R.DESKS.includes(desk)) throw new Error("desk must be day, swing or quant");
     const s = await run((x) => structuredClone(x)), ts = of(desk), main = (await mainTraders())[desk] || null, past = (await loadReplays().catch(() => ({ results: {} }))).results;
     let px = {}; try { px = await (live || quotes)(["^GSPC", ...new Set(ts.flatMap((t) => Object.keys(s.books[t.id].positions)))]); } catch { /* saved marks are used and flagged */ }
@@ -298,13 +298,14 @@ function createDeskTraders({ store, clock, now = Date.now, nextSession, prevSess
         style: t.style, summary: t.summary, rules: R.rulesOf(t), published: t.published, source: t.source, url: t.url, caveat: t.caveat, costBps: t.cost * 1e4,
         profitFactor: b.lost > 0 ? b.won / b.lost : null, costs: +b.costs.toFixed(2), note: b.note, error: b.error, replay: past[t.id] || null, guard: guard(b), stoppedToday: !!(b.today && b.today.stopped && b.today.d === clock().day), stale: Object.keys(b.positions).some((k) => !positive(px[k])),
         positions: Object.entries(b.positions).map(([sym, p]) => { const m = positive(px[sym]) ? px[sym] : p.mark; return { sym, shares: +p.shares.toFixed(4), entry: p.entry, price: m, value: p.shares * m, pnl: p.shares * (m - p.entry) }; }).sort((a, c) => Math.abs(c.value) - Math.abs(a.value)),
-        pending: b.pending.map((o) => ({ sym: o.sym, weight: o.weight, openDay: o.openDay || null, why: o.why })), log: b.trades.slice(0, 12), curve: pts.slice(-260) };
+        pending: b.pending.map((o) => ({ sym: o.sym, weight: o.weight, openDay: o.openDay || null, why: o.why })), log: full ? b.trades : b.trades.slice(0, 12), curve: pts.slice(-260) };
     });
     const all = main ? [{ ...summarize(main), ...main.info, main: true }, ...traders] : traders;
     const sess = H.sessionAt(clock());
     return { at: now(), desk, session: sess ? sess.name : null, traders: all, fault: lastFault, counts: { traders: all.length, profitable: all.filter((t) => t.status === "profit").length, beating: all.filter((t) => t.lead > 0 && t.status !== "waiting").length, started: all.filter((t) => t.status !== "waiting").length } };
   }
-  return { tick, view };
+  const fills = () => run((s) => Object.fromEntries(R.TRADERS.map((t) => [t.id, s.books[t.id].trades.map((x) => ({ t: x.t, sym: x.sym, side: x.side }))])));
+  return { tick, view, fills };
 }
 
 // Performance as a card shows it: return, the S&P 500 over the same dates, and whether it is making money.

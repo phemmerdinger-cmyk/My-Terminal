@@ -45,3 +45,18 @@ test("sparkline buckets, source counts, reshuffle fan and check dots", () => {
   assert.equal(C.fan([{ pnl: 1 }]), null);
   assert.deepEqual(C.dots({ checks: [{ ok: true }, { ok: false }] }), [true, false]);
 });
+
+test("scoreboard: all twelve bots, best lead first, untouched accounts last and never counted as winning", () => {
+  const now = Date.parse("2026-12-22T20:00:00Z"), t = (id, ret, spx, log = [{ t: now - 3600e3, side: "BUY", sym: "QQQ" }]) => ({ id, name: id, value: 30000 * (1 + ret), start: 30000, ret, spxRet: spx, trades: log.length, log, curve: [{ d: "2026-12-21", r: 0, s: 0 }, { d: "2026-12-22", r: ret, s: spx }], positions: [], pending: [] });
+  const desk = C.fromDesk("day", { traders: [{ id: "day", main: true }, t("a", 0.01, 0.02), t("b", -0.01, -0.03), t("c", 0, -0.02, [])] });
+  assert.deepEqual(desk.map((x) => x.id), ["a", "b", "c"], "the original trader isn't listed twice"); assert.equal(desk[0].equity[1].v, 30300); assert.equal(desk[0].equity[1].b, 1.02);
+  const b = C.board([C.fromMain("swing", swing), ...desk], now);
+  assert.deepEqual(b.rows.map((x) => x.id), ["b", "swing", "a", "c"]); assert.equal(b.ahead, 1); assert.equal(b.judged, 3); assert.equal(b.started, 3); assert.equal(b.today, 2); assert.equal(b.rows[3].lead, null);
+});
+test("needs attention: an expired login shows, a working one doesn't", () => {
+  const now = Date.now(), rh = { connected: true, expiresAt: now - 864e5, lastOk: null, lastError: null, overnightNow: false }, titles = (x) => C.attention(x, now).map((a) => a.title).join("|");
+  assert.match(titles({ rh }), /expired/); assert.match(titles({ rh: { ...rh, lastError: "HTTP 401" } }), /isn't working/); assert.match(titles({ rh: { ...rh, overnightNow: true } }), /No overnight prices/);
+  assert.equal(titles({ rh: { ...rh, lastOk: now - 1000, overnightNow: true } }), ""); assert.match(titles({ rh: { connected: false } }), /off/); assert.equal(titles({}), "");
+  const a = C.attention({ my: { value: 30000, positions: [{ sym: "TSLA", value: 6000, stop: null }] }, failed: ["day desk"], bots: [{ id: "x", name: "X", guard: 0.5, stoppedToday: true }] }, now);
+  assert.equal(a[0].level, "high"); assert.ok(a.some((x) => /TSLA, 20%/.test(x.text))); assert.ok(a.some((x) => /50% size/.test(x.title)));
+});

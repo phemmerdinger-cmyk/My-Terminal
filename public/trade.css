@@ -272,3 +272,10 @@ body:has(>.td.bot-workspace:not(.full)){height:auto;overflow:visible}
 .rh-dlg textarea{width:100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:6px;font:12px var(--mono);resize:vertical}
 .rh-dlg textarea:focus{outline:none;border-color:var(--orange)}
 .rh-btns{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}.rh-msg{min-height:0}
+
+/* stop-loss warnings, pre-buy checks */
+.bare{margin:0 0 8px;padding:9px 12px;border:1px solid #5a3a10;border-left:3px solid var(--orange,#ff991f);border-radius:6px;background:#140f08;color:#e6e6e6;font-size:12.5px;line-height:1.45}
+.nostop{border:1px solid #5a3a10;border-radius:4px;background:none;color:#ffb340;font:inherit;padding:3px 8px;cursor:pointer;white-space:nowrap}.nostop:hover{border-color:#ff991f}
+.chk{list-style:none;margin:8px 0;padding:0;display:grid;gap:5px}.chk li{padding:7px 9px;border:1px solid #2a2a2a;border-left:3px solid #6a6a6a;border-radius:4px;font-size:12px;line-height:1.45;color:#d8d8d8}
+.chk .med{border-left-color:#ff991f}.chk .high{border-left-color:#ff5c5c}.chk .ok{border-left-color:#21c37a}
+@media (max-width:560px){.legend .meta{display:none}}

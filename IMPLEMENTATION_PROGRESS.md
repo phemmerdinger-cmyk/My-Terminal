@@ -3,6 +3,13 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### Ten-second candles, Trade Desk risk tools, Bot HQ scoreboard (2026-12-22, owner's request)
+- **10s chart:** `public/tick-bars-core.js` builds bars only from real trades on the existing Finnhub (US stocks/ETFs) and Coinbase (crypto) streams. `/api/ticks10` is owner-only. SPY, QQQ and My Trader holdings record all day; other symbols from when their 10s chart opens, for 2 hours after. Memory only (up to 6 hours, lost on restart, no backfill). At most 12 symbols of Finnhub's free 30.
+- **Resistance & support** (Indicators): confirmed swing highs/lows grouped into levels, up to two each way. The 10s chart also reads today's 1-minute bars.
+- **Trade Desk:** opens on a holding; warns about positions without a stop; "Risk %" sizes from the stop; Review lists size, stop, earnings within 10 days and 6-month correlation with holdings; a one-line reason goes to the Decision Journal with the real fill. The RH button also shows when the login is expired or failing. An order that queues still needs its stop set after it fills, and the page says so.
+- **Bot HQ:** opens on a scoreboard of all 12 bots with a Needs attention list (`board`, `attention` in `hq-core.js`). The globe is one click away. Desk traders appear in Strategies, Costs and the trade counts.
+- Fixed: the "Signals" output was never fed, so it always read 0. It now counts signals whose newest evidence is from today. Overlapping boxes on the globe and overview.
+
 ### Desk traders work the 23-hour market (2026-12-22, owner's request)
 - `desk-traders-hours.js`: trading date from 9 PM the evening before to 8 PM (sessions: overnight, pre-market, regular, after-hours; weekends, holidays, 1 PM closes). Tests: `tests/desk-traders-hours.test.js`.
 - Regular-session rules are unchanged. Accounts, history and queued orders carry over. Orders queued by the old version still fill at 9:30.
