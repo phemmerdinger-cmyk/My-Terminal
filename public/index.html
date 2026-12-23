@@ -279,7 +279,7 @@ h2.h{font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:upper
 /* multi-asset: class badges, market status, options chain */
 .abadge{display:inline-block;font:600 10px/1 var(--mono,monospace);letter-spacing:.06em;padding:3px 5px;margin-right:6px;border:1px solid var(--line);border-radius:4px;color:var(--orange,#ff991f);background:var(--panel2)}
 .mstat{display:inline-block;margin-left:8px;font:600 10.5px/1 var(--mono,monospace);letter-spacing:.06em;padding:4px 6px;border-radius:4px;border:1px solid var(--line);color:var(--dim);vertical-align:middle}
-.mstat.open,.mstat.live{color:var(--up);border-color:currentColor}.mstat.pre,.mstat.after{color:var(--orange,#ff991f);border-color:currentColor}
+.mstat.open,.mstat.live{color:var(--up);border-color:currentColor}.mstat.pre,.mstat.after,.mstat.night{color:var(--up);border-color:currentColor}
 .opt-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px;font-size:13px}.opt-bar select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 .opt-tbl{width:100%;border-collapse:collapse;font:12.5px var(--mono,monospace)}.opt-tbl th,.opt-tbl td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--line)}.opt-tbl th{color:var(--dim);font-weight:500}
 .opt-tbl tbody tr{cursor:pointer}.opt-tbl tbody tr:hover{background:var(--panel2)}.opt-tbl tr.itm{background:rgba(255,153,31,.06)}
@@ -1953,7 +1953,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <script src="/nav-core.js?v=1"></script>
 <script src="/quote-stream-core.js?v=2"></script>
 <script src="/doctor-client.js"></script>
-<script src="/instruments-core.js"></script>
+<script src="/instruments-core.js?v=2"></script>
 <script src="/terminal.js?v=3"></script>
 <script src="/global-globe-core.js?v=2"></script>
 <script src="/global-globe.js?v=2"></script>
@@ -2130,15 +2130,10 @@ const deskClocks = [...document.querySelectorAll("[data-desk-zone]")].map((eleme
   }),
 ]);
 function marketState(){
-  const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"numeric",minute:"numeric",hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value]));
-  const m=(+p.hour%24)*60+ +p.minute, wd=p.weekday;
-  // the 23-hour day: 9 PM the evening before to 8 PM, Sunday night to Friday
-  if(m>=1260? !["Fri","Sat"].includes(wd) : m<240&&wd!=="Sat"&&wd!=="Sun") return ["● Overnight trading","var(--amber)"];
-  if(wd==="Sat"||wd==="Sun") return ["Market closed","var(--dim)"];
-  if(m>=570&&m<960) return ["● Market open","var(--up)"];
-  if(m>=240&&m<570) return ["● Pre-market trading","var(--amber)"];
-  if(m>=960&&m<1200) return ["● After-hours trading","var(--amber)"];
-  return ["Trading paused until 9 PM","var(--dim)"];
+  // the 23-hour day with holidays and 1 PM closes: MDInstruments.usSession, the same clock as every other label
+  const s=MDInstruments.usSession(), name={regular:"● Market open",pre:"● Market open · pre-market",post:"● Market open · after-hours",night:"● Market open · overnight"}[s.id];
+  if(name) return [name,"var(--up)"];
+  return [s.next&&s.min<1260?"Trading paused until 9 PM":"Market closed","var(--dim)"];
 }
 function tick(){
   const now=new Date();
@@ -4889,19 +4884,18 @@ function nyRows(){
 // NYSE session (Eastern time): pre-market 4:00, open 9:30, close 16:00, after-hours until 20:00
 function nySession(){
   const parts=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour12:false,weekday:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));
-  const wd=parts.weekday, sec=(+parts.hour%24)*3600+ +parts.minute*60+ +parts.second, wkend=wd==="Sat"||wd==="Sun";
-  const P=4*3600, O=9.5*3600, C=16*3600, A=20*3600;
+  const S0=MDInstruments.usSession(), sec=(+parts.hour%24)*3600+ +parts.minute*60+ +parts.second;
+  const P=4*3600, O=9.5*3600, C=S0.close*60, A=S0.end*60;
   let st,label,target,from,to;
-  if(!wkend&&sec>=O&&sec<C){ st="open"; label="MARKET OPEN"; target="CLOSING BELL IN"; from=O; to=C; }
-  else if(!wkend&&sec>=P&&sec<O){ st="pre"; label="PRE-MARKET"; target="OPENING BELL IN"; from=P; to=O; }
-  else if(!wkend&&sec>=C&&sec<A){ st="post"; label="AFTER HOURS"; target="AFTER-HOURS ENDS IN"; from=C; to=A; }
-  else if(sec>=21*3600?!["Fri","Sat"].includes(wd):!wkend&&sec<P){ st="night"; label="OVERNIGHT"; target="PRE-MARKET IN"; }
+  if(S0.id==="regular"){ st="open"; label="MARKET OPEN"; target="CLOSING BELL IN"; from=O; to=C; }
+  else if(S0.id==="pre"){ st="pre"; label="OPEN · PRE-MARKET"; target="OPENING BELL IN"; from=P; to=O; }
+  else if(S0.id==="post"){ st="post"; label="OPEN · AFTER HOURS"; target="AFTER-HOURS ENDS IN"; from=C; to=A; }
+  else if(S0.id==="night"){ st="night"; label="OPEN · OVERNIGHT"; target="PRE-MARKET IN"; }
   else { st="closed"; label="CLOSED"; target="OPENING BELL IN"; }
   let left;
   if(st==="night"){ left=(sec>=21*3600?86400-sec:-sec)+P; from=sec>=21*3600?sec-(7*3600-left):sec-(7*3600-left); to=from+7*3600; }
   else
-  if(st==="closed"){ const dayIdx=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(wd); let add=0;
-    if(!wkend&&sec<P) add=0; else { add=1; let d=(dayIdx+1)%7; while(d===0||d===6){ add++; d=(d+1)%7; } }
+  if(st==="closed"){ let add=1, d=MDInstruments.nextDate(S0.day); while(!MDInstruments.tradingDay(d)){ add++; d=MDInstruments.nextDate(d); }
     left=add*86400+O-sec; from=0; to=1; }
   else left=to-sec;
   const prog=st==="closed"?0:(sec-from)/(to-from);

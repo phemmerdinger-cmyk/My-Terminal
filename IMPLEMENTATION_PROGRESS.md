@@ -565,3 +565,6 @@ Tests: `tests/home-core.test.js`, `tests/desk.test.js` (incl. privacy: 401 for v
 - Our additions, not in the papers: half size at a 10% drawdown, quarter at 20%, day traders stop after losing 3% in a session, the VWAP trader checks every 5 minutes. They are outside the shared desk-risk limits and the global review gate.
 - `/api/desk-traders?desk=` (owner-only, forwarded from the laptop desk). UI: `public/desk-traders.js` / `.css`, on Bots vs S&P 500 under the Swing / Day / Quant tabs and in the Trade Desk bot panel.
 - Not verified from the dev sandbox (no market-data access): live Yahoo feeds and the first real replay. Check both after the first session.
+
+### Session labels follow the 23-hour day (2026-12-23)
+- `MDInstruments.usSession()` (instruments-core.js) is the one session clock for page labels, with the holiday and 1 PM close list the server also uses. Pre-market, after-hours and overnight show green as "Open · <session> until <time>" on the Trade Desk, Research, the header and the NYSE page. Overnight without Robinhood prices says so.

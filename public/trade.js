@@ -99,8 +99,10 @@
     const q = S.quotes[chartSymbol()], el = $("mstat"); let code = null, label = "—";
     try { const st = I.marketStatus(inst(chartSymbol()), Date.now(), q && q.periods); code = st.code; label = st.label; } catch {}
     if (!code || code === "UNKNOWN") { const open = S.acct && S.acct.marketOpen; code = open ? "OPEN" : "CLOSED"; label = open ? "Open" : "Closed"; }
-    if (q && q.overnight && !(code === "OPEN" || code === "LIVE")) { el.textContent = "● Overnight (Robinhood)" + (q.overnight.fresh ? "" : " · quiet"); el.className = "mstat night"; return; }
-    const open = code === "OPEN" || code === "LIVE"; el.textContent = "● " + (open ? "Open" : String(label || code).replace(/^./, (c) => c.toUpperCase()).toLowerCase().replace(/^./, (c) => c.toUpperCase())); el.className = "mstat " + (open ? "open" : "closed");
+    const night = code === "NIGHT", o = night && q && q.overnight, open = ["OPEN", "LIVE", "PRE", "AFTER", "NIGHT"].includes(code);
+    el.textContent = "● " + (code === "OPEN" || code === "LIVE" ? "Open" : night && q && !o ? "Overnight · needs Robinhood for prices" : String(label || code).toLowerCase().replace(/^./, (c) => c.toUpperCase()).replace(/\b(am|pm)\b/g, (x) => x.toUpperCase()) + (o && !o.fresh ? " · quiet" : ""));
+    el.title = open && code !== "OPEN" && code !== "LIVE" ? "U.S. stocks trade 23 hours a day, 9 PM to 8 PM ET. Outside 9:30 AM–4 PM fewer people trade, so prices jump more and spreads are wider." : "";
+    el.className = "mstat " + (night && q && !o ? "night" : open ? "open" : "closed");
   }
 
   // ---- chart (New York time on the axis)

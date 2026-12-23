@@ -215,17 +215,38 @@
   const H = (h, m = 0) => h * 60 + m;
   // periods: the provider's own session times for today (ms), e.g. Yahoo's currentTradingPeriod {pre, regular, post}.
   // They win when present because they know holidays and foreign exchanges.
-  // US stocks also trade overnight, 9 PM-4 AM ET Sunday night to Friday morning (this site trades 9 PM-8 PM).
-  function overnightNow(now) { const { wd, min } = etNow(now); return (min >= H(21) && wd <= 4) || (min < H(4) && wd >= 1 && wd <= 5); }
+  // ---- the 23-hour U.S. stock day: 9 PM the evening before to 8 PM, with a pause 8-9 PM. One clock for every page's label.
+  const HOLIDAYS = ["2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+    "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24"];
+  const EARLY = ["2026-11-27", "2026-12-24", "2027-11-26"]; // 1 PM close, after-hours to 5 PM
+  const dayFmt = typeof Intl !== "undefined" ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }) : null;
+  const nextDate = (day) => { const d = new Date(day + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+  const tradingDay = (day) => { const wd = new Date(day + "T12:00:00Z").getUTCDay(); return wd > 0 && wd < 6 && !HOLIDAYS.includes(day); };
+  // → { id: "night" | "pre" | "regular" | "post" | null, open, close (minute of the regular close), next: is tomorrow a trading day }
+  function usSession(now = Date.now()) {
+    const day = dayFmt.format(new Date(now)), { min } = etNow(now), today = tradingDay(day), next = tradingDay(nextDate(day)), early = EARLY.includes(day);
+    const close = early ? H(13) : H(16), end = early ? H(17) : H(20);
+    const id = min >= H(21) ? (next ? "night" : null) : !today ? null : min < H(4) ? "night" : min < H(9, 30) ? "pre" : min < close ? "regular" : min < end ? "post" : null;
+    return { id, open: !!id, close, end, day, min, today, next };
+  }
+  const clockTxt = (m) => `${m > 720 ? m / 60 - 12 : m / 60} ${m >= 720 ? "PM" : "AM"}`;
+  function usStatus(now) {
+    const s = usSession(now);
+    if (s.id === "regular") return { code: "OPEN", label: "OPEN" };
+    if (s.id === "pre") return { code: "PRE", label: "OPEN · PRE-MARKET UNTIL 9:30 AM" };
+    if (s.id === "post") return { code: "AFTER", label: `OPEN · AFTER-HOURS UNTIL ${clockTxt(s.end)}` };
+    if (s.id === "night") return { code: "NIGHT", label: "OPEN · OVERNIGHT UNTIL 4 AM" };
+    return { code: "CLOSED", label: s.next && s.min < H(21) ? "CLOSED UNTIL 9 PM" : "CLOSED" };
+  }
   function marketStatus(inst, now = Date.now(), periods = null) {
     const cls = inst && inst.assetClass;
     if (cls === "crypto") return { code: "LIVE", label: "LIVE 24/7" };
+    if ((cls === "equity" || cls === "etf") && hoursKey(inst) === "us_equity") return usStatus(now); // the site's own 23-hour calendar
     const inP = (p) => p && p.start < p.end && now >= p.start && now < p.end;
     if (periods && (cls === "equity" || cls === "etf" || cls === "index" || cls === "option") && periods.regular && periods.regular.start < periods.regular.end) {
       if (inP(periods.regular)) return { code: "OPEN", label: "OPEN" };
       if (cls !== "index" && cls !== "option" && inP(periods.pre)) return { code: "PRE", label: "PRE-MARKET" };
       if (cls !== "index" && cls !== "option" && inP(periods.post)) return { code: "AFTER", label: "AFTER HOURS" };
-      if ((cls === "equity" || cls === "etf") && hoursKey(inst) === "us_equity" && overnightNow(now)) return { code: "NIGHT", label: "OVERNIGHT" };
       return { code: "CLOSED", label: "CLOSED" };
     }
     const { wd, min } = etNow(now), wkday = wd >= 1 && wd <= 5;
@@ -244,15 +265,8 @@
       return night || day ? { code: "OPEN", label: "OPEN" } : { code: "CLOSED", label: "CLOSED" };
     }
     if (key === "livestock") return wkday && min >= H(9, 30) && min < H(14, 5) ? { code: "OPEN", label: "OPEN" } : { code: "CLOSED", label: "CLOSED" };
-    if (key === "us_equity") {
-      if (overnightNow(now)) return { code: "NIGHT", label: "OVERNIGHT" };
-      if (!wkday) return { code: "CLOSED", label: "CLOSED" };
-      if (min >= H(9, 30) && min < H(16)) return { code: "OPEN", label: "OPEN" };
-      if (min >= H(4) && min < H(9, 30)) return { code: "PRE", label: "PRE-MARKET" };
-      if (min >= H(16) && min < H(20)) return { code: "AFTER", label: "AFTER HOURS" };
-      return { code: "CLOSED", label: "CLOSED" };
-    }
-    if (key === "us_index" || key === "us_option") return wkday && min >= H(9, 30) && min < H(16) ? { code: "OPEN", label: "OPEN" } : { code: "CLOSED", label: "CLOSED" };
+    if (key === "us_equity") return usStatus(now);
+    if (key === "us_index" || key === "us_option") return usSession(now).id === "regular" ? { code: "OPEN", label: "OPEN" } : { code: "CLOSED", label: "CLOSED" };
     return { code: "UNKNOWN", label: "—" }; // a foreign exchange without the provider's session times: don't guess
   }
 
@@ -296,6 +310,6 @@
       extSession: pre.s, lastClose: close, lastCloseChange: q.change, lastCloseChangePct: q.changePct });
   }
   function extendedNowView(q, now) { return q && q.extSession === "pre" ? null : extendedNow(q, now); } // the main number already is pre-market
-  return { extendedNow, premarketView, extendedNowView, CLASSES, BADGE, YIELDS, FUT, HOURS, normalize, assetClassOf, displaySymbolOf, futureSpec, futureRoot, parseOption, forexPair, cryptoPair,
+  return { usSession, tradingDay, nextDate, HOLIDAYS, EARLY, extendedNow, premarketView, extendedNowView, CLASSES, BADGE, YIELDS, FUT, HOURS, normalize, assetClassOf, displaySymbolOf, futureSpec, futureRoot, parseOption, forexPair, cryptoPair,
     decimals, tickSizeOf, formatPrice, providerFor, marketStatus, roundToTick, multiplierOf, pnl };
 });

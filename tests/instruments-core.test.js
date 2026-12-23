@@ -102,6 +102,23 @@ test("providers: everything routes to keyless sources", () => {
   assert.deepEqual(I.providerFor(I.normalize("^TNX")).fallbacks, ["fred"]);
 });
 
+test("the 23-hour day says open in every session, and knows holidays and 1 PM closes", () => {
+  const nvda = I.normalize("NVDA"), st = (iso, periods) => I.marketStatus(nvda, Date.parse(iso), periods), id = (iso) => I.usSession(Date.parse(iso)).id;
+  assert.match(st("2026-12-23T13:23:00Z").label, /^OPEN · PRE-MARKET UNTIL 9:30 AM$/); // 8:23 AM ET
+  assert.equal(st("2026-12-23T15:00:00Z").label, "OPEN");
+  assert.match(st("2026-12-23T22:00:00Z").label, /^OPEN · AFTER-HOURS UNTIL 8 PM$/);
+  assert.equal(st("2026-12-24T01:30:00Z").label, "CLOSED UNTIL 9 PM"); // the 8-9 PM pause
+  assert.match(st("2026-12-24T02:30:00Z").label, /^OPEN · OVERNIGHT/);
+  assert.equal(id("2026-12-24T17:59:00Z"), "regular"); assert.equal(id("2026-12-24T18:00:00Z"), "post"); // Christmas Eve closes at 1 PM
+  assert.match(st("2026-12-24T18:30:00Z").label, /UNTIL 5 PM$/);
+  assert.equal(st("2026-12-25T03:00:00Z").label, "CLOSED"); // no session the night before Christmas
+  assert.equal(st("2026-12-25T15:00:00Z").code, "CLOSED"); assert.equal(st("2026-12-26T03:00:00Z").code, "CLOSED");
+  assert.equal(id("2026-12-28T02:30:00Z"), "night"); // Sunday 9:30 PM
+  const old = { regular: { start: Date.parse("2026-12-22T14:30:00Z"), end: Date.parse("2026-12-22T21:00:00Z") } };
+  assert.equal(st("2026-12-23T13:23:00Z", old).code, "PRE", "yesterday's session times don't turn today into closed");
+  assert.equal(I.marketStatus(I.normalize("^GSPC"), Date.parse("2026-12-25T15:00:00Z")).code, "CLOSED");
+});
+
 test("extended-hours line: pre-market before the open, after-hours after the close, nothing in session", () => {
   const T = (h, m = 0) => Date.UTC(2026, 10, 25, h + 5, m); // ET → UTC (EST)
   const q = { price: 100, regularSession: { start: T(9, 30), end: T(16) },
