@@ -134,7 +134,7 @@
     if (window.__VISITOR) return "";
     fitAction(d);
     const sym = symOf(), p = posOf(d, sym), acts = actions(p), all = MT.mode === "all";
-    const head = `<h4>Trade <em>${d.marketOpen ? '<span class="up">●</span> market open · market orders fill at the live price' : "market closed · orders fill at the first fresh price after the open"}</em></h4>`;
+    const head = `<h4>Trade <em>${d.marketOpen ? '<span class="up">●</span> market open · market orders fill at the live price' : "paused · trading runs 9 PM to 8 PM ET · orders fill at the first fresh price"}</em></h4>`;
     if (MT.review) {
       const pv = estimate(d);
       return `<div class="mt-t" id="mtTicket">${head}<div class="mt-wrap"><div class="mt-tk">

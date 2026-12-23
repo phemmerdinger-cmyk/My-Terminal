@@ -8,13 +8,13 @@ const M = 60_000, DAY = 1440 * M, stamp = Date.parse;
 const bar = (t, p) => ({ time: t / 1000, open: p, close: p, high: p * 1.004, low: p * 0.996 });
 
 test("review pauses all seven days in Eastern time and requires a completed same-day review", () => {
-  const winter = stamp("2026-12-05T14:00:00Z"), summer = stamp("2026-07-04T13:00:00Z");
+  const winter = stamp("2026-12-06T01:00:00Z"), summer = stamp("2026-07-05T00:00:00Z");
   for (const start of [winter, summer]) {
     assert.equal(G.marketReview(start - 1).allowsOrders, true);
     assert.equal(G.marketReview(start, start).active, true);
-    assert.equal(G.marketReview(start + 30 * M - 1, start).allowsOrders, false);
-    assert.equal(G.marketReview(start + 30 * M, start - DAY).allowsOrders, false);
-    assert.equal(G.marketReview(start + 30 * M, start).allowsOrders, true);
+    assert.equal(G.marketReview(start + 60 * M - 1, start).allowsOrders, false);
+    assert.equal(G.marketReview(start + 60 * M, start - DAY).allowsOrders, false);
+    assert.equal(G.marketReview(start + 60 * M, start).allowsOrders, true);
   }
 });
 
@@ -72,7 +72,7 @@ test("each bot uses its own crypto horizon, waits for a later quote, and saves i
 });
 
 test("a pending global order cannot fill at the review boundary and requires a new signal and quote afterward", async () => {
-  let now = stamp("2026-12-05T13:59:00Z");
+  let now = stamp("2026-12-06T00:59:00Z");
   const { dayBars } = sample(now);
   let saved;
   const desk = createGlobalPaper({
@@ -86,7 +86,7 @@ test("a pending global order cannot fill at the review boundary and requires a n
   await desk.tick();
   assert.equal((await desk.view("swing")).trades.length, 0);
   assert.equal((await desk.view("swing")).pending.length, 0);
-  now += 30 * M;
+  now += 60 * M;
   await desk.tick("swing");
   assert.equal((await desk.view("swing")).trades.length, 0);
   assert.equal((await desk.view("swing")).pending.length, 1);

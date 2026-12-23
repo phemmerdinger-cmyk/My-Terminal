@@ -158,6 +158,7 @@ function createSpider(deps) {
     const close = deps.earlyClose && deps.earlyClose.has(e.day) ? 13 * 60 : 16 * 60;
     return e.min >= 9 * 60 + 30 && e.min < close;
   }
+  const busyHours = (t) => marketOpen(t) || !!(deps.active && deps.active()); // how often jobs repeat; quotes still use marketOpen
   function session(t = now()) {
     const e = et(t), td = tradingDay(e.day, e.wd), close = deps.earlyClose && deps.earlyClose.has(e.day) ? 13 * 60 : 16 * 60;
     const phase = !td ? "closed (" + (e.wd === "Sat" || e.wd === "Sun" ? "weekend" : "holiday") + ")" : e.min < 4 * 60 ? "overnight" : e.min < 9 * 60 + 30 ? "pre-market" : e.min < close ? "open" : e.min < 20 * 60 ? "after-hours" : "overnight";
@@ -302,7 +303,7 @@ function createSpider(deps) {
 
   // ------------------------------------------------------------ queue + priority engine
   function prioritize(j) {
-    const spec = JOBS[j.type], t = now(), open = marketOpen(t), x = j.extra || {};
+    const spec = JOBS[j.type], t = now(), open = busyHours(t), x = j.extra || {};
     const ttl = spec.ttl ? spec.ttl[open ? 0 : 1] * MIN : 6 * HOUR;
     const last = ST.lastRun[j.key];
     const P = {};
@@ -359,7 +360,7 @@ function createSpider(deps) {
   }
   function plan() {
     if (ST.ctrl.paused) return; // automatic research is paused; "Research now" and company research still run
-    const t = now(), open = marketOpen(t), f = clamp(+ST.ctrl.freq || 1, 0.5, 4), off = new Set(ST.ctrl.off || []);
+    const t = now(), open = busyHours(t), f = clamp(+ST.ctrl.freq || 1, 0.5, 4), off = new Set(ST.ctrl.off || []);
     for (const [type, spec] of Object.entries(JOBS)) {
       if (!spec.ttl || off.has(type)) continue;
       if (type === "portfolio_scan" && !held().length) continue;

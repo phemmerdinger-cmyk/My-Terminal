@@ -2,7 +2,7 @@
 // account each, stored in one document. Every fill is a real trade price printed AFTER the decision, plus modeled costs;
 // if none arrives the order waits or lapses. Nothing here can reach a real brokerage account.
 //   every 5 s   fills, news exits     every 20 s  headlines     every minute  portfolio split
-//   every 30 min in regular hours, and 8:05 PM: the S&P 500 scan. 8-9 PM, while trading pauses: the day's review.
+//   every 30 min in every session, plus finished closes at 4:25 PM: the S&P 500 scan. 8-9 PM, while trading pauses: the day's review.
 "use strict";
 const C = require("./auto-bots-core.js"), H = require("./desk-traders-hours.js");
 const { freshBook, value, trade, summarize, guard } = require("./desk-traders-runner.js");
@@ -125,7 +125,7 @@ function createAutoBots({ store, clock, prevSession, news, rows, print, quotes, 
   // ---- the scan and the portfolio targets
   async function scanTick(t, sess) {
     const done = t.trading && t.min >= t.close + 25 ? t.day : prevSession(t.day), fullDue = scan.day !== done && now() - at.scanFail > 5 * 60_000;
-    const liveDue = !fullDue && scan.closes && sess && sess.id === "regular" && now() - at.scan > RESCAN;
+    const liveDue = !fullDue && scan.closes && sess && now() - at.scan > RESCAN;
     if (!fullDue && !liveDue) return;
     if (fullDue) {
       const mine = await run((s) => pfs.flatMap((p) => [...s.books[p.id].mine, ...Object.keys(s.books[p.id].positions)])), syms = [...new Set([...names().list.map((x) => x.sym), "SPY", "BIL", "IEF", ...mine])];

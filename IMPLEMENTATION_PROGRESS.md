@@ -3,6 +3,14 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
+### 23-hour trading for the whole site, real screens in Bot HQ (2026-12-22, owner request)
+- **One trading day** runs 9 PM to 8 PM ET: overnight, pre-market, regular, after-hours. 8–9 PM is the pause: no new orders, bots review. (The daily pause used to be 9:00–9:30 AM.) Calendar and price rules: `phaseAt`, `sessionQuote`, `withinLimit`, `asDaySession` in `desk-traders-hours.js`.
+- **Swing** decides once per session on finished daily closes. **Day** trades each session's own opening range. **Quant** plans at 4:25 PM and fills at the next session. Outside 9:30–4 a fill needs a real trade after the decision, within 1% of the signal's close for swing and quant, and pays 8 bps (overnight) or 3 bps (pre/after) extra per side. None of this was tested on past extended-hours prices.
+- Overnight prices exist only while the owner's Robinhood login is connected; without it nothing trades overnight.
+- Published strategy results still describe regular hours only. The S&P 500 map and index levels are still regular-session figures.
+- **Bot HQ:** `GET /api/hq/screens` (owner only, `hq-screens-core.js`) feeds each desk: the chart it is judging with its levels, its latest table and its log. Walls show the session, every bot's result, recorded actions, waiting orders, risk limits and headlines read. Point at a desk or wall to enlarge it; empty means nothing is recorded.
+- **Blank closes:** Yahoo left the 12/22 daily close empty for hours on every stock checked. `fillLastClose` uses that day's official last price from the same response. The swing bot now skips a stock whose latest close is missing instead of using the day before's.
+
 ### News trader, portfolio bots, bot map, charts on every market (2026-12-22, owner request)
 - **Four new paper bots** (`auto-bots-core.js` rules, `auto-bots-runner.js` books and schedule, one stored document `auto-bots-v1`). News Trader: 10% per trade, up to 8, −2%/+3%/two hours, flat before 8 PM. Aggressive, Average and Safety hold 80/20, 50/50 and 20/80 stocks to T-bills (BIL/IEF) and rebalance at 2 points of drift. The rules are our own, not published and not backtested. No broker order call exists.
 - Portfolio bots never touch the owner's portfolios. "Copy into bot" (`POST /api/auto-bots/link`) copies holdings at live prices and restarts that bot's record.

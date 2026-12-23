@@ -44,7 +44,7 @@ function createGlobalPaper({ store, quotes, history, usdQuote, blocked, clock = 
       const periods = await history("SPY", false);
       const now = clock(), bars = G.completedBars(periods, REVIEW_ASSET, now);
       const close = bars.at(-1), previous = bars.at(-2);
-      if (!close || !previous || now - close.time * 1000 > 4 * 24 * 60 * G.MINUTE) return;
+      if (!close || !previous || now - close.time * 1000 > 5 * 24 * 60 * G.MINUTE) return;
       const change = (close.close / previous.close - 1) * 100;
       await transaction((next) => {
         if (!G.marketReview(now, next.reviewedAt).needsReview) return false;
@@ -177,7 +177,7 @@ function createGlobalPaper({ store, quotes, history, usdQuote, blocked, clock = 
   async function view(bot) {
     await ready();
     const book = state.books[bot], { day, active, needsReview } = reviewState(), at = clock();
-    const activity = active || needsReview ? { at, phase: "waiting", title: active ? "9:00–9:30 AM ET market review" : "Waiting for today's market review",
+    const activity = active || needsReview ? { at, phase: "waiting", title: active ? "8:00–9:00 PM ET market review" : "Waiting for today's market review",
       why: active ? state.reviewWhy && !needsReview ? state.reviewWhy : "Reviewing the latest completed U.S. market session. Automated paper orders resume after the review window." : "The bots are waiting for usable data to complete today's review before placing paper orders." } : progress[bot] || null;
     const positions = Object.entries(book.positions).map(([sym, p]) => ({ sym, dir: "long", shares: p.shares, entry: p.cost, chartEntry: p.chartEntry ?? null, price: marks[sym]?.price ?? null,
       pnl: marks[sym] ? (marks[sym].price - p.cost) * p.shares : null, market: G.MARKETS[sym].label, at: p.at }));

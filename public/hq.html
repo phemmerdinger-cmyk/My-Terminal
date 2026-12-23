@@ -161,7 +161,7 @@ body.home main{padding:0}
 @media (max-width:760px){.bd-nav{margin-left:0}.bd-t .opt{display:none}.bd-t th,.bd-t td:not(:first-child),.bd-t td{padding:9px 6px;font-size:12px}.bd-t td small{max-width:112px}.bd-t td:first-child{white-space:normal}}
 @media (max-width:1280px){.top .hs{display:none}}
 @media (max-width:760px){.globe .colhead{display:none}.gport{min-width:88px;padding:7px 6px}.shell{grid-template-columns:minmax(0,1fr)}nav.side{position:static;height:auto;display:flex;overflow-x:auto}nav.side h6,nav.side .foot{display:none}nav.side button{white-space:nowrap}.top .hs{display:none}.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.src{display:none}}
-</style>
+.bpscreens{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}.bpscr{width:100%;aspect-ratio:4/3;display:block}</style>
 </head>
 <body>
 <div class="top">
@@ -230,7 +230,7 @@ body.home main{padding:0}
     <section class="view" id="v-strategies"><div class="split"><div class="card slist" id="slist"></div><div id="sdetail"></div></div></section>
     <section class="view" id="v-rules"><div class="card"><div class="ch">Your check <em>· rule by rule: what the bots really do</em><span class="r" id="ruleN"></span></div><div class="cb" id="rule"></div></div></section>
     <section class="view" id="v-map"><div id="map"></div></section>
-    <section class="view" id="v-room"><div class="card"><div class="ch">Inside the globe <em>· every agent at its desk · click a desk for its research</em><span class="r">from the bots' latest scans</span></div><div class="cb room"><div class="roomhud" id="roomHud"></div><canvas id="room"></canvas><div class="agentcard" id="agent" hidden></div></div>
+    <section class="view" id="v-room"><div class="card"><div class="ch">Inside the globe <em>· every agent at its desk · point at a desk to see its screens, click it to open</em><span class="r">from the bots' latest scans</span></div><div class="cb room"><div class="roomhud" id="roomHud"></div><canvas id="room"></canvas><div class="agentcard" id="agent" hidden></div></div>
       <div class="roomhint">drag: turn the room · click a desk: open that agent's research and numbers</div></div></section>
     <section class="view" id="v-paper"><div class="card"><div class="ch">Paper &amp; live <em>· every open position · live trading: none (paper money only)</em></div><div class="cb" id="paper"></div></div></section>
     <section class="view" id="v-decisions"><div class="card"><div class="ch">Decisions <em>· made automatically: toughness gates, pre-buy vetoes, defense mode</em></div><div class="cb" id="declog"></div></div></section>

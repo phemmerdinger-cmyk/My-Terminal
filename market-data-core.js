@@ -146,4 +146,26 @@ function staleMeta(meta, regular, bar, barSeconds = 300) {
   if (!meta || !regular || !bar || !(bar.c > 0) || !(meta.regularMarketPrice > 0) || !(meta.regularMarketTime < regular.start) || !(bar.t >= regular.start)) return null;
   return { price: bar.c, time: Math.min(bar.t + barSeconds, regular.end), prevClose: meta.regularMarketPrice };
 }
-module.exports = { staleMeta, last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredLatest, fredQuote, optionChain, tradingPeriods };
+// Yahoo can leave a finished day's close blank for hours after 4 PM (seen on every US stock on 2026-12-22) while its quote
+// already carries that day's official last price. Fills the blank with that price, only when the quote is from the same
+// session and that session has ended. r: a daily chart result; dayOf(seconds) = exchange date. Returns r.
+function fillLastClose(r, dayOf, now = Date.now() / 1000) {
+  const m = r && r.meta, q = r && r.indicators && r.indicators.quote && r.indicators.quote[0], ts = r && r.timestamp, end = m && m.currentTradingPeriod && m.currentTradingPeriod.regular && m.currentTradingPeriod.regular.end;
+  if (!q || !q.close || !ts || !ts.length || !(m.regularMarketPrice > 0) || !(m.regularMarketTime > 0) || !(end > 0)) return r;
+  const i = ts.length - 1, day = dayOf(m.regularMarketTime);
+  if (q.close[i] != null || dayOf(ts[i]) !== day) return r;
+  const ended = dayOf(end) === day ? now >= end && m.regularMarketTime >= end - 60 : end > m.regularMarketTime; // or the next session is already the current one
+  if (!ended) return r;
+  q.close[i] = m.regularMarketPrice;
+  const adj = r.indicators.adjclose && r.indicators.adjclose[0] && r.indicators.adjclose[0].adjclose; // adjustments only change earlier days, so the newest day's adjusted close is its close
+  if (adj && adj.length === ts.length && adj[i] == null) adj[i] = m.regularMarketPrice;
+  return r;
+}
+// Yahoo sometimes pairs today's price with the close from two sessions ago (^GSPC and ^DJI on 2026-12-22: +0.23% shown, -0.42%
+// real) while its own percent change is right. When the two disagree, the previous close is worked back from that percent.
+function prevCloseOf(meta) {
+  const prev = meta.chartPreviousClose ?? meta.previousClose, pct = meta.regularMarketChangePercent, price = meta.regularMarketPrice;
+  if (!(price > 0) || !(prev > 0) || !Number.isFinite(pct) || pct <= -100 || Math.abs((price / prev - 1) * 100 - pct) <= 0.02) return prev;
+  return +(price / (1 + pct / 100)).toFixed(price < 10 ? 4 : 2);
+}
+module.exports = { prevCloseOf, fillLastClose, staleMeta, last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredLatest, fredQuote, optionChain, tradingPeriods };

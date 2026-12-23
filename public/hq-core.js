@@ -22,7 +22,7 @@
     const trades = (j.trades || []).slice(0, 400).map((t) => ({ t: num(t.t), side: t.side, sym: t.sym, shares: num(t.shares), price: num(t.price), pnl: num(t.pnl), why: t.why || t.reason || "" }));
     const plans = kind === "swing" ? ((j.plan && j.plan.orders) || []).map((o) => ({ side: o.side, sym: o.sym, amount: num(o.amount), why: o.why, when: "at the open" }))
       .concat(((j.pending && j.pending.orders) || []).map((o) => ({ side: o.side, sym: o.sym, amount: null, why: o.why, when: "waiting for a fresh quote" })))
-      : kind === "quant" ? ((j.pending && j.pending.orders) || []).map((o) => ({ side: o.side, sym: o.sym, amount: num(o.shares) && num(o.referencePrice) ? o.shares * o.referencePrice : null, why: j.pending.why, when: "next open" }))
+      : kind === "quant" ? ((j.pending && j.pending.orders) || []).map((o) => ({ side: o.side, sym: o.sym, amount: num(o.shares) && num(o.referencePrice) ? o.shares * o.referencePrice : null, why: j.pending.why, when: "next real price within 1%, or the open" }))
       : Object.entries(j.entries || {}).map(([sym, f]) => ({ side: f.side > 0 ? "BUY" : "SHORT", sym, amount: null, why: "approved entry waiting for its bar", when: "next bar" }));
     const positions = (j.positions || []).map((p) => ({ sym: p.sym, value: num(p.value), pnl: num(p.pnl), weight: num(p.weight), note: p.setup || p.name || null, short: p.dir === "short" || p.shares < 0 }));
     const value = num(j.value) ?? (eq.length ? eq[eq.length - 1].v : start);

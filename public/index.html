@@ -2121,11 +2121,13 @@ const deskClocks = [...document.querySelectorAll("[data-desk-zone]")].map((eleme
 function marketState(){
   const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"numeric",minute:"numeric",hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value]));
   const m=(+p.hour%24)*60+ +p.minute, wd=p.weekday;
+  // the 23-hour day: 9 PM the evening before to 8 PM, Sunday night to Friday
+  if(m>=1260? !["Fri","Sat"].includes(wd) : m<240&&wd!=="Sat"&&wd!=="Sun") return ["● Overnight trading","var(--amber)"];
   if(wd==="Sat"||wd==="Sun") return ["Market closed","var(--dim)"];
   if(m>=570&&m<960) return ["● Market open","var(--up)"];
-  if(m>=240&&m<570) return ["Pre-market","var(--amber)"];
-  if(m>=960&&m<1200) return ["After hours","var(--amber)"];
-  return ["Market closed","var(--dim)"];
+  if(m>=240&&m<570) return ["● Pre-market trading","var(--amber)"];
+  if(m>=960&&m<1200) return ["● After-hours trading","var(--amber)"];
+  return ["Trading paused until 9 PM","var(--dim)"];
 }
 function tick(){
   const now=new Date();
@@ -3590,7 +3592,7 @@ function apRender(d){
   <div class="ap-mini">${[["Days running",days,d.firstTrade?"since "+new Date(d.firstTrade).toLocaleDateString("en-US",{month:"short",day:"numeric"}):"not started"],["Peak",$m(peak),"low "+$m(low)],["Worst drop",dd.toFixed(1)+"%","from a peak"],["To bust",$m(Math.max(0,d.value-d.bustAt)),"busts under "+$m(d.bustAt)],["Invested",(d.value?Math.round(inv/d.value*100):0)+"%",d.positions.length+" stocks"]].map(([l,v,s])=>`<div><span>${l}</span><b>${v}</b><small>${s}</small></div>`).join("")}</div>`;
   $("apMore").innerHTML=`
   <details class="ap-hood" ${APV.hood?"open":""} ontoggle="APV.hood=this.open"><summary>Under the hood <small>· holdings, trade log, signals, rankings &amp; rules</small></summary>
-  ${plan&&!d.marketOpen?`<div class="bt-card"><h4>🔔 Opening-bell plan <em>built overnight from news &amp; earnings · updated ${ago(plan.t)}</em></h4>${plan.orders.length?`<div class="ap-log">${plan.orders.map(o=>`<div class="ap-tr"><span class="sd ${o.side}">${o.side}</span><div><b>${esc(o.sym)}</b> · about ${$m(o.amount)}<p>${esc(o.why)}</p></div><time>at 9:30 AM</time></div>`).join("")}</div>`:`<div class="ap-note">No changes planned — if overnight news or earnings change that, this list updates before the bell.</div>`}</div>`:""}
+  ${plan&&!d.marketOpen?`<div class="bt-card"><h4>🔔 Next-session plan <em>built from the latest daily closes · updated ${ago(plan.t)}</em></h4>${plan.orders.length?`<div class="ap-log">${plan.orders.map(o=>`<div class="ap-tr"><span class="sd ${o.side}">${o.side}</span><div><b>${esc(o.sym)}</b> · about ${$m(o.amount)}<p>${esc(o.why)}</p></div><time>next session</time></div>`).join("")}</div>`:`<div class="ap-note">No changes planned — if overnight news or earnings change that, this list updates before the bell.</div>`}</div>`:""}
   <div class="ap-two">
     <div class="bt-card"><h4>📰 News moving the bot <em>${sig?`market tone ${sig.macro>0?"+":""}${(sig.macro||0).toFixed(1)}`:""}</em></h4>${sig&&sig.news&&sig.news.length?sig.news.map(x=>apSigRow(x,"news")).join(""):`<div class="ap-note">No strong headlines about its stocks right now.</div>`}</div>
     <div class="bt-card"><h4>📅 Earnings watch <em>beats get bought, misses get sold, no buys right before a report</em></h4>${sig&&sig.earnings&&sig.earnings.length?sig.earnings.map(x=>apSigRow(x,"earn")).join(""):`<div class="ap-note">None of its stocks report in the next two days.</div>`}</div>
@@ -3601,12 +3603,12 @@ function apRender(d){
   ${sig?`<div class="bt-card"><h4>Live rankings <em>${ago(sig.t)}${sig.riskOff?" · ⚠ S&amp;P below its 200-day average: 20% cash":""}</em></h4><div class="ap-wrap"><table class="ap-tbl"><thead><tr><th>#</th><th>Stock</th><th>Score</th><th>News</th><th>3-mo</th><th>Today</th><th>Analysts</th><th>Trend</th><th title="10-K health grade from the filing crawler's scorecard">Health</th></tr></thead><tbody>${sig.top.map((x,i)=>`<tr><td>${i+1}</td><td class="n"><b>${esc(x.sym)}</b> <span class="ap-tag ${x.sleeve==="safe"?"safe":"risk"}">${x.sleeve||"risk"}</span>${x.held?' <span class="ap-tag own">held</span>':""}<small>${esc(x.name||"")}</small></td><td>${Math.round(x.score*100)}</td><td class="${cls(x.news)}">${x.news>0?"+":""}${x.news.toFixed(1)}</td><td class="${cls(x.mom)}">${pct(x.mom*100)}</td><td class="${cls(x.day)}">${pct(x.day)}</td><td>${x.adj==null?"—":x.adj.toFixed(2)}</td><td>${x.trend===1?"▲▲":x.trend?"▲":"▼"}</td><td>${x.grade?`<b class="${/[AB]/.test(x.grade)?"up":/[DF]/.test(x.grade)?"down":""}">${x.grade}</b>`:"—"}</td></tr>`).join("")}</tbody></table></div></div>`:""}
   <div class="bt-card"><h4>How the swing bot trades <em>paper money only · not financial advice</em></h4>
   <ul class="ap-rules">
-    <li><b>Who decides?</b> The server follows fixed rules around the clock. Trade execution follows each strategy’s market hours.</li>
+    <li><b>Who decides?</b> The server follows fixed rules around the clock. They trade 23 hours a day, 9 PM to 8 PM ET, and only on a real, fresh price.</li>
     <li><b>All day, every trading day:</b> stops are checked every minute and about 70 stocks are re-scored every 10 minutes.</li>
     <li><b>10-K health grade:</b> every candidate is graded A–F with a 10-K scorecard (up to 15 checks on its last two 10-Ks: cash backing profit, margins, debt, dilution, and more). A and B add a little to a stock's score, D takes some off, and an F is never bought — and is sold if the bot holds it.</li>
     <li><b>Uses the whole site:</b> analyst ratings from the Best Buys scan (30%), 3-month momentum (20%), trend vs 50/200-day averages (20%), <b>news</b> from all five outlets, trending top stories, Smart Money and each stock's own headlines (20%), and today's strength vs the S&amp;P (10%).</li>
     <li><b>Earnings:</b> a company that beats estimates gets a boost (even if it reported at night — it buys at the opening bell); a miss is sold right away; it won't open a new position the day before a report.</li>
-    <li><b>Overnight:</b> it keeps reading news and the earnings calendar and builds an opening-bell plan, carried out at 9:30 AM.</li>
+    <li><b>All 23 hours:</b> it checks once per session (9 PM, 4 AM, 9:30 AM and 4:25 PM ET). Outside 9:30–4 an order fills only at a real price within 1% of the signal's close. 9 PM–4 AM needs Robinhood connected.</li>
     <li><b>80% risk:</b> 10 equal slots — <b>8 high-risk</b> (the most volatile, fastest-moving names that score well) and <b>2 safe</b> (the calmest well-rated stocks). It stays fully invested instead of sitting in cash.</li>
     <li><b>Pace — about 2 trades a day (~14 a week):</b> once a day it swaps its weakest holding for a better-ranked stock in the same group (a sell and a buy = 2 trades), and catches up later in the week if it's behind. Never more than 4 trades a day or 14 in 7 days from swaps, swaps at least 90 minutes apart, and nothing bought less than an hour ago is swapped. Stop-losses and bad-news sells always happen right away, whatever the pace.</li>
     <li><b>Sells on:</b> very bad news or an earnings miss. High-risk picks get room to swing — sold at −15% from the buy price or −20% from their high, or when they fall below both their 50- and 200-day averages. Safe picks: −8%, −10% from the high, or below the 200-day average.</li>
@@ -3656,7 +3658,7 @@ function botNotepad(){
         <div class="hd-m"><small>put in</small>${$m(r.inv)}</div>
         <div class="hd-r"><b data-lv="pv">${$m(r.val)}</b><small data-lv="pp" class="${cls(r.pnl)}">${pct(r.ret*100)} · ${sgn(r.pnl)}</small></div>
         <div class="hd-x">${(+r.sh).toFixed(r.sh%1?2:0)} sh · ${d.value?Math.round(r.val/d.value*100):0}% of account${r.day!=null?` · today <span class="${cls(r.day)}">${pct(r.day)}</span>`:""} · ${r.note} · since ${since(r.at)}</div></div>`).join("")
-      :`<div class="hd-empty">${swing?"Nothing held right now — it buys at the next opening bell.":"No open trades. The trader checks for ETF reversals during the regular session."}</div>`}${orders}</div>`;
+      :`<div class="hd-empty">${swing?"Nothing held right now — it decides at the start of each session, 23 hours a day.":"No open trades. The trader checks each session's opening range, 23 hours a day."}</div>`}${orders}</div>`;
   };
   const order=BOTS.sel==="quant"?[["quant",BOTS.d.quant],["swing",BOTS.d.swing],["day",BOTS.d.day]]:BOTS.sel==="day"?[["day",BOTS.d.day],["swing",BOTS.d.swing],["quant",BOTS.d.quant]]:[["swing",BOTS.d.swing],["day",BOTS.d.day],["quant",BOTS.d.quant]];
   const n=["swing","day","quant"].reduce((a,k)=>a+(BOTS.d[k]?BOTS.d[k].positions.length:0),0);
@@ -4878,8 +4880,11 @@ function nySession(){
   if(!wkend&&sec>=O&&sec<C){ st="open"; label="MARKET OPEN"; target="CLOSING BELL IN"; from=O; to=C; }
   else if(!wkend&&sec>=P&&sec<O){ st="pre"; label="PRE-MARKET"; target="OPENING BELL IN"; from=P; to=O; }
   else if(!wkend&&sec>=C&&sec<A){ st="post"; label="AFTER HOURS"; target="AFTER-HOURS ENDS IN"; from=C; to=A; }
+  else if(sec>=21*3600?!["Fri","Sat"].includes(wd):!wkend&&sec<P){ st="night"; label="OVERNIGHT"; target="PRE-MARKET IN"; }
   else { st="closed"; label="CLOSED"; target="OPENING BELL IN"; }
   let left;
+  if(st==="night"){ left=(sec>=21*3600?86400-sec:-sec)+P; from=sec>=21*3600?sec-(7*3600-left):sec-(7*3600-left); to=from+7*3600; }
+  else
   if(st==="closed"){ const dayIdx=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(wd); let add=0;
     if(!wkend&&sec<P) add=0; else { add=1; let d=(dayIdx+1)%7; while(d===0||d===6){ add++; d=(d+1)%7; } }
     left=add*86400+O-sec; from=0; to=1; }
@@ -4898,7 +4903,7 @@ function nyTick(){ // every second: clock and session ring
     <circle r="${R}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="9"/>
     <circle r="${R}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(Cc*s.prog).toFixed(1)} ${Cc.toFixed(1)}" transform="rotate(-90)" filter="url(#nyGl)"/>
     ${s.st!=="closed"?`<circle r="5" fill="#fff" filter="url(#nyGl)" transform="rotate(${(s.prog*360-90).toFixed(2)}) translate(${R} 0)"/>`:""}</svg>
-    <div class="lbl"><small>${s.target}</small><b>${s.left}</b><span>${s.st==="open"?"REGULAR SESSION":s.st==="pre"?"PRE-MARKET SESSION":s.st==="post"?"EXTENDED HOURS":"NEXT SESSION"}</span></div>`);
+    <div class="lbl"><small>${s.target}</small><b>${s.left}</b><span>${s.st==="open"?"REGULAR SESSION":s.st==="pre"?"PRE-MARKET SESSION":s.st==="post"?"EXTENDED HOURS":s.st==="night"?"OVERNIGHT SESSION":"NEXT SESSION"}</span></div>`);
 }
 setInterval(nyTick,1000);
 const capw=r=>r.mc||1;

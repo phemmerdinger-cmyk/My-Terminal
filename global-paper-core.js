@@ -39,12 +39,14 @@ function localClock(at, zone) {
   return { day: `${p.year}-${p.month}-${p.day}`, minute: +p.hour * 60 + +p.minute };
 }
 
+// The daily pause is the 8-9 PM analysis hour, when US stocks don't trade either.
+const REVIEW_FROM = 1200, REVIEW_TO = 1260;
 function marketReview(at = Date.now(), reviewedAt = 0) {
   const zone = "America/New_York", { day, minute } = localClock(at, zone);
-  const active = minute >= 540 && minute < 570;
+  const active = minute >= REVIEW_FROM && minute < REVIEW_TO;
   const reviewed = Number.isFinite(reviewedAt) && reviewedAt > 0 && reviewedAt <= at &&
-    localClock(reviewedAt, zone).day === day && localClock(reviewedAt, zone).minute >= 540;
-  return { day, active, needsReview: minute >= 540 && !reviewed, allowsOrders: minute < 540 || (!active && reviewed) };
+    localClock(reviewedAt, zone).day === day && localClock(reviewedAt, zone).minute >= REVIEW_FROM;
+  return { day, active, needsReview: minute >= REVIEW_FROM && !reviewed, allowsOrders: minute < REVIEW_FROM || (!active && reviewed) };
 }
 
 // 9:30 AM–4:00 PM New York time on weekdays belongs to the US market: the three bots trade US stocks then, so the global

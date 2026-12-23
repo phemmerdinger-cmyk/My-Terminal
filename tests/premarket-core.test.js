@@ -6,12 +6,12 @@ const P = require("../premarket-core.js");
 const NOW = Date.UTC(2026, 10, 25, 13, 0); // 8:00 AM ET
 const q = (price, pre, ageMin = 5) => ({ price, name: "x", preMarket: pre == null ? null : { price: pre, changePct: (pre / price - 1) * 100, marketTime: NOW - ageMin * 60e3 } });
 
-test("runs 6:00–9:30 AM and 4–5 PM ET on trading days only", () => {
+test("runs 4:00–9:30 AM and 4–8 PM ET on trading days only", () => {
   assert.equal(P.phase({ wd: "Wed", min: 6 * 60 }), "pre");
-  assert.equal(P.phase({ wd: "Wed", min: 5 * 60 + 59 }), "off");
+  assert.equal(P.phase({ wd: "Wed", min: 3 * 60 + 59 }), "off");
   assert.equal(P.phase({ wd: "Wed", min: 9 * 60 + 30 }), "off");
   assert.equal(P.phase({ wd: "Wed", min: 16 * 60 + 30 }), "after");
-  assert.equal(P.phase({ wd: "Wed", min: 17 * 60 }), "off");
+  assert.equal(P.phase({ wd: "Wed", min: 20 * 60 }), "off");
   assert.equal(P.phase({ wd: "Sat", min: 7 * 60 }), "off");
   assert.equal(P.phase({ wd: "Thu", min: 7 * 60, holiday: true }), "off");
 });

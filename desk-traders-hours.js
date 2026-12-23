@@ -94,4 +94,35 @@ function extFills(orders, positions, prices, equity, now) {
   if (rows.every((x) => !x.sell || x.px)) out.push(...rows.filter((x) => !x.sell && x.px)); // buys wait for the sales that pay for them
   return out;
 }
-module.exports = { FLAT_BEFORE, SESSIONS, SPAN, DAILY_LIMIT, FRESH_MS, tradeClock, sessionAt, planExt, extFills, addDay };
+
+// ---- the three main traders, My Trader and the shared checks on the same 23-hour day.
+// Exact phase of a minute on the trading date: "night" | "pre" | "regular" | "post", or null while trading is paused.
+function phaseAt({ day, min, trading, close }) {
+  if (!trading) return null;
+  const end = close < 960 ? 1020 : SPAN.post[1], make = (id, from, to) => ({ id, day, min, close, from, to, ext: id !== "regular", name: SESSIONS[id] ? SESSIONS[id].name : "regular", extra: SESSIONS[id] ? SESSIONS[id].extra : 0 });
+  if (min >= -180 && min < 240) return make("night", -180, 240);
+  if (min >= 240 && min < OPEN) return make("pre", 240, OPEN);
+  if (min >= OPEN && min < close) return make("regular", OPEN, close);
+  if (min >= close && min < end) return make("post", close, end);
+  return null;
+}
+// The quote as the current session trades it. Outside 9:30-4 the price is the newest real trade of that session (extended
+// quote, live stream or finished minute); without one the regular quote is returned with its old time, so nothing can fill on it.
+function sessionQuote(q, phase, { tick = null, bar = null, now = Date.now(), start = 0 } = {}) {
+  if (!q || q.error || !phase || !phase.ext) return q;
+  const seen = [phase.id === "night" ? q.overnight : phase.id === "pre" ? q.preMarket : q.postMarket, tick && { price: tick.p, marketTime: tick.t }, bar && { price: bar.c, marketTime: bar.t * 1000 }]
+    .filter((x) => x && x.price > 0 && Number.isFinite(x.marketTime) && x.marketTime <= now && x.marketTime >= start && !(q.marketTime > x.marketTime));
+  const x = seen.sort((a, b) => b.marketTime - a.marketTime)[0]; if (!x) return q;
+  // after the close, today's move is measured from yesterday's close; before the open, from the last close
+  const ref = phase.id === "post" ? q.prevClose : q.price;
+  return { ...q, price: x.price, marketTime: x.marketTime, delayMin: 0, regularPrice: q.price, extSession: phase.id, ...(ref > 0 ? { change: x.price - ref, changePct: (x.price / ref - 1) * 100 } : {}) };
+}
+// Orders decided on a regular close fill outside 9:30-4 only within 1% of it (against the order); otherwise they wait.
+const withinLimit = (side, price, ref) => !(ref > 0) || (side === "BUY" ? price <= ref * (1 + DAILY_LIMIT) : price >= ref * (1 - DAILY_LIMIT));
+// The day trader's opening-range rules read a session as if it opened at 9:30: same minutes, same checks. The session ends
+// early enough to be flat before the next one. There is no share volume here, so each minute counts the same.
+function asDaySession(phase) {
+  const span = Math.min(390, phase.to - phase.from - FLAT_BEFORE);
+  return { min: phase.min - phase.from + OPEN, close: OPEN + span, bars: (bars) => bars.filter((b) => b.d === phase.day && b.m >= phase.from && b.m < phase.from + span).map((b) => ({ ...b, m: b.m - phase.from + OPEN, v: 1 })) };
+}
+module.exports = { phaseAt, sessionQuote, withinLimit, asDaySession, FLAT_BEFORE, SESSIONS, SPAN, DAILY_LIMIT, FRESH_MS, tradeClock, sessionAt, planExt, extFills, addDay };

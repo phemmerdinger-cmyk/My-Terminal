@@ -57,14 +57,14 @@
 
   // ---------------------------------------------------------------- data
   async function loadBots() {
-    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor", "hq/desk-work", "desk-traders?desk=swing&full=1", "desk-traders?desk=day&full=1", "desk-traders?desk=quant&full=1", "robinhood", "mytrader", "hq/flow", "auto-bots?full=1"];
+    const names = ["autopilot", "daytrader", "quanttrader", "strategy-lab", "desk-risk", "brief", "web/signals", "web/discoveries?limit=200", "system/health", "doctor", "hq/desk-work", "desk-traders?desk=swing&full=1", "desk-traders?desk=day&full=1", "desk-traders?desk=quant&full=1", "robinhood", "mytrader", "hq/flow", "auto-bots?full=1", "hq/screens"];
     // what moves with prices is asked for every 10 seconds, the rest every 30
-    const fast = new Set([0, 1, 2, 11, 12, 13, 14, 15, 17]), all = !D.loadedAt || Date.now() - (D.fullAt || 0) > 28_000; if (all) D.fullAt = Date.now();
+    const fast = new Set([0, 1, 2, 11, 12, 13, 14, 15, 17, 18]), all = !D.loadedAt || Date.now() - (D.fullAt || 0) > 28_000; if (all) D.fullAt = Date.now();
     const res = await Promise.allSettled(names.map((n, i) => (all || fast.has(i) ? get("/api/" + n) : Promise.reject({ skip: true }))));
     // a request that fails (e.g. while the public server restarts after an update) keeps the last good answer
-    const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor", "work", "dSwing", "dDay", "dQuant", "rh", "my", "flow", "auto"], prev = D.raw || {};
+    const keys = ["swing", "day", "quant", "lab", "desk", "brief", "signals", "finds", "sys", "doctor", "work", "dSwing", "dDay", "dQuant", "rh", "my", "flow", "auto", "screens"], prev = D.raw || {};
     const v = (i) => (res[i].status === "fulfilled" ? res[i].value : prev[keys[i]] || null);
-    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: v(10), dSwing: v(11), dDay: v(12), dQuant: v(13), rh: v(14), my: v(15), flow: v(16), auto: v(17) };
+    D.raw = { swing: v(0), day: v(1), quant: v(2), lab: v(3), desk: v(4), brief: v(5), signals: v(6), finds: v(7), sys: v(8), doctor: v(9), work: v(10), dSwing: v(11), dDay: v(12), dQuant: v(13), rh: v(14), my: v(15), flow: v(16), auto: v(17), screens: v(18) };
     D.failed = [[0, "Swing bot"], [1, "Day trader"], [2, "Quant trader"], [11, "swing desk"], [12, "day desk"], [13, "quant desk"], [17, "news and portfolio bots"]].filter(([i]) => res[i].status === "rejected").map(([, n]) => n); D.loadedAt = Date.now();
     const bad = res.filter((r) => r.status === "rejected" && !r.reason?.skip);
     $("errBox").innerHTML = bad.length === names.length ? `<div class="err">Bot HQ can't reach the bots (${h(bad[0].reason && bad[0].reason.message)}). Keep Market Desk running, or sign in.</div>` : "";
@@ -102,7 +102,7 @@
   // Pre-Market Desk: real pre-market / after-hours prints and what the bots do with them
   function pmHtml() {
     const p = D.pm; if (!p) return `<div class="card" style="margin-top:12px"><div class="ch">Pre-Market Desk</div><div class="cb">${D.pmErr ? `<div class="err">${h(D.pmErr)}</div>` : '<div class="empty">Loading…</div>'}</div></div>`;
-    const r = p.report, ph = { pre: "PRE-MARKET", after: "AFTER-HOURS", off: "OUTSIDE U.S. EXTENDED HOURS" }[p.phase] || p.phase;
+    const r = p.report, ph = { pre: "PRE-MARKET", night: "OVERNIGHT", after: "AFTER-HOURS", off: "OUTSIDE U.S. EXTENDED HOURS" }[p.phase] || p.phase;
     const pct = (x) => `<span class="mono ${x >= 0 ? "up" : "down"}">${x >= 0 ? "+" : ""}${x.toFixed(2)}%</span>`;
     const list = (a) => a.length ? a.slice(0, 10).map((x) => `<div class="row"><span>${h(x.sym)} <span class="dim">${h(x.name || "")}</span></span><span class="mono">$${x.price.toFixed(2)} ${pct(x.gapPct)}</span></div>`).join("") : '<div class="note">None at ±2% or more.</div>';
     return `<div class="card" style="margin-top:12px"><div class="ch">Pre-Market Desk <em>· ${h(ph)}${r ? ` · scanned ${h(when(r.t))} · ${r.live} with live prints` : ""}</em></div><div class="cb">
@@ -446,9 +446,10 @@
         <div>${s.map((x) => `<span class="tag ${x.dir < 0 ? "bad" : x.dir > 0 ? "ok" : ""}">${h(x.name)}</span>`).join("")}${k ? `<span class="tag ${k.verdict === "veto" ? "bad" : "warn"}">${h(k.verdict)}</span>` : ""}</div></div>`;
     }).join("") || '<div class="empty">Nothing on its list right now.</div>';
   }
+  function paintScreens() { const a = agents().find((x) => x.id === D.botId); if (!a) return; const sc = screens(a).filter(Boolean); document.querySelectorAll("#botPage .bpscr").forEach((cv, i) => { const k = setup(cv); if (!k || !sc[i]) return; k.c.scale(k.w / 300, k.w / 300); drawScreen(k.c, sc[i], 300, 300 * k.hh / k.w, a.busy); }); }
   function botPage(light) {
     const a = agents().find((x) => x.id === D.botId && !x.open) || agents()[0]; if (!a) return;
-    if (light && a.id !== "spider") return;
+    if (light && a.id !== "spider") { paintScreens(); return; }
     const el = $("botPage"), head = `<div class="card"><div class="bothead"><button class="gback" style="position:static;margin-right:4px" id="bpBack">‹ agent room</button><div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ff991f" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></div>
       <div><h2>${h(a.name)}</h2><p>${h(a.role)}</p></div><div class="st"><span class="tag ${a.busy ? "warn" : a.status === "check failed" ? "bad" : ""}">${h(a.status)}</span><div style="margin-top:6px">${h(a.headline)}</div></div></div></div>`;
     let body = "";
@@ -477,7 +478,9 @@
       const dk = D.raw.desk;
       body = `<div class="card" style="margin-top:12px"><div class="ch">Its research <em>· the shared risk budget</em></div><div class="cb">${dk ? `<div class="row"><span>Mode</span><b style="font-weight:500">${h(dk.mode)}</b></div><div class="row"><span>Why</span><span class="muted">${h(dk.reason || "")}</span></div>${dk.state ? `<div class="row"><span>Daily loss</span><span class="mono">${money(dk.state.dailyLoss)} of ${money(dk.policy && dk.policy.hardDaily)}</span></div><div class="row"><span>Drawdown from high</span><span class="mono">${money(dk.state.drawdown)} of ${money(dk.policy && dk.policy.peakStop)}</span></div>` : ""}${dk.exposure ? `<div class="row"><span>Open stop risk</span><span class="mono">${money(dk.exposure.stopRisk)}</span></div>` : ""}` : '<div class="empty">Desk risk unavailable.</div>'}</div></div>`;
     }
-    el.innerHTML = head + deskWorkCard(a.work) + body;
+    const live = screens(a).filter(Boolean);
+    el.innerHTML = head + (live.length ? `<div class="card" style="margin-top:12px"><div class="ch">On its screens now <em>· what it last read and did</em></div><div class="cb bpscreens">${live.map((_, i) => `<canvas class="bpscr" data-scr="${i}"></canvas>`).join("")}</div></div>` : "") + deskWorkCard(a.work) + body;
+    paintScreens();
     $("bpBack").onclick = () => show("room");
     if (a.id === "hof") loadDr(); else if (a.id === "premarket") loadPm(); else if (a.id === "fixer") loadGh();
     if (a.b && $("bpDetail")) { botDetail(a.b, $("bpDetail"), () => botPage()); const dup = $("bpDetail").querySelector(".head"); if (dup) dup.closest(".card").remove(); }
@@ -665,21 +668,23 @@
       const work = D.raw.work?.enabled ? D.raw.work.desks?.[a.id] : null;
       const busy = a.busy || work?.state === "running";
       const status = busy ? "working" : work?.state === "error" ? "check failed" : work ? (D.raw.work.onDuty === false ? "outside work hours" : "scheduled") : "status unavailable";
-      return { ...a, x, z, cube: a.id !== "spider", busy, status, work, headline: a.busy ? a.now : work?.task || a.now };
+      // the caption is the bot's own last logged action; for the support desks, what the running check is or what the last one found
+      const mine = D.raw.screens?.bots?.[a.id]?.log?.[0], headline = mine ? mine.text : a.busy || a.b ? a.now : work ? (work.state === "running" ? work.task : work.summary || (work.nextAt ? "Next check at " + tm(work.nextAt).slice(0, 5) : "Hasn't run yet")) : a.now;
+      return { ...a, x, z, cube: a.id !== "spider", busy, status, work, headline };
     });
   }
   function agentList() {
     const sp = D.spider || {}, bot = (id) => D.bots.find((x) => x.id === id);
     const botAgent = (id, name, role, next) => { const b = bot(id); return { id, name, role, b,
-      now: b ? (b.plans.length ? `Queued ${b.plans.length} order${b.plans.length > 1 ? "s" : ""}: ${b.plans.slice(0, 3).map((o) => `${o.side} ${o.sym}`).join(", ")}` : b.positions.length ? `Watching ${b.positions.length} open position${b.positions.length > 1 ? "s" : ""}` : "Waiting for a setup") : "Offline",
+      now: b ? (b.plans.length ? `Queued ${b.plans.length} order${b.plans.length > 1 ? "s" : ""}: ${b.plans.slice(0, 3).map((o) => `${o.side} ${o.sym}`).join(", ")}` : b.positions.length ? `Watching ${b.positions.length} open position${b.positions.length > 1 ? "s" : ""}` : b.status || "No positions or orders") : "Offline",
       why: b ? b.detail || b.status : "", found: b && b.trades[0] ? `Last trade: ${b.trades[0].side} ${b.trades[0].sym} — ${String(b.trades[0].why || "").slice(0, 120)}` : "No trades yet", next }; };
     return [
       { id: "spider", name: "ANALYST", role: "researcher · SEC filings, news, earnings, macro", busy: !!sp.running,
         now: sp.running ? sp.running.label : "Between research jobs", why: sp.running ? sp.running.note || sp.running.phase || "" : "Researches SEC filings, news, earnings and macro releases.",
         found: (sp.recent || [])[0] ? `${sp.recent[0].label}${sp.recent[0].summary ? " — " + sp.recent[0].summary : ""}` : "—", next: (sp.queue || [])[0] ? sp.queue[0].label : "Nothing queued", jobs: sp.recent || [] },
-      botAgent("swing", "SWING BOT", "trader · RSI(2) pullbacks in 45 large caps, holds up to 10", "Decides at the opening bell on completed daily closes; 8% stop checked every minute."),
-      botAgent("day", "DAY TRADER", "trader · 5-minute opening range breakout on SPY, QQQ, IWM, DIA", "Trades once per ETF right after 9:35; out by the close."),
-      botAgent("quant", "QUANT", "allocator · time-series momentum across 8 asset classes", "Plans its rebalance after the close; fills at the next open."),
+      botAgent("swing", "SWING BOT", "trader · RSI(2) pullbacks in 45 large caps, holds up to 10", "Decides once per session on finished daily closes, 23 hours a day; 8% stop checked every minute."),
+      botAgent("day", "DAY TRADER", "trader · 5-minute opening range breakout on SPY, QQQ, IWM, DIA", "Trades each session's first minutes, at most once per ETF; out before the session ends."),
+      botAgent("quant", "QUANT", "allocator · time-series momentum across 8 asset classes", "Plans at 4:25 PM; fills at the next real price within 1%, or the open."),
       botAgent("news-wire", "NEWS TRADER", "trader · buys or shorts within seconds of reading a clear headline", "Reads the feeds every 20 seconds; out by the stop, the target or two hours."),
       botAgent("pf-aggressive", "AGGRESSIVE", "portfolio bot · keeps 80% stocks, 20% T-bills", "Checks its split every minute and re-ranks the S&P 500 every 30 minutes."),
       botAgent("pf-average", "AVERAGE", "portfolio bot · keeps 50% stocks, 50% T-bills", "Checks its split every minute and re-ranks the S&P 500 every 30 minutes."),
@@ -702,7 +707,7 @@
         now: hf && hf.status ? hf.status.text : "Waiting for its first review", why: "Checks that each bot is doing its job, retries automatic fixes up to three times, sends code bugs to the Code Fixer, and leaves safety calls to you.",
         found: hf && hf.log && hf.log[0] ? hf.log[0].text : "Nothing has needed fixing yet.", next: "Runs on the recurring desk schedule." },
       { id: "premarket", name: "PRE-MARKET DESK", role: "scout · gaps before the open and after the close",
-        now: pm ? (pm.phase === "off" ? "Outside U.S. extended hours" : pm.phase === "pre" ? "U.S. pre-market session" : "U.S. after-hours session") : "—",
+        now: pm ? (pm.phase === "off" ? "Resting: regular session or pause" : pm.phase === "pre" ? "U.S. pre-market session" : pm.phase === "night" ? "Overnight session" : "U.S. after-hours session") : "—",
         why: "Watches real pre-market and after-hours trades, warns when a bot's holding gaps, and keeps the swing bot out of big gappers right after the open.",
         found: gap ? `Biggest gap: ${gap.sym} ${gap.gapPct >= 0 ? "+" : ""}${gap.gapPct.toFixed(1)}%` : "No big gaps in its last scan.", next: "Extended-hours gap scans run every five minutes during their market windows." },
       { id: "brief", name: "MORNING BRIEF", role: "writer · your overnight report",
@@ -780,17 +785,38 @@
     c.strokeStyle = color; c.lineWidth = width; c.beginPath(); v.forEach((q, i) => { const X = x + (i / (v.length - 1)) * w, Y = y + h - ((q - mn) / rg) * h; i ? c.lineTo(X, Y) : c.moveTo(X, Y); }); c.stroke(); c.lineWidth = 1; return true;
   }
   const UPC = "#3ddc84", DNC = "#ff5f5f";
-  // what each agent's three screens show — real numbers only; "NO DATA" when there are none
+  // What each agent's three screens show: exactly what it last read and did, from its own records. Empty when there is nothing.
+  const T = (text, tone) => ({ text: String(text ?? ""), tone }), tradeLog = (b) => (b ? b.trades : []).filter((x) => x.t).map((x) => ({ t: x.t, text: `${x.side} ${x.sym}${x.price != null ? " @ " + x.price.toFixed(2) : ""}`, why: x.why, tone: /^(BUY|COVER)$/.test(x.side) ? "up" : "down" }));
+  const jobLog = (jobs) => (jobs || []).map((j) => ({ t: j.started, text: j.label, why: j.summary })), logScreen = (title, lines) => ({ title, kind: "log", lines: (lines || []).slice(0, 14) });
+  const tableScreen = (x) => ({ title: x.title, kind: "table", cols: x.cols, rows: x.rows, foot: x.at ? "scanned " + tm(x.at) : "" });
+  const chartScreen = (x) => (x ? { title: `${x.sym} · ${x.what}`, kind: "chart", vals: x.vals, levels: x.levels } : { title: "CHART", kind: "none" });
+  const workScreen = (a) => logScreen("LAST CHECK", a.work ? [{ t: a.work.lastFinishedAt || a.work.lastStartedAt, text: a.work.task, why: a.work.summary }, ...(a.work.nextAt ? [{ t: a.work.nextAt, text: "Next check" }] : [])].filter((x) => x.t) : []);
   function screens(a) {
+    const S = D.raw.screens, mine = S && S.bots && S.bots[a.id], auto = D.raw.auto, tr = auto && (auto.traders || []).find((x) => x.id === a.id);
+    if (mine && mine.table) return [chartScreen(mine.chart), tableScreen(mine.table), logScreen("ACTIVITY", [...mine.log, ...tradeLog(a.b)].sort((x, y) => (y.now ? 1 : 0) - (x.now ? 1 : 0) || y.t - x.t))];
+    if (a.id === "news-wire") { const items = (S && S.news && S.news.items) || [];
+      return [logScreen("HEADLINES IT READ", items.map((n) => ({ t: n.time || n.seen, text: (n.sym ? n.sym + ": " : "") + n.title, tone: n.tone > 0 ? "up" : n.tone < 0 ? "down" : null, why: n.result }))),
+        { title: "DECISIONS", kind: "table", cols: ["SYM", "READS", "DID"], rows: items.filter((n) => n.sym).map((n) => [T(n.sym), T(n.tone > 0 ? "good" : n.tone < 0 ? "bad" : "neutral", n.tone > 0 ? "up" : n.tone < 0 ? "down" : null), T(n.result || "—", /^(Buying|Shorting|Closing)/.test(n.result || "") ? "or" : null)]) }, logScreen("ITS TRADES", tradeLog(a.b))]; }
+    if (tr) { const sc = auto.scan || {}, flow = (auto.flow || []).filter((f) => f.to === a.id).map((f) => ({ t: f.t, text: f.what }));
+      return [mine && mine.chart ? chartScreen(mine.chart) : { title: "STOCKS VS TARGET", kind: "gauge", v: tr.stockShare, sub: `${tr.stockShare != null ? Math.round(tr.stockShare * 100) : 0}% now, ${Math.round((tr.stockTarget || 0) * 100)}% target` },
+        { title: `RANKING · ${sc.scanned || 0} STOCKS`, kind: "table", cols: ["#", "SYM", "3-MO", "6-MO", ""], foot: sc.at ? "scanned " + tm(sc.at) : "", rows: (sc.top || []).slice(0, 10).map((r) => { const q = tr.pending.find((o) => o.sym === r.sym), hold = tr.positions.some((p) => p.sym === r.sym); return [T(r.rank), T(r.sym), T(pct(r.r3, 0), r.r3 >= 0 ? "up" : "down"), T(pct(r.r6, 0), r.r6 >= 0 ? "up" : "down"), q ? T("ORDER", "or") : hold ? T("HOLD", "up") : T("")]; }) },
+        logScreen(`${tr.stockShare != null ? Math.round(tr.stockShare * 100) : 0}% STOCKS · TARGET ${Math.round((tr.stockTarget || 0) * 100)}%`, [...tradeLog(a.b), ...flow].sort((x, y) => y.t - x.t))]; }
+    if (a.id === "premarket") { const r = D.pm && D.pm.report, side = (l) => (l || []).slice(0, 5).map((x) => [T(x.sym), T(Number.isFinite(x.price) ? x.price.toFixed(2) : "—"), T((x.gapPct >= 0 ? "+" : "") + x.gapPct.toFixed(1) + "%", x.gapPct >= 0 ? "up" : "down")]);
+      return [{ title: "BIGGEST GAPS", kind: "table", cols: ["SYM", "PRICE", "GAP"], rows: r ? [...side(r.up), ...side(r.down)] : [], foot: r ? "scanned " + tm(r.t) : "" }, logScreen("ALERTS ON HOLDINGS", ((D.pm && D.pm.alerts) || []).map((x) => ({ t: r && r.t, text: x.text, tone: "down" }))), workScreen(a)]; }
+    if (a.id === "brief") { const b = D.raw.brief || {}; return [logScreen("CAME IN OVERNIGHT", (b.overnight || []).map((x) => ({ text: x.headline }))), logScreen("RISK FLAGS", (b.flags || []).map((x) => ({ text: x.text, tone: x.level === "high" ? "down" : null }))), workScreen(a)]; }
+    if (a.id === "scout") return [logScreen("RESEARCH RUNS", jobLog((D.spider && D.spider.recent || []).filter((j) => j.type === "strategy_scout" || /strateg/i.test(j.label || "")))), workScreen(a)];
+    if (a.id === "research") { const r = a.work && a.work.report; return [logScreen("QUESTION", r ? [{ text: r.question || "" }] : []), logScreen("ANSWER", r && r.answer ? String(r.answer).split(/\n+/).filter(Boolean).map((text) => ({ text })) : []), workScreen(a)]; }
+    if (a.id === "hof") { const dr = D.raw.doctor || {}; return [logScreen("PROBLEMS FOUND", (dr.findings || []).map((x) => ({ t: x.first, text: x.text, tone: x.sev === "bug" ? "down" : null }))), logScreen("WHAT IT DID", ((dr.headOfFinance && dr.headOfFinance.log) || []).map((x) => ({ t: x.t, text: x.text }))), workScreen(a)]; }
+    if (a.id === "fixer") { const g = D.gh || {}; return [logScreen("BUG REPORTS", (g.issues || []).map((i) => ({ t: i.closed || i.at, text: `${i.state === "open" ? "OPEN" : "FIXED"} #${i.n} ${i.title}`, tone: i.state === "open" ? "down" : "up" }))), logScreen("FIXES PUSHED", (g.fixes || []).map((x) => ({ t: x.at, text: x.msg }))), workScreen(a)]; }
     if (a.b) {
       const b = a.b, eq = b.equity.map((p) => p.v), bench = b.equity.map((p) => p.b);
       return [{ title: "EQUITY", kind: "line", vals: eq, color: b.ret >= 0 ? UPC : DNC, foot: pct(b.ret, 1) },
         { title: "POSITIONS", kind: "bars", bars: b.positions.filter((x) => Number.isFinite(x.pnl)).slice(0, 8).map((x) => ({ k: x.sym, v: x.pnl })) },
         { title: "VS S&P 500", kind: "line", vals: bench.filter(Number.isFinite).length > 1 ? eq.map((v, i) => (Number.isFinite(bench[i]) && bench[i] > 0 ? v / bench[i] : NaN)) : [], color: OR, foot: b.benchRet != null ? "S&P " + pct(b.benchRet, 1) : "" }];
     }
-    if (a.id === "spider") { const fs = finds(), up = fs.filter((d) => d.tone > 0).length, dn = fs.filter((d) => d.tone < 0).length, sp = D.spider || {};
-      return [{ title: "FINDINGS", kind: "big", text: String(fs.length), sub: `${up}▲ ${dn}▼` }, { title: "TONE", kind: "bars", bars: fs.length ? [{ k: "UP", v: up }, { k: "DOWN", v: -dn }] : [] },
-        { title: "JOBS", kind: "big", text: String((sp.recent || []).length), sub: a.status.toUpperCase() }]; }
+    if (a.id === "spider") { const sp = D.spider || {};
+      return [logScreen("LATEST FINDINGS", finds().map((d) => ({ t: d.u, text: `${(d.tickers || [])[0] ? d.tickers[0] + ": " : ""}${d.headline}`, tone: d.tone > 0 ? "up" : d.tone < 0 ? "down" : null }))),
+        logScreen("READING NOW", sp.running ? [{ t: sp.running.started, now: true, text: sp.running.label, why: sp.running.note || sp.running.phase }] : (sp.queue || []).map((j) => ({ text: "Next: " + j.label }))), logScreen("JOBS DONE", jobLog(sp.recent))]; }
     if (a.id === "lab") { const L = D.bots.filter((x) => x.group === "lab");
       return [{ title: "EXPERIMENTS", kind: "big", text: String(L.length), sub: `${L.reduce((s, x) => s + (x.openCount || 0), 0)} OPEN` },
         { title: "RETURNS", kind: "bars", bars: L.filter((x) => Number.isFinite(x.ret)).map((x) => ({ k: x.name.split(" ")[0].slice(0, 6).toUpperCase(), v: x.ret })) },
@@ -800,17 +826,27 @@
         { title: "DAILY LOSS", kind: "gauge", v: st && pol && pol.hardDaily ? st.dailyLoss / pol.hardDaily : null, sub: st ? money(st.dailyLoss) : "" },
         { title: "DRAWDOWN", kind: "gauge", v: st && pol && pol.peakStop ? st.drawdown / pol.peakStop : null, sub: st ? money(st.drawdown) : "" }]; }
     if (a.id === "coach") { const k = D.coach, st = k && k.stress, ch = k ? k.charts.filter((c) => c.ok) : [];
-      return [{ title: "FIXED", kind: "big", text: k ? String((k.fixed || []).length) : "—", sub: "IN PLACE" },
+      return [logScreen("FIXES IN PLACE", ((k && k.fixed) || []).map((x) => ({ text: x.fix }))),
         { title: "CHART READS", kind: "bars", bars: k ? [{ k: "BUY", v: ch.filter((c) => c.signal === "Buy").length }, { k: "SELL", v: -ch.filter((c) => c.signal === "Sell").length }] : [] },
         { title: "−20% TEST", kind: "big", text: st && st.ok ? money(st.totalHit) : "—", sub: "HYPOTHETICAL" }]; }
     return [];
   }
-  function drawScreen(c, sc, W, H, on, t) {
+  function drawScreen(c, sc, W, H, on) {
     c.fillStyle = "#07090b"; c.fillRect(0, 0, W, H);
     c.strokeStyle = on ? "rgba(255,153,31,.55)" : "#2a2a2a"; c.lineWidth = 3; c.strokeRect(1.5, 1.5, W - 3, H - 3); c.lineWidth = 1;
-    c.fillStyle = on ? OR : "#7a7a7a"; c.font = "600 11px monospace"; c.textAlign = "left"; c.fillText(sc.title, 8, 15);
+    c.fillStyle = on ? OR : "#a8a8a8"; c.font = "600 11px monospace"; c.textAlign = "left"; c.fillText(clip(c, sc.title, W - 16), 8, 15);
     let drew = false;
-    if (sc.kind === "line") { drew = lineIn(c, sc.vals || [], 8, 22, W - 16, H - 44, sc.color); if (sc.foot) { c.fillStyle = sc.color; c.font = "600 12px monospace"; c.textAlign = "right"; c.fillText(sc.foot, W - 8, H - 7); } }
+    const tone = { up: UPC, down: DNC, or: OR };
+    if (sc.kind === "table" && sc.rows && sc.rows.length) { drew = true; const n = sc.cols.length, cw = (W - 14) / n, rh = 12, fit = Math.floor((H - 40 - (sc.foot ? 10 : 0)) / rh); c.font = "9px monospace"; c.fillStyle = "#7a7a7a"; sc.cols.forEach((x, i) => c.fillText(x, 8 + i * cw, 28));
+      sc.rows.slice(0, fit).forEach((r, k) => r.forEach((x, i) => { c.fillStyle = tone[x.tone] || (i ? "#c4c4c4" : "#f2f2f2"); c.fillText(clip(c, x.text, i === n - 1 ? W - 10 - i * cw : cw - 3), 8 + i * cw, 41 + k * rh); }));
+      if (sc.foot) { c.fillStyle = "#6f6f6f"; c.fillText(sc.foot, 8, H - 6); } }
+    else if (sc.kind === "log" && sc.lines && sc.lines.length) { drew = true; let y = 29; c.font = "9px monospace"; for (const l of sc.lines) { if (y > H - 8) break; const at = l.t ? tm(l.t).slice(0, 5) + " " : ""; c.fillStyle = "#7a7a7a"; c.fillText(at, 8, y); const x = 8 + c.measureText(at).width;
+        c.fillStyle = l.now ? OR : tone[l.tone] || "#dcdcdc"; c.fillText(clip(c, l.text, W - x - 8), x, y); y += 11; if (l.why && y <= H - 8) { c.fillStyle = "#858585"; c.fillText(clip(c, l.why, W - 24), 16, y); y += 12; } } }
+    else if (sc.kind === "chart" && sc.vals && sc.vals.length > 1) { drew = true; const lv = (sc.levels || []).filter((l) => Number.isFinite(l.v)), all = [...sc.vals, ...lv.map((l) => l.v)], mn = Math.min(...all), mx = Math.max(...all), Y = (v) => 24 + (H - 34) * (1 - (v - mn) / (mx - mn || 1)), last = sc.vals.at(-1); c.font = "9px monospace";
+      const used = []; for (const l of lv) { const y = Y(l.v); c.strokeStyle = tone[l.tone] || "#7a6a50"; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(8, y); c.lineTo(W - 8, y); c.stroke(); c.setLineDash([]); let ty = y - 2; while (used.some((u) => Math.abs(u - ty) < 9) && ty < H - 6) ty += 9; used.push(ty); c.fillStyle = tone[l.tone] || "#b09a72"; c.fillText(`${l.label} ${l.v.toFixed(2)}`, 10, Math.max(26, ty)); }
+      c.strokeStyle = last >= sc.vals[0] ? UPC : DNC; c.lineWidth = 1.6; c.beginPath(); sc.vals.forEach((v, i) => { const x = 8 + (i / (sc.vals.length - 1)) * (W - 16); i ? c.lineTo(x, Y(v)) : c.moveTo(x, Y(v)); }); c.stroke(); c.lineWidth = 1;
+      c.fillStyle = "#f2f2f2"; c.font = "600 11px monospace"; c.textAlign = "right"; c.fillText(last.toFixed(2), W - 8, Math.max(34, Math.min(H - 4, Y(last) - 4))); c.textAlign = "left"; }
+    else if (sc.kind === "line") { drew = lineIn(c, sc.vals || [], 8, 22, W - 16, H - 44, sc.color); if (sc.foot) { c.fillStyle = sc.color; c.font = "600 12px monospace"; c.textAlign = "right"; c.fillText(sc.foot, W - 8, H - 7); } }
     else if (sc.kind === "bars" && sc.bars && sc.bars.length) { drew = true; const n = sc.bars.length, mx = Math.max(...sc.bars.map((b) => Math.abs(b.v))) || 1, mid = 22 + (H - 40) / 2, bw = (W - 16) / n;
       c.strokeStyle = "#333"; c.beginPath(); c.moveTo(8, mid); c.lineTo(W - 8, mid); c.stroke();
       sc.bars.forEach((b, i) => { const hgt = (Math.abs(b.v) / mx) * (H - 44) / 2; c.fillStyle = b.v >= 0 ? UPC : DNC; c.fillRect(8 + i * bw + 2, b.v >= 0 ? mid - hgt : mid, bw - 4, Math.max(1, hgt));
@@ -819,39 +855,40 @@
     else if (sc.kind === "gauge" && Number.isFinite(sc.v)) { drew = true; const f = Math.max(0, Math.min(1, sc.v)), cx = W / 2, cy = H - 18, r = Math.min(W / 2 - 12, H - 34);
       c.lineWidth = 8; c.strokeStyle = "#222"; c.beginPath(); c.arc(cx, cy, r, Math.PI, 0); c.stroke(); c.strokeStyle = f > 0.75 ? DNC : f > 0.4 ? OR : UPC; c.beginPath(); c.arc(cx, cy, r, Math.PI, Math.PI + f * Math.PI); c.stroke(); c.lineWidth = 1;
       c.fillStyle = "#d0d0d0"; c.font = "10px monospace"; c.textAlign = "center"; c.fillText(sc.sub || "", cx, cy + 2); }
-    if (!drew) { c.fillStyle = "#4a4a4a"; c.font = "10px monospace"; c.textAlign = "center"; c.fillText("NO DATA", W / 2, H / 2 + 6); }
-    c.fillStyle = "rgba(255,255,255,.035)"; const sl = (t * 40) % H; c.fillRect(0, sl, W, 3); c.textAlign = "left"; // scanline
+    if (!drew) { c.fillStyle = "#4a4a4a"; c.font = "10px monospace"; c.textAlign = "center"; c.fillText("NOTHING RECORDED YET", W / 2, H / 2 + 6); }
+    c.textAlign = "left";
   }
-  // the big wall: every bot's return since start, and a board of what they hold
-  function drawWall(c, W, H, t) {
+  function clip(c, text, max) { let s = String(text ?? ""); if (c.measureText(s).width <= max) return s; s = s.slice(0, Math.max(1, Math.ceil(s.length * max / c.measureText(s).width) + 1)); while (s.length > 1 && c.measureText(s + "…").width > max) s = s.slice(0, -1); return s.trimEnd() + "…"; }
+  // The big wall: every bot's result on the left, and on the right what the bots just did, newest first. All from their records.
+  const wallBots = () => D.bots.filter((x) => x.group !== "lab"), botName = (id) => (D.bots.find((x) => x.id === id) || { name: id }).name;
+  function wallActions() {
+    const now = Date.now(), S = D.raw.screens, out = C.mapEvents({ bots: D.bots, auto: D.raw.auto, swing: D.raw.swing }, now).map((e) => ({ t: e.t, who: botName(e.to), what: e.what, trade: e.trade }));
+    for (const id of ["swing", "day", "quant"]) for (const l of (S && S.bots && S.bots[id] && S.bots[id].log) || []) if (l.t) out.push({ t: l.t, who: botName(id), what: l.text, now: l.now });
+    return out.sort((a, b) => b.t - a.t);
+  }
+  function drawWall(c, W, H) {
     c.fillStyle = "#06080a"; c.fillRect(0, 0, W, H); c.strokeStyle = "rgba(255,153,31,.6)"; c.lineWidth = 4; c.strokeRect(2, 2, W - 4, H - 4); c.lineWidth = 1;
-    c.fillStyle = OR; c.font = "600 18px monospace"; c.fillText("MARKET DESK · TRADING FLOOR", 18, 30);
-    const main = D.bots.filter((x) => x.group === "main"), tot = main.reduce((s, x) => s + (x.value || 0), 0), st = main.reduce((s, x) => s + (x.start || 0), 0);
-    c.textAlign = "right"; c.fillStyle = "#e8e8e8"; c.font = "600 18px monospace"; c.fillText(main.length ? `PAPER ${money(tot)}  ${pct(st ? tot / st - 1 : null, 2)}` : "PAPER —", W - 18, 30); c.textAlign = "left";
-    // left: return curves (% since each bot's start)
-    const cw = W * 0.56, x0 = 18, y0 = 48, ch = H - 70, cols = [OR, "#f2f2f2", "#9a9a9a"];
-    c.strokeStyle = "#1c1c1c"; for (let i = 0; i <= 4; i++) { c.beginPath(); c.moveTo(x0, y0 + (i * ch) / 4); c.lineTo(x0 + cw, y0 + (i * ch) / 4); c.stroke(); }
-    const series = main.map((b) => b.equity.map((p) => p.v / (b.start || 1) - 1)), all = series.flat().filter(Number.isFinite);
-    if (all.length > 1) { const mn = Math.min(0, ...all), mx = Math.max(0, ...all), rg = mx - mn || 1, Y = (v) => y0 + ch - ((v - mn) / rg) * ch;
-      c.strokeStyle = "#444"; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(x0, Y(0)); c.lineTo(x0 + cw, Y(0)); c.stroke(); c.setLineDash([]);
-      series.forEach((sr, k) => { const v = sr.filter(Number.isFinite); if (v.length < 2) return; c.strokeStyle = cols[k % 3]; c.lineWidth = 2.5; c.beginPath(); v.forEach((q, i) => { const X = x0 + (i / (v.length - 1)) * cw; i ? c.lineTo(X, Y(q)) : c.moveTo(X, Y(q)); }); c.stroke(); c.lineWidth = 1;
-        c.fillStyle = cols[k % 3]; c.font = "12px monospace"; c.fillText(`${main[k].name.toUpperCase()} ${pct(main[k].ret, 1)}`, x0 + 6 + k * (cw / 3), y0 + ch + 18); });
-      c.fillStyle = "#6b6b6b"; c.font = "10px monospace"; c.fillText(pct(mx, 1), x0 + 2, y0 + 10); c.fillText(pct(mn, 1), x0 + 2, y0 + ch - 2);
-    } else { c.fillStyle = "#4a4a4a"; c.font = "14px monospace"; c.fillText("NO EQUITY HISTORY YET", x0 + 10, y0 + ch / 2); }
-    // right: holdings board
-    const bx = x0 + cw + 24, bw = W - bx - 18, rows = [];
-    for (const b of main) for (const p of b.positions) if (Number.isFinite(p.pnl)) rows.push({ sym: p.sym, bot: b.name.split(" ")[0].toUpperCase(), pnl: p.pnl, val: p.value });
-    rows.sort((a, b) => Math.abs(b.pnl) - Math.abs(a.pnl));
-    c.fillStyle = "#8a8a8a"; c.font = "600 11px monospace"; c.fillText("SYM", bx, y0 + 8); c.fillText("BOT", bx + bw * 0.28, y0 + 8); c.textAlign = "right"; c.fillText("VALUE", bx + bw * 0.74, y0 + 8); c.fillText("P&L", bx + bw, y0 + 8); c.textAlign = "left";
-    const rh = 19, fit = Math.floor((H - y0 - 30) / rh), list = rows.length > fit ? rows.concat(rows) : rows, off = rows.length > fit ? (t * 8) % (rows.length * rh) : 0;
-    c.save(); c.beginPath(); c.rect(bx - 4, y0 + 14, bw + 8, H - y0 - 30); c.clip();
-    list.forEach((r, i) => { const y = y0 + 30 + i * rh - off; if (y < y0 || y > H) return; c.font = "13px monospace"; c.fillStyle = "#f2f2f2"; c.fillText(r.sym, bx, y); c.fillStyle = "#8a8a8a"; c.fillText(r.bot, bx + bw * 0.28, y);
-      c.textAlign = "right"; c.fillText(money(r.val), bx + bw * 0.74, y); c.fillStyle = r.pnl >= 0 ? UPC : DNC; c.fillText((r.pnl >= 0 ? "+" : "") + money(r.pnl), bx + bw, y); c.textAlign = "left"; });
-    if (!rows.length) { c.fillStyle = "#4a4a4a"; c.font = "13px monospace"; c.fillText("NO OPEN POSITIONS", bx, y0 + 40); }
-    c.restore();
+    const all = wallBots(), tot = all.reduce((s, x) => s + (x.value || 0), 0), st = all.reduce((s, x) => s + (x.start || 0), 0), ses = D.raw.screens && D.raw.screens.session;
+    c.fillStyle = OR; c.font = "600 17px monospace"; c.fillText(`${ses ? (ses.open ? ses.name.toUpperCase() + " TRADING" : "PAUSED · " + String(ses.why).toUpperCase()) : "SESSION —"} · ${tm(Date.now())} ET`, 18, 28, W * 0.6);
+    c.textAlign = "right"; c.fillStyle = "#e8e8e8"; c.fillText(all.length ? `${all.length} BOTS ${money(tot)} PAPER ${pct(st ? tot / st - 1 : null, 2)}` : "—", W - 18, 28, W * 0.36); c.textAlign = "left";
+    const y0 = 52, cw = 235, rows = Math.max(1, Math.ceil(all.length / 2)), rh = Math.min(28, (H - y0 - 10) / rows);
+    all.slice().sort((a, b) => (b.ret ?? -9) - (a.ret ?? -9)).forEach((b, i) => { const x = 18 + Math.floor(i / rows) * cw, y = y0 + (i % rows) * rh + 14; c.font = "13px monospace"; c.fillStyle = "#e2e2e2"; c.fillText(clip(c, b.name, cw - 84), x, y); c.textAlign = "right"; c.fillStyle = !(b.fills ?? b.trades.length) ? "#777" : b.ret >= 0 ? UPC : DNC; c.fillText((b.fills ?? b.trades.length) ? pct(b.ret, 2) : "no trades", x + cw - 18, y); c.textAlign = "left"; });
+    const bx = 18 + 2 * cw + 10; c.strokeStyle = "#2a2016"; c.beginPath(); c.moveTo(bx - 10, y0 - 6); c.lineTo(bx - 10, H - 12); c.stroke();
+    c.fillStyle = "#9a9a9a"; c.font = "600 12px monospace"; c.fillText("WHAT THE BOTS JUST DID", bx, y0 + 4);
+    const acts = wallActions(), fit = Math.floor((H - y0 - 22) / 19); acts.slice(0, fit).forEach((e, i) => { const y = y0 + 24 + i * 19; c.font = "13px monospace"; c.fillStyle = "#7a7a7a"; c.fillText(tm(e.t).slice(0, 5), bx, y); c.fillStyle = OR; c.fillText(clip(c, e.who, 128), bx + 50, y); c.fillStyle = e.trade ? (/^(BUY|COVER)/.test(e.what) ? UPC : DNC) : "#dedede"; c.fillText(clip(c, e.what, W - bx - 200), bx + 185, y); });
+    if (!acts.length) { c.fillStyle = "#6a6a6a"; c.font = "13px monospace"; c.fillText("Nothing in the last 24 hours", bx, y0 + 28); }
+  }
+  // right wall: orders waiting to fill, the risk desk's live limits, and the headlines the news trader just read
+  function drawBoard(g) {
+    g.fillStyle = "#07090b"; g.fillRect(0, 0, 1400, 190); g.strokeStyle = "#2a2016"; g.strokeRect(1, 1, 1398, 188);
+    const col = (x, w2, title, lines) => { g.fillStyle = OR; g.font = "600 19px monospace"; g.fillText(title, x, 32); g.font = "17px monospace"; lines.slice(0, 5).forEach(([text, color], i) => { g.fillStyle = color || "#d8d8d8"; g.fillText(clip(g, text, w2 - 20), x, 62 + i * 27); }); };
+    const orders = wallBots().flatMap((b) => b.plans.map((o, i) => ({ i, l: [`${b.name}: ${o.side} ${o.sym}`, null] }))).sort((x, y) => x.i - y.i).map((x) => x.l), dk = D.raw.desk, st = dk && dk.state, pol = dk && dk.policy, news = ((D.raw.screens && D.raw.screens.news && D.raw.screens.news.items) || []);
+    col(20, 430, `ORDERS WAITING · ${orders.length}`, orders.length ? orders : [["None right now", "#8a8a8a"]]);
+    col(470, 400, "RISK DESK", dk ? [[`${String(dk.mode).toUpperCase()}: ${dk.reason || ""}`, dk.mode === "armed" ? UPC : OR], ...(st && pol ? [[`Lost today ${money(st.dailyLoss)} of ${money(pol.hardDaily)}`], [`Below peak ${money(st.drawdown)} of ${money(pol.peakStop)}`]] : [])] : [["No answer yet", "#8a8a8a"]]);
+    col(890, 500, "NEWS IT JUST READ", news.length ? news.map((n) => [`${n.sym ? n.sym + ": " : ""}${n.title}`, n.tone > 0 ? UPC : n.tone < 0 ? DNC : null]) : [["No headlines yet", "#8a8a8a"]]);
   }
   function hud() {
-    const el = $("roomHud"); if (!el) return; const main = D.bots.filter((x) => x.group === "main"), tot = main.reduce((s, x) => s + (x.value || 0), 0), st = main.reduce((s, x) => s + (x.start || 0), 0);
+    const el = $("roomHud"); if (!el) return; const main = wallBots(), tot = main.reduce((s, x) => s + (x.value || 0), 0), st = main.reduce((s, x) => s + (x.start || 0), 0);
     const open = main.reduce((s, x) => s + x.positions.length, 0), today = Date.now() - 864e5, fills = main.reduce((s, x) => s + x.trades.filter((t) => t.t > today).length, 0);
     const q = D.raw.quant && D.raw.quant.latest, dk = D.raw.desk, k = D.coach;
     const cell = (l, v, c = "") => `<div><small>${l}</small><b class="${c}">${v}</b></div>`;
@@ -874,9 +911,9 @@
     if (back) {
       quad([p(-F6, 0, -F6), p(-F6, 0, F6), p(-F6, 2.9, F6), p(-F6, 2.9, -F6)], "#0b0a09", "#2a2016");
       quad([p(-F6, 0, -F6), p(F6, 0, -F6), p(F6, 2.9, -F6), p(-F6, 2.9, -F6)], "#0d0b09", "#2a2016");
-      onPlane(c, p(-F6, 2.7, 5.4), p(-F6, 2.7, -5.4), p(-F6, 0.35, 5.4), 1100, 300, (g) => drawWall(g, 1100, 300, t));
+      onPlane(c, p(-F6, 2.7, 5.4), p(-F6, 2.7, -5.4), p(-F6, 0.35, 5.4), 1100, 300, (g) => drawWall(g, 1100, 300));
       // ticker ribbon: every holding with its P&L, scrolling
-      const items = []; for (const b of D.bots.filter((x) => x.group === "main")) for (const q of b.positions) if (Number.isFinite(q.pnl)) items.push(q);
+      const items = []; for (const b of wallBots()) for (const q of b.positions) if (Number.isFinite(q.pnl)) items.push(q);
       onPlane(c, p(-5.6, 2.75, -F6), p(5.6, 2.75, -F6), p(-5.6, 2.35, -F6), 1400, 56, (g) => {
         g.fillStyle = "#050505"; g.fillRect(0, 0, 1400, 56); g.strokeStyle = "rgba(255,153,31,.5)"; g.strokeRect(1, 1, 1398, 54); g.font = "600 26px monospace";
         if (!items.length) { g.fillStyle = "#4a4a4a"; g.fillText("NO OPEN POSITIONS", 20, 38); return; }
@@ -888,15 +925,10 @@
         while (x < 1400) { for (const [a2, b2, col] of segs) { g.fillStyle = "#f2f2f2"; g.fillText(a2, x, 38); x += g.measureText(a2).width; g.fillStyle = col; g.fillText(b2, x, 38); x += g.measureText(b2).width; } if (width <= 0) break; }
         g.restore();
       });
-      // a second, smaller panel on the right wall: the Coach's latest flag and the desk mode
-      onPlane(c, p(-5.6, 2.2, -F6), p(5.6, 2.2, -F6), p(-5.6, 1.15, -F6), 1400, 190, (g) => {
-        g.fillStyle = "#07090b"; g.fillRect(0, 0, 1400, 190); g.strokeStyle = "#2a2016"; g.strokeRect(1, 1, 1398, 188);
-        g.fillStyle = OR; g.font = "600 22px monospace"; g.fillText("VP OF FINANCE · FIXED", 20, 36);
-        g.font = "20px monospace"; g.fillStyle = "#d8d8d8"; const f = ((D.coach && D.coach.fixed) || []).map((x) => x.fix);
-        (f.length ? f.slice(0, 4) : [D.coach ? "Nothing needed fixing." : "Reviewing…"]).forEach((x, i) => g.fillText("• " + String(x).slice(0, 110), 20, 72 + i * 30));
-      });
+      onPlane(c, p(-5.6, 2.2, -F6), p(5.6, 2.2, -F6), p(-5.6, 1.15, -F6), 1400, 190, drawBoard);
     }
     const A = agents(), labels = []; room.hits = [];
+    if (back) for (const [id, ...pts] of [["wall-left", p(-F6, 2.7, 5.4), p(-F6, 0.35, -5.4)], ["wall-right", p(-5.6, 2.75, -F6), p(5.6, 1.15, -F6)]]) room.hits.push({ id, x0: Math.min(...pts.map((q) => q[0])), x1: Math.max(...pts.map((q) => q[0])), y0: Math.min(...pts.map((q) => q[1])), y1: Math.max(...pts.map((q) => q[1])) });
     // spotlights under each desk, tinted by that bot's result
     for (const a of A) { const q = p(a.x, 0, a.z + 0.3), r = Math.min(w / ROOM_W, hh / ROOM_H) * 2.4, tone = a.b ? (a.b.ret >= 0 ? "61,220,132" : "255,95,95") : "255,153,31";
       const gr = c.createRadialGradient(q[0], q[1], 2, q[0], q[1], r); gr.addColorStop(0, `rgba(${tone},.16)`); gr.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = gr; c.beginPath(); c.ellipse(q[0], q[1], r, r * 0.5, 0, 0, Math.PI * 2); c.fill(); }
@@ -927,7 +959,7 @@
         const L = [a.x + m - mw, z + ang * mw], R = [a.x + m + mw, z - ang * mw];
         quad([p(a.x + m - 0.04, top, a.z - dz + 0.25), p(a.x + m + 0.04, top, a.z - dz + 0.25), p(a.x + m + 0.04, y0, z), p(a.x + m - 0.04, y0, z)], "#1a1a1a");
         quad([p(L[0], y0 - 0.02, L[1] - 0.02), p(R[0], y0 - 0.02, R[1] - 0.02), p(R[0], y1 + 0.02, R[1] - 0.02), p(L[0], y1 + 0.02, L[1] - 0.02)], "#111", on ? "rgba(255,153,31,.4)" : "#2c2c2c");
-        if (sc[i]) onPlane(c, p(L[0], y1, L[1]), p(R[0], y1, R[1]), p(L[0], y0, L[1]), 200, 150, (g) => drawScreen(g, sc[i], 200, 150, on, t + i));
+        if (sc[i]) onPlane(c, p(L[0], y1, L[1]), p(R[0], y1, R[1]), p(L[0], y0, L[1]), 200, 150, (g) => drawScreen(g, sc[i], 200, 150, on));
       });
       // the agent in a chair, facing the screens
       const bob = a.busy ? Math.sin(t * 3 + a.x) * 0.04 : 0, sx = a.x, sz = a.z + dz + 0.6, r = Math.min(w / ROOM_W, hh / ROOM_H) * 0.26;
@@ -954,14 +986,21 @@
       c.font = `600 ${big ? 11 : 9}px monospace`; c.fillStyle = b.a.busy ? OR : b.a.status === "check failed" ? DN : "#d6d6d6"; c.fillText(b.name, b.x, y + 11);
       if (b.line) { c.font = "11px sans-serif"; c.fillStyle = "#a8a8a8"; c.fillText(b.line, b.x, y + 25); } });
     c.textAlign = "left";
+    // enlarge what the mouse is on, inside the part of the room that is on screen
+    const box = rc.getBoundingClientRect(), headH = 44, vTop = Math.max(0, headH - box.top), vBot = Math.min(hh, window.innerHeight - box.top), put = (h2, low) => (low ? vTop + 8 : Math.max(vTop + 8, vBot - h2 - 8));
+    if (!room.drag?.moved && /^wall/.test(room.over || "")) { const left = room.over === "wall-left", W0 = left ? 1100 : 1400, H0 = left ? 300 : 190, k2 = Math.min((w - 24) / W0, 1.2), y1 = put(H0 * k2, false); c.save(); c.translate((w - W0 * k2) / 2, y1); c.scale(k2, k2); (left ? (g) => drawWall(g, W0, H0) : drawBoard)(c); c.restore(); c.strokeStyle = OR; c.strokeRect((w - W0 * k2) / 2, y1, W0 * k2, H0 * k2); }
+    const over = !room.drag?.moved && A.find((a) => a.id === room.over); if (over) { const sc = screens(over).filter(Boolean), sw = Math.min(330, (w - 40) / sc.length - 8), sh = sw * 0.75, bw = sc.length * (sw + 8) + 12, seatY = p(over.x, 0, over.z)[1], x0 = (w - bw) / 2, y1 = put(sh + 36, seatY > (vTop + vBot) / 2);
+      c.fillStyle = "rgba(8,8,8,.96)"; c.fillRect(x0, y1, bw, sh + 36); c.strokeStyle = OR; c.strokeRect(x0, y1, bw, sh + 36); c.fillStyle = OR; c.font = "600 12px monospace"; c.fillText(clip(c, `${over.name} · ${over.headline}`, bw - 20), x0 + 10, y1 + 18);
+      sc.forEach((x, i) => { c.save(); c.translate(x0 + 10 + i * (sw + 8), y1 + 27); c.scale(sw / 260, sh / 195); drawScreen(c, x, 260, 195, over.busy); c.restore(); }); }
   }
-  const rc = $("room");
+  const rc = $("room"), hitAt = (e) => { const r = rc.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return room.hits.slice().reverse().find((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1); };
+  rc.addEventListener("mousemove", (e) => { const k = hitAt(e); room.over = k ? k.id : null; }); rc.addEventListener("mouseleave", () => { room.over = null; });
   rc.addEventListener("mousedown", (e) => { room.drag = { x: e.clientX, rot: D.rot, moved: false }; });
   window.addEventListener("mousemove", (e) => { if (!room.drag) return; const dx = e.clientX - room.drag.x; if (Math.abs(dx) > 3) room.drag.moved = true; D.rot = room.drag.rot + dx / 240; });
   window.addEventListener("mouseup", (e) => {
     const d = room.drag; room.drag = null; if (!d || d.moved || e.target !== rc) return;
-    const r = rc.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, hit = room.hits.slice().reverse().find((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1);
-    if (hit && !/^open\d/.test(hit.id)) { D.botId = hit.id; D.tab = "overview"; show("bot"); }
+    const hit = hitAt(e);
+    if (hit && !/^(open\d|wall)/.test(hit.id)) { D.botId = hit.id; D.tab = "overview"; show("bot"); }
   });
   function agentCard() {
     const el = $("agent"), a = agents().find((x) => x.id === D.agent && !x.open); if (!a) { el.hidden = true; return; } el.hidden = false;

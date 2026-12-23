@@ -29,7 +29,11 @@ function createDeskRisk({ store, loadBooks, books, quotes, closes, clock, sessio
     }
   }
 
-  function freshQuote(q, t, at) {
+  // Outside the regular session (t.ext) a thinly traded holding may not print for a while, so it is valued at its last real
+  // trade; SPY still has to be fresh. The VIX isn't published all night: its last real value is used.
+  const LAST_TRADE = 5 * 86400_000;
+  function freshQuote(q, t, at, held = false) {
+    if (t.ext && held) return Number.isFinite(q?.price) && q.price > 0 && Number.isFinite(q.marketTime) && q.marketTime <= at && at - q.marketTime <= LAST_TRADE;
     return Number.isFinite(q?.price) && q.price > 0 && Number.isFinite(q.marketTime) &&
       q.marketTime <= at && sessionOf(q.marketTime).day === t.day &&
       (t.open ? at - q.marketTime <= MARK_AGE : sessionOf(q.marketTime).min >= t.close - 5);
@@ -47,17 +51,17 @@ function createDeskRisk({ store, loadBooks, books, quotes, closes, clock, sessio
       const markAt = now(), t2 = clock();
       if (t2.day !== t.day || !freshQuote(quoteMap.SPY, t2, markAt)) throw new Error("Market mark unavailable");
       const current = books(), lots = current.flatMap((b) => b.lots);
-      if (lots.some((p) => !freshQuote(quoteMap[p.sym], t2, markAt))) throw new Error("One or more held symbols lack an aligned mark");
+      if (lots.some((p) => !freshQuote(quoteMap[p.sym], t2, markAt, true))) throw new Error("One or more held symbols lack an aligned mark");
       const equity = Object.fromEntries(current.map((b) => [b.bot, b.cash + b.lots.reduce((sum, p) => sum + p.sign * p.shares * quoteMap[p.sym].price, 0)]));
       const nav = Object.values(equity).reduce((sum, amount) => sum + amount, 0);
-      const close = !t2.open && t2.min >= t2.close + 2;
+      const close = (!t2.open || t2.ext) && t2.min >= t2.close + 2 && t2.min <= t2.close + 90;
       const next = C.updateMark(state, { nav, at: markAt, day: t2.day, previousDay: previousDay(t2.day), close });
       if (next === state && !state) throw new Error("Desk NAV unavailable");
       state = next;
       await store.set("state", state);
       const vix = quoteMap["^VIX"];
       const vixFresh = t2.open && Number.isFinite(vix?.price) && Number.isFinite(vix.changePct) &&
-        vix.marketTime <= markAt && markAt - vix.marketTime <= 25 * 60_000 && sessionOf(vix.marketTime).day === t2.day;
+        vix.marketTime <= markAt && (t2.ext ? markAt - vix.marketTime <= LAST_TRADE : markAt - vix.marketTime <= 25 * 60_000 && sessionOf(vix.marketTime).day === t2.day);
       snapshot = { at: markAt, day: t2.day, equity, quoteMap, vixFresh, shock: vixFresh && vix.price >= 30 && vix.changePct >= 20 };
       block = null;
     })().catch((error) => { block = error.message; })
@@ -81,7 +85,7 @@ function createDeskRisk({ store, loadBooks, books, quotes, closes, clock, sessio
     for (const book of books()) {
       for (const p of book.lots) {
         const q = snapshot?.quoteMap[p.sym];
-        const price = freshQuote(q, t, at) ? q.price : null;
+        const price = freshQuote(q, t, at, true) ? q.price : null;
         const beta = betaCache.get(p.sym);
         const risk = price == null ? null : p.risk(price);
         lots.push({ bot: book.bot, sign: p.sign, shares: p.shares, price, beta: beta?.day === t.day ? beta.beta : null, riskPerShare: risk });
@@ -96,7 +100,7 @@ function createDeskRisk({ store, loadBooks, books, quotes, closes, clock, sessio
 
   function gate(t, at) {
     const fresh = !block && t.open && snapshot?.day === t.day && at - snapshot.at <= MARK_AGE && freshQuote(snapshot.quoteMap.SPY, t, at) &&
-      snapshot.vixFresh && at - snapshot.quoteMap["^VIX"].marketTime <= 25 * 60_000;
+      snapshot.vixFresh && (t.ext || at - snapshot.quoteMap["^VIX"].marketTime <= 25 * 60_000);
     return C.status(state, { day: t.day, fresh, shock: snapshot?.shock });
   }
 

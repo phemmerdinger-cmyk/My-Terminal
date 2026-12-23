@@ -1,5 +1,5 @@
 // Pre-Market Desk: reads real pre-market / after-hours prints (from Yahoo's extended-hours candles) while the bots are
-// awake (6:00–9:30 AM and 4:00–5:00 PM ET) and hands the bots what they mean:
+// trading outside regular hours (9 PM–9:30 AM and 4–8 PM ET) and hands the bots what they mean:
 //  - a gap list (who's moving before the open, measured from yesterday's close),
 //  - alerts on bot holdings that are already through their stop before the open,
 //  - an opening guard: the swing bot doesn't chase a big gap (up or down) in the first minutes of the session,
@@ -12,7 +12,7 @@
   "use strict";
   const MIN = 60_000;
   const CFG = {
-    preStart: 6 * 60, open: 9 * 60 + 30, close: 16 * 60, afterEnd: 17 * 60, // ET minutes
+    preStart: 4 * 60, open: 9 * 60 + 30, close: 16 * 60, afterEnd: 20 * 60, nightStart: 21 * 60, // ET minutes
     freshMin: 45,      // a print older than this isn't "current" pre-market
     bigGapPct: 5,      // |gap| at or above this is a big gap
     guardMin: 30,      // the swing bot waits this long after the open before buying a big gapper
@@ -20,8 +20,9 @@
   };
   const num = (x) => Number.isFinite(x);
 
-  // "pre" 6:00–9:30, "after" 16:00–17:00 on a trading day, otherwise "off". `t` = { wd: "Mon".., min, holiday }
+  // "pre" 4:00–9:30, "after" 16:00–20:00, "night" 21:00–4:00 on a trading day, otherwise "off". t.nightFor: the night belongs to a trading date. `t` = { wd: "Mon".., min, holiday }
   function phase(t) {
+    if (t && t.nightFor && (t.min >= CFG.nightStart || t.min < CFG.preStart)) return "night";
     if (!t || t.holiday || t.wd === "Sat" || t.wd === "Sun") return "off";
     if (t.min >= CFG.preStart && t.min < CFG.open) return "pre";
     if (t.min >= CFG.close && t.min < CFG.afterEnd) return "after";
@@ -31,7 +32,7 @@
   // one row per symbol: the latest extended-hours print and its move from the right reference close
   function row(sym, q, now, ph) {
     if (!q || q.error) return { sym, status: "no-quote" };
-    const x = ph === "after" ? q.postMarket : q.preMarket;
+    const x = ph === "after" ? q.postMarket : ph === "night" ? q.overnight : q.preMarket;
     const ref = q.price; // before the open q.price is still yesterday's close; after it, today's close
     if (!x || !(x.price > 0)) return { sym, status: "no-print", close: num(ref) ? ref : null, name: q.name || sym };
     const ageMin = (now - x.marketTime) / MIN;
