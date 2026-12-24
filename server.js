@@ -1853,6 +1853,7 @@ const etParts = (d = new Date()) => {
   return { day: `${p.year}-${p.month}-${p.day}`, wd: p.weekday, min: (+p.hour % 24) * 60 + +p.minute };
 };
 const apDayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+const AP_GAPS = PAPER.createCloseGaps(); // daily closes Yahoo hasn't published yet (swing and day trader share apBaseFor)
 const apClosedCloses = (candles, day) => PAPER.completedCloses(candles, day, (seconds) => apDayFormat.format(seconds * 1000));
 function apFix() {
   if (!AP || AP.v !== 2) AP = apFresh();
@@ -2272,10 +2273,12 @@ function apEarnFor(sym, cal, today) {
 }
 async function apBaseFor(sym, day) {
   const b = apBase.get(sym); if (b && b.day === day) return b;
+  const want = adjacentSession(day, -1); if (AP_GAPS.waiting(sym, want)) throw new Error("latest close missing");
   const h = await history(sym, "1y"); const cl = apClosedCloses(h.candles, day);
   if (cl.length < 120) throw new Error("short history");
   const lastBar = h.candles.map((c) => apDayFormat.format(c.time * 1000)).filter((d) => d < day).at(-1);
-  if (lastBar !== adjacentSession(day, -1)) { diagErr("swing", new Error(`${sym}: the ${adjacentSession(day, -1)} close isn't published yet`)); throw new Error("latest close missing"); } // never judge today on an older close
+  if (lastBar !== want) { if (AP_GAPS.miss(sym, want)) diagErr("swing", new Error(`${sym}: the ${want} close isn't published yet`)); throw new Error("latest close missing"); } // never judge today on an older close; one note per symbol and session
+  AP_GAPS.found(sym, want);
   const rets = cl.slice(-127).map((c, i, a) => (i ? Math.log(c / a[i - 1]) : 0)).slice(1), mu = rets.reduce((a, b) => a + b, 0) / rets.length;
   const vol = Math.sqrt(rets.reduce((a, b) => a + (b - mu) ** 2, 0) / rets.length) * Math.sqrt(252);
   const out = { day, name: h.name, vol, last: cl[cl.length - 1], m50: sma(cl, 50), m200: sma(cl, Math.min(200, cl.length)), past: cl[Math.max(0, cl.length - 64)], re: apMatcher(sym, h.name),
