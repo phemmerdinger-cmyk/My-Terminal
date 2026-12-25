@@ -80,3 +80,22 @@ test("labels never cover each other", () => {
   const boxes = Array.from({ length: 12 }, (_, i) => ({ x: 100 + (i % 3) * 30, y: 200 + i * 5, w: 90, h: 20 })), top = C.spread(boxes);
   for (let i = 0; i < 12; i++) for (let j = 0; j < i; j++) assert.ok(Math.abs(boxes[i].x - boxes[j].x) >= 90 || Math.abs(top[i] - top[j]) >= 20);
 });
+
+test("robots: decisions are newest first, current state on top, repeats dropped", () => {
+  assert.deepEqual(C.recent([{ id: "a", text: "x", t: 1 }, { id: "a", text: "y", t: 3 }, { id: "a", text: "x", t: 2 }, { id: "b", text: "now", t: null }]).map((x) => [x.text, x.t]), [["now", null], ["y", 3], ["x", 2]]);
+});
+test("robots: lines come from the bot's own records, and an empty record says so", () => {
+  const l = C.robotLines({ bot: { trades: [{ side: "BUY", sym: "KO", price: 70, t: 5 }], positions: [{ sym: "KO", pnl: -1.5 }], plans: [], value: 30000, status: "Watching" } });
+  assert.deepEqual(l.map((x) => x.text), ["BUY KO at $70.00", "Holding KO −$1.50", "Watching"]);
+  assert.deepEqual(C.robotLines({ bot: { trades: [], positions: [], plans: [], value: 30000, status: "No trades yet" }, rule: "Buys dips" }).map((x) => x.text), ["My rule: Buys dips"]);
+  assert.deepEqual(C.robotLines({ log: [{ text: "Checking the market session", t: 1 }, { text: "Skipped KO: earnings tomorrow", t: 1 }] }).map((x) => x.text), ["Skipped KO: earnings tomorrow"]);
+  assert.deepEqual(C.robotLines({}).map((x) => x.text), ["Nothing recorded yet"]);
+});
+test("robots: every seat fits its box, at desktop and phone sizes", () => {
+  for (const [w, h] of [[690, 430], [330, 510], [900, 660], [1400, 560], [960, 560]]) { const L = C.meshLayout(16, 9, w, h); for (const g of [L.a, L.b]) for (const s of g.seats) { assert.ok(s.x - g.r >= g.x && s.x + g.r <= g.x + g.w); assert.ok(s.y - g.r * 1.6 >= g.y && s.y + g.r * 2.86 + 17 <= g.y + g.h + 2, JSON.stringify([w, h, s, g.r])); } }
+});
+test("robots: everyone is wired in, and everyone gets to send and is never left without a message", () => {
+  const T2 = Array.from({ length: 16 }, (_, i) => "t" + i), H2 = Array.from({ length: 9 }, (_, i) => "h" + i), links = C.meshLinks(T2, H2), now = 1e12;
+  for (const id of [...T2, ...H2]) assert.ok(links.some((l) => l.from === id || l.to === id)); for (const id of T2) assert.ok(links.some((l) => l.cross && l.from === id));
+  for (const fresh of [0, 1, 7]) { const all = [...T2, ...H2].map((id, i) => ({ id, name: id, lines: [{ text: "x" + id, t: i < fresh ? now - 1000 : null }] })), sent = new Set(); let last = null; for (let i = 0; i < 400; i++) { const m = C.nextMessage(all, links, i, now); assert.ok(m && m.from !== m.to); if (!fresh) assert.notEqual(m.from, last); last = m.from; sent.add(m.from); } assert.equal(sent.size, 25); }
+});

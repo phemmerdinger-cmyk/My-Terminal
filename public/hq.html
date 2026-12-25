@@ -165,12 +165,17 @@ body.home main{padding:0}
 .tohome{display:flex;align-items:center;gap:8px;color:var(--text);text-decoration:none;letter-spacing:.14em;font-weight:600;white-space:nowrap;padding:4px 2px;border-radius:5px}.tohome:hover{color:var(--orange)}.tohome:hover .plus{border-color:var(--orange)}
 .tosep{color:var(--dim)}.tohq{background:none;border:0;padding:6px 2px;margin-right:6px;color:var(--muted);letter-spacing:.14em;cursor:pointer;white-space:nowrap}.tohq:hover{color:var(--orange)}
 .tohome:focus-visible,.tohq:focus-visible,.globe>canvas:focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
-/* inside the globe: agents left, scoreboard right */
-.inside{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;align-items:start}.in-a{position:sticky;top:56px;min-width:0}.in-b{min-width:0}
-.inside .room>canvas{height:calc(100vh - 290px);min-height:380px}.inside .roomhud{grid-template-columns:repeat(4,minmax(0,1fr))}
-.inside .bd-nav{margin-left:0}.inside .bd-g{grid-template-columns:minmax(0,1fr)}.inside .bd-a{display:contents}.inside .bd-a>.card:first-child{order:-1}.inside .bd-t .opt{display:none}.inside .bd-t td small{max-width:200px}
-@media (max-width:1100px){.inside{grid-template-columns:minmax(0,1fr)}.in-a{position:static}.inside .room>canvas{height:clamp(320px,75vw,640px);min-height:0}}
-@media (max-width:760px){.inside .roomhud{grid-template-columns:repeat(2,minmax(0,1fr))}.inside .bd-t td small{max-width:112px}}
+/* inside the globe: the robots fill the page; a panel opens beside them */
+.in-nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.in-nav i{width:10px}.in-nav button{background:#0c0c0c;border:1px solid var(--line);color:var(--muted);border-radius:6px;padding:7px 11px;cursor:pointer;font:inherit;font-size:12px}.in-nav button:hover{color:var(--text);border-color:var(--orange)}.in-nav [data-group]{color:var(--text)}.in-nav [aria-pressed=true]{border-color:var(--orange);color:var(--orange)}
+.inside{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}.inside.open{grid-template-columns:minmax(0,1fr) 430px}
+.inside>canvas{display:block;width:100%;height:calc(100vh - 262px);min-height:540px;border:1px solid var(--line);border-radius:10px}
+.side-p{scrollbar-width:thin;scrollbar-color:#4a3a22 #0b0a09;height:calc(100vh - 262px);min-height:540px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#0b0a09;padding:0 16px 16px;overscroll-behavior:contain}.side-p[hidden]{display:none}
+.side-p .sh{position:sticky;top:0;background:#0b0a09;display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);z-index:1}.side-p .sh h3{margin:0;font-size:17px;flex:1}.side-p .sh .gback{position:static}.side-p .sx{background:none;border:0;color:var(--muted);font-size:22px;line-height:1;padding:6px 10px;cursor:pointer}.side-p .sx:hover{color:var(--orange)}
+.side-p p{margin:10px 0 0;line-height:1.5;color:#c9c4bc}.side-p .lead{color:var(--text);font-size:14px}.side-p h4{margin:20px 0 6px;font-size:13px;color:var(--orange)}.side-p h4 em{font-style:normal;font-weight:400;color:var(--muted)}
+.act{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid #1c1916;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.act .at{color:var(--muted);font-size:11px;padding-top:2px}.act button{background:none;border:0;padding:0;color:var(--text);font:inherit;font-weight:600;cursor:pointer}.act button:hover{color:var(--orange)}.act small{display:block;color:#a39c92;font-size:12px}
+.crew{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid #1c1916;padding:8px 0;color:var(--text);font:inherit;font-size:13px;cursor:pointer}.crew:hover b{color:var(--orange)}.crew i{font-style:normal}.crew span{grid-column:1/-1;color:#a39c92;font-size:12px;overflow-wrap:anywhere}.side-p>.btn{margin-top:18px}
+@media (max-width:1100px){.inside.open{grid-template-columns:minmax(0,1fr)}.inside.open .side-p{position:fixed;left:0;right:0;bottom:0;height:62vh;min-height:0;z-index:60;border-radius:14px 14px 0 0;border-color:var(--orange)}}
+@media (max-width:760px){.inside>canvas{height:900px;min-height:0}.in-nav{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.in-nav button{white-space:nowrap}}
 .bpscreens{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}.bpscr{width:100%;aspect-ratio:4/3;display:block}</style>
 </head>
 <body>
@@ -237,10 +242,11 @@ body.home main{padding:0}
     <section class="view" id="v-strategies"><div class="split"><div class="card slist" id="slist"></div><div id="sdetail"></div></div></section>
     <section class="view" id="v-rules"><div class="card"><div class="ch">Your check <em>· rule by rule: what the bots really do</em><span class="r" id="ruleN"></span></div><div class="cb" id="rule"></div></div></section>
     <section class="view" id="v-map"><div id="map"></div></section>
-    <section class="view" id="v-inside"><div class="inside">
-      <div class="in-a"><div class="card"><div class="ch">Agents <em>· point at a desk to see its screens, click it to open</em></div><div class="cb room"><div class="roomhud" id="roomHud"></div><canvas id="room"></canvas><div class="agentcard" id="agent" hidden></div></div>
-      <div class="roomhint">drag: turn the room · click a desk: open that agent's research and numbers</div></div></div>
-      <div class="in-b" id="board"></div></div></section>
+    <section class="view" id="v-inside"><div class="in-nav"><button type="button" data-group="traders" aria-pressed="false">Trading bots</button><button type="button" data-group="heads" aria-pressed="false">The heads</button><i></i><button type="button" data-go="board">Scoreboard</button><button type="button" data-go="overview">Overview</button><button type="button" data-go="strategies">Strategies</button><button type="button" data-go="map">Bot map</button><button type="button" data-go="research">Research</button><button type="button" data-go="paper">Positions</button><button type="button" data-go="decisions">Decisions</button><button type="button" data-go="lab">Lab</button><button type="button" data-go="rules">Rulebook</button><button type="button" data-go="costs">Costs</button><button type="button" data-go="machines">Machines</button></div>
+      <div class="roomhud" id="roomHud"></div>
+      <div class="inside" id="inside"><canvas id="room" aria-label="The robots, sending each other data. Use the Trading bots and The heads buttons for the same information as text."></canvas><aside class="side-p" id="side" hidden aria-label="What they did and why"></aside></div>
+      <div class="roomhint">Click a group or a robot for what it did and why. Each message is something that robot really did, holds, found or checked; when nothing new has happened they repeat their latest records.</div></section>
+    <section class="view" id="v-board"><div id="board"></div></section>
     <section class="view" id="v-paper"><div class="card"><div class="ch">Paper &amp; live <em>· every open position · live trading: none (paper money only)</em></div><div class="cb" id="paper"></div></div></section>
     <section class="view" id="v-decisions"><div class="card"><div class="ch">Decisions <em>· made automatically: toughness gates, pre-buy vetoes, defense mode</em></div><div class="cb" id="declog"></div></div></section>
     <section class="view" id="v-costs"><div class="card"><div class="ch">Costs</div><div class="cb" id="costs"></div></div></section>
@@ -248,8 +254,9 @@ body.home main{padding:0}
   </main>
 </div>
 <script src="/doctor-client.js"></script>
-<script src="/hq-core.js"></script>
+<script src="/hq-core.js?v=2"></script>
 <script src="/hq-rules.js"></script>
-<script src="/hq.js?v=2"></script>
+<script src="/hq-robot.js?v=1"></script>
+<script src="/hq.js?v=3"></script>
 </body>
 </html>

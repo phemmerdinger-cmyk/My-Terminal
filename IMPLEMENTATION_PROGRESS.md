@@ -576,3 +576,10 @@ Tests: `tests/home-core.test.js`, `tests/desk.test.js` (incl. privacy: 401 for v
 
 ### Bot HQ opens on the globe (2026-12-24)
 - `/hq` starts on the globe (`#globe`). Clicking it opens `#inside`: the agent room on the left, the scoreboard on the right (stacked under 1100px). Old `#board` and `#room` links go there. Top left: MARKET DESK links to the website at every width, BOT HQ to the globe. Views use pushState, so the browser's Back button works.
+
+### Bot HQ robots (2026-12-24)
+- The cubicle room is gone. `#inside` is a full-page canvas with two groups of robots: every trading bot, and the heads. They send messages nonstop; each message is a line from that robot's own records (`C.robotLines`), and news from the last 10 minutes gets every other turn. Clicking a group or robot opens a panel (`sidePanel`) with what it did and why. `#board` is its own page again.
+- The robots are 3D models (`tools/robots/robot.glsl`) rendered once by `node tools/robots/bake.js` into `public/robots/*.webp` (1.3 MB, 25 strips); `public/hq-robot.js` animates the pictures and draws eyes, chest screens and glow live. Never compile that shader in the page: it froze the browser. `bake.js sheet out.png` gives a quick look at every design.
+
+### Market charts are green and red lines (2026-12-24)
+- Overview, Stock Research and one-holding Portfolio charts open as a line: green above the start of the period, red below (1D: yesterday's close on Stock Research). Candles are still a button on Overview and Stock Research. Trade Desk and Practice a Past Day keep candles.

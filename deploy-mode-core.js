@@ -100,7 +100,7 @@ function clientIp(headers = {}, remote = "") {
 const HQ_API = new Set(["/api/autopilot", "/api/daytrader", "/api/quanttrader", "/api/strategy-lab", "/api/desk-risk", "/api/brief", "/api/coach", "/api/coach/chat", "/api/premarket", "/api/doctor", "/api/doctor/report",
   "/api/web/status", "/api/web/signals", "/api/web/discoveries", "/api/system/health", "/api/hq/desk-work", "/api/hq/screens", "/api/doctor/github", "/api/desk-traders", "/api/auto-bots", "/api/auto-bots/returns", "/api/latest-news", "/api/robinhood", "/api/mytrader"]);
 const HQ_WRITE = new Set(["/api/coach/chat", "/api/doctor/report"]);
-const HQ_FILES = new Set(["/doctor-client.js", "/hq.js", "/hq-core.js", "/hq-rules.js", "/hq-favicon.svg"]);
+const HQ_FILES = new Set(["/doctor-client.js", "/hq.js", "/hq-robot.js", "/hq-core.js", "/hq-rules.js", "/hq-favicon.svg"]);
 function hqAccess({ path, method = "GET", owner = false, remote = true }) {
   if (path === "/api/login" || path === "/api/health") return "serve";
   // read-only, except the owner's chat with the Coach (its one write route)
@@ -113,7 +113,7 @@ function hqPage(pathname, owner) {
   if (pathname === "/" || pathname === "/index.html") return owner ? { page: "hq.html" } : { redirect: "/login" };
   if (pathname === "/login") return owner ? { redirect: "/" } : { login: true };
   if (pathname === "/logout") return { logout: true };
-  if (HQ_FILES.has(pathname)) return { file: pathname };
+  if (HQ_FILES.has(pathname) || /^\/robots\/[a-z0-9-]+\.webp$/.test(pathname)) return { file: pathname };
   return null;
 }
 

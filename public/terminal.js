@@ -24,7 +24,7 @@
   });
   const monthDate = new Intl.DateTimeFormat("en-US", { month:"short", year:"numeric", timeZone:"UTC" });
   let range = "1mo";
-  let chartStyle = "candles";
+  let chartStyle = "line";
   let list = "market";
   let chartRequest = 0;
   let fundamentalsRequest = 0;
@@ -121,7 +121,7 @@
       const inspectedDate = interval === "1mo" ? monthDate : interval.endsWith("m") ? intradayDate : fullDate;
       const start = tickDate.format(bars[0].time * 1000);
       const end = tickDate.format(bars.at(-1).time * 1000);
-      $("termChartSource").textContent = frequency + " bars · Yahoo Finance" + (interval.endsWith("m") ? " · ET" : "");
+      $("termChartSource").textContent = (candles ? "" : "Green = above the start of this period, red = below · ") + frequency + " bars · Yahoo Finance" + (interval.endsWith("m") ? " · ET" : "");
       const name = IDX_NAME[selected] || selected;
       const candleWidth = Math.min(step * 0.68, 17);
       const plot = candles
@@ -134,7 +134,14 @@
           return `<g class="term-candle"><line x1="${center}" x2="${center}" y1="${y(bar.high)}" y2="${y(bar.low)}" stroke="${color}" vector-effect="non-scaling-stroke"/>
             <rect x="${center - candleWidth / 2}" y="${bodyTop}" width="${candleWidth}" height="${bodyHeight}" fill="${color}"/></g>`;
         }).join("")
-        : `<polyline points="${bars.map((bar, i) => `${x(i)},${y(bar.close)}`).join(" ")}" fill="none" stroke="var(--orange)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+        : (() => { // green while above the period's first close, red while below it
+          const base = y(bars[0].close), line = bars.map((bar, i) => `${x(i)},${y(bar.close)}`).join(" ");
+          const part = (key, top, tall, color) => `<clipPath id="term-${key}"><rect x="0" y="${top}" width="${width}" height="${Math.max(0, tall)}"/></clipPath>
+            <g clip-path="url(#term-${key})"><polygon points="${x(0)},${base} ${line} ${x(bars.length - 1)},${base}" fill="${color}" fill-opacity=".14"/>
+            <polyline points="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></g>`;
+          return part("above", 0, base, "var(--up)") + part("below", base, height - base, "var(--down)")
+            + `<line x1="0" x2="${width}" y1="${base}" y2="${base}" stroke="var(--muted)" stroke-opacity=".6" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>`;
+        })();
 
       const chart = $("termChart");
       chart.innerHTML = `<div class="term-bar-strip">

@@ -220,5 +220,47 @@
   // the five toughness checks as dots (true / false / null = not run)
   const dots = (t) => (t && Array.isArray(t.checks) ? t.checks.map((c) => !!c.ok) : [null, null, null, null, null]);
 
-  return { linksFor, mapEvents, correlations, spread, fromDesk, board, attention, fromMain, fromLab, drawdowns, monthly, whenItWorks, stats, pipeline, feed, WEEKDAYS, buckets, sourceCounts, SOURCES, flowPulses, fan, dots };
+  // ---- the robots inside the globe. What one can say comes only from its own records, newest first.
+  const ROUTINE = /^(Checking |Opening review|Next( check|:))/i; // a check that merely ran isn't news; what it found is
+  function robotLines({ bot, log, extra, fallback, rule, note } = {}) {
+    const out = [], add = (text, t, tone) => { const s = String(text ?? "").replace(/\s+/g, " ").trim(); if (s && !out.some((x) => x.text === s)) out.push({ text: s, t: t || null, tone: tone || null }); }, usd = (v) => `${v >= 0 ? "+" : "−"}$${Math.abs(v).toFixed(2)}`;
+    for (const x of (log || []).filter((q) => !ROUTINE.test(q.text)).slice(0, 3)) add(x.text, x.t, x.tone);
+    for (const x of (extra || []).filter((q) => !ROUTINE.test(q.text)).slice(0, 10)) add(x.text, x.t, x.tone);
+    if (bot) {
+      for (const x of (bot.trades || []).filter((q) => q.sym).slice(0, 2)) add(`${x.side} ${x.sym}${x.price != null ? ` at $${x.price.toFixed(2)}` : ""}`, x.t, /^(BUY|COVER)$/.test(x.side) ? "up" : "down");
+      for (const p of (bot.positions || []).slice(0, 4)) add(`${p.short ? "Short" : "Holding"} ${p.sym}${Number.isFinite(p.pnl) ? " " + usd(p.pnl) : ""}`, null, Number.isFinite(p.pnl) ? (p.pnl >= 0 ? "up" : "down") : null);
+      for (const o of (bot.plans || []).slice(0, 3)) add(`Order waiting: ${o.side} ${o.sym}`);
+      if (note && !/^no trades/i.test(note)) add(note);
+      if (!/^(no trades|profit|loss|waiting)?( yet)?$/i.test(String(bot.status || ""))) add(bot.status);
+      if (rule) add("My rule: " + rule);
+      if (!out.length && Number.isFinite(bot.value)) add(`Account $${Math.round(bot.value).toLocaleString("en-US")}`);
+    }
+    if (!out.length) add(fallback || "Nothing recorded yet");
+    return out;
+  }
+  // Newest first, things that are true right now on top, and the same line from the same robot only once.
+  function recent(list) { const seen = new Set(); return list.slice().sort((a, b) => (b.t ?? Infinity) - (a.t ?? Infinity) || 0).filter((x) => { const k = x.id + "|" + x.text; return !seen.has(k) && seen.add(k); }); }
+  // Two boxes of seats, side by side when there is room, stacked on a phone.
+  function meshLayout(nA, nB, w, h) {
+    const tall = w < 520, pad = 6, lab = tall ? 26 : 40, best = (n, W, H) => { let b = null; for (let cols = 1; cols <= Math.max(1, n); cols++) { const rows = Math.ceil(n / cols) || 1, cell = W / cols, r = Math.min(cell * 0.37, (H / rows - lab) / 4.6); if (!b || r > b.r) b = { cols, rows, cell, r }; } return b; };
+    const share = nA + nB ? Math.max(0.35, Math.min(0.65, nA / (nA + nB))) : 0.5, box = (x, y, W, H, n) => { const top = 26, g = best(n, W - 8, H - top - 4), rh = (H - top - 4) / g.rows, r = Math.max(5, Math.min(64, g.r));
+      return { x, y, w: W, h: H, r, seats: Array.from({ length: n }, (_, i) => { const row = Math.floor(i / g.cols), inRow = Math.min(g.cols, n - row * g.cols); return { x: x + W / 2 + ((i % g.cols) - (inRow - 1) / 2) * g.cell, y: y + top + row * rh + rh / 2 - r * 0.6 - lab / 2 + 5, cell: g.cell }; }) }; };
+    if (tall) { const hA = (h - pad * 3) * share; return { a: box(pad, pad, w - pad * 2, hA, nA), b: box(pad, pad * 2 + hA, w - pad * 2, h - pad * 3 - hA, nB) }; }
+    const gap = 26, wA = (w - pad * 2 - gap) * share; return { a: box(pad, pad, wA, h - pad * 2, nA), b: box(pad + wA + gap, pad, w - pad * 2 - gap - wA, h - pad * 2, nB) };
+  }
+  // Who is wired to whom: each group is a connected web, and every trading bot is wired to the heads.
+  function meshLinks(traders, heads) {
+    const out = [], seen = new Set(), add = (from, to, cross) => { const k = [from, to].sort().join("|"); if (from !== to && from && to && !seen.has(k)) { seen.add(k); out.push({ from, to, cross: !!cross }); } };
+    for (const g of [traders, heads]) g.forEach((id, i) => { for (const step of [1, 3, 5]) add(id, g[(i + step) % g.length]); });
+    if (heads.length) traders.forEach((id, i) => { for (const n of [0, 1, 2]) add(id, heads[n < 2 ? n : 2 + (i % Math.max(1, heads.length - 2))] || heads[0], true); });
+    return out;
+  }
+  // The next message to read out. Everyone gets a turn; every other turn goes to whoever has news from the last 10 minutes.
+  function nextMessage(all, links, turn, now = Date.now()) {
+    if (!all.length || !links.length) return null; const fresh = all.filter((a) => a.lines.some((l) => l.t && l.t <= now && now - l.t < 10 * 60e3));
+    const hot = turn % 2 === 1 && fresh.length, pool = hot ? fresh : all, k = fresh.length ? Math.floor(turn / 2) : turn, a = pool[(k * 7) % (pool.length % 7 ? pool.length : pool.length + 1) % pool.length], lines = hot ? a.lines.filter((l) => l.t && now - l.t < 10 * 60e3) : a.lines, line = lines[Math.floor(k / pool.length) % lines.length];
+    const near = links.filter((l) => l.from === a.id || l.to === a.id); if (!near.length || !line) return null; const l = near[(k * 3 + Math.floor(k / pool.length)) % near.length], to = l.from === a.id ? l.to : l.from, b = all.find((x) => x.id === to);
+    return b ? { from: a.id, to, fromName: a.name, toName: b.name, text: line.text, t: line.t, tone: line.tone } : null;
+  }
+  return { ROUTINE, recent, robotLines, meshLayout, meshLinks, nextMessage, linksFor, mapEvents, correlations, spread, fromDesk, board, attention, fromMain, fromLab, drawdowns, monthly, whenItWorks, stats, pipeline, feed, WEEKDAYS, buckets, sourceCounts, SOURCES, flowPulses, fan, dots };
 });

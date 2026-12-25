@@ -12,7 +12,7 @@
   const tm = (t) => (t ? new Date(t).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
   const when = (t) => (t ? new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
   const get = (p) => fetch(p, { credentials: "same-origin", cache: "no-store" }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); return j; });
-  const D = { raw: {}, bots: [], spider: null, view: "globe", botId: null, sel: "swing", tab: "overview", rule: 0, agent: null, rot: 0.12 };
+  const D = { raw: {}, bots: [], spider: null, view: "globe", botId: null, sel: "swing", tab: "overview", rule: 0 };
   const OR = "#ff991f", UP = "#3ddc84", DN = "#ff5a5a", AM = "#ffb85c", GR = "#cfcfcf";
 
   // ---------------------------------------------------------------- canvas helpers
@@ -40,7 +40,7 @@
 
   // ---------------------------------------------------------------- navigation
   document.querySelectorAll("nav.side [data-v]").forEach((b) => (b.onclick = () => show(b.dataset.v)));
-  const ALIAS = { board: "inside", room: "inside" }; let routed = false; // the scoreboard and the agent room are one page now; old links still work
+  const ALIAS = { room: "inside" }; let routed = false; // old links still work
   function show(v) {
     v = ALIAS[v] || v; if (v === "bot" && !Object.hasOwn(SEATS, D.botId)) v = "inside";
     if (isFlowView(D.view) && !isFlowView(v)) resetFlowEvents();
@@ -48,14 +48,13 @@
     document.querySelectorAll("nav.side [data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
     document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
     document.body.classList.toggle("home", v === "globe");
-    $("backbar").hidden = v === "globe"; $("toGlobe").textContent = v === "inside" ? "‹ globe" : "‹ agents and scoreboard"; window.scrollTo(0, 0);
-    $("crumb").textContent = ({ globe: "Globe", overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", map: "Bot map", inside: "Inside the globe", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
+    $("backbar").hidden = v === "globe"; $("toGlobe").textContent = v === "inside" ? "‹ globe" : "‹ robots"; window.scrollTo(0, 0);
+    $("crumb").textContent = ({ globe: "Globe", overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", map: "Bot map", inside: "Inside the globe", board: "Scoreboard", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
     const to = "#" + v + (v === "bot" && D.botId ? "/" + D.botId : ""); // a history entry per page, so the browser's Back button steps back inside Bot HQ
     try { if (location.hash !== to) history[routed && !ALIAS[location.hash.slice(1)] ? "pushState" : "replaceState"](null, "", to); } catch {} routed = true;
     render();
     if (isFlowView(v)) loadFlow();
   }
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && D.agent) { D.agent = null; agentCard(); } });
 
   // ---------------------------------------------------------------- data
   async function loadBots() {
@@ -278,7 +277,7 @@
   // ---------------------------------------------------------------- render switch
   function render(light) {
     top(); tape(events());
-    if (D.view === "inside") { agentCard(); if (!light) boardView(); }
+    if (D.view === "inside") sidePanel(); else if (D.view === "board") { if (!light) boardView(); }
     else if (D.view === "overview") overview(light);
     else if (D.view === "globe") globeUi(light);
     else if (D.view === "bot") botPage(light);
@@ -293,7 +292,7 @@
     else if (D.view === "machines" && !light) machines();
   }
 
-  // ---------------------------------------------------------------- SCOREBOARD (right side, inside the globe): every bot, and what needs you
+  // ---------------------------------------------------------------- SCOREBOARD: every bot, and what needs you
   function boardView() {
     const el = $("board"), had = D.bots.length; if (!had && !D.loadedAt) { el.innerHTML = '<div class="empty" role="status">Loading the bots…</div>'; return; }
     const s = C.board(D.bots), desks = { swing: D.raw.dSwing, day: D.raw.dDay, quant: D.raw.dQuant, "news and portfolio": D.raw.auto };
@@ -302,7 +301,7 @@
     const flow = D.raw.flow, out = (k) => { const x = flow && (flow.outputs || []).find((y) => y.key === k); return x ? x.count : null; }, read = flow ? (flow.inputs || []).reduce((a, x) => a + (x.count || 0), 0) : null, glob = flow && (flow.inputs || []).find((x) => x.key === "global");
     const link = (g) => !g ? "" : g.url ? `<br><a href="${h(g.url)}">${h(g.label)}</a>` : `<br><button type="button" data-go="${h(g.view || "")}" data-gb="${h(g.bot || "")}">${h(g.label || "See this bot")}</button>`;
     const html = `<div class="bd-h"><div><h1>${s.ahead} of ${s.judged} bots ahead of the S&amp;P 500</h1><p>${s.profitable} of ${s.started} making money${s.total > s.started ? ` · ${s.total - s.started} haven't traded yet` : ""} · combined ${money(s.pnl)} on paper · ${s.open} open position${s.open === 1 ? "" : "s"} · ${s.today} trade${s.today === 1 ? "" : "s"} today${sess ? ` · ${h(sess)} session` : ""}</p></div>
-      <div class="bd-nav">${[["globe", "Globe"], ["overview", "Overview"], ["strategies", "Strategies"], ["map", "Bot map"], ["research", "Research"], ["paper", "Positions"], ["decisions", "Decisions"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]].map(([v, l]) => `<button type="button" data-go="${v}">${l}</button>`).join("")}</div></div>
+      <div class="bd-nav">${[["inside", "Robots"], ["overview", "Overview"], ["strategies", "Strategies"], ["map", "Bot map"], ["research", "Research"], ["paper", "Positions"], ["decisions", "Decisions"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]].map(([v, l]) => `<button type="button" data-go="${v}">${l}</button>`).join("")}</div></div>
       <div class="bd-g"><div class="card"><div class="ch">Scoreboard <em>· best lead first · paper money, after modeled costs</em></div><div class="bd-t"><table><thead><tr><th>BOT</th><th class="opt">DESK</th><th>PROFIT</th><th>RETURN</th><th class="opt">S&amp;P, SAME DATES</th><th title="Percentage points ahead of the S&amp;P 500">LEAD</th><th class="opt">OPEN</th><th class="opt">TODAY</th></tr></thead><tbody>
         ${s.rows.map((r) => `<tr data-b="${h(r.id)}" tabindex="0" class="${r.tone === "wait" ? "wait" : ""}"><td>${h(r.name)}<small title="${h(r.status)}">${h(r.started ? r.status : "No trades yet")}</small></td><td class="opt">${h(r.desk)}</td><td class="${r.started ? cls(r.pnl) : ""}">${r.started ? money(r.pnl) : "—"}</td><td class="${r.started ? cls(r.ret) : ""}">${r.started ? pct(r.ret) : "—"}</td><td class="opt">${pct(r.bench)}</td><td class="${cls(r.lead)}">${pts(r.lead)}</td><td class="opt">${r.open}</td><td class="opt">${r.today}</td></tr>`).join("")}</tbody></table></div>
         <div class="cb"><div class="note" style="margin:0">Each bot is compared with the S&amp;P 500 since that bot started, so rows cover different dates. A few weeks of results can be luck. Click a row for its trades.</div></div></div>
@@ -370,12 +369,12 @@
 
   // ---------------------------------------------------------------- GLOBE (home): sources funnel in, results flow out, agents inside
   const G = { open: false, z: 0, pts: null, a: 0, nodes: [], hover: null, chips: [], uiKey: "" };
-  const PORTS = [["inside", "Agents"], ["overview", "Overview"], ["strategies", "Strategies"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]];
+  const PORTS = [["inside", "Robots"], ["board", "Scoreboard"], ["overview", "Overview"], ["strategies", "Strategies"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]];
   const globeR = (w, hh) => Math.min(w * (small(w) ? 0.34 : 0.23), hh * (small(w) ? 0.26 : 0.355)), globeY = (hh) => hh / 2 - 34;
   const small = (W) => W < 760; // phone: two rows of three buttons, no side panels
   const portY = (i, W, H) => H - (small(W) ? (i < 4 ? 172 : 112) : 92);
-  const portX = (i, W) => small(W) ? Math.round(i < 4 ? W * (i * 2 + 1) / 8 : W * ((i - 4) * 2 + 1) / 6) : Math.round(W / 2 + (i - (PORTS.length - 1) / 2) * Math.min(140, (W - 60) / PORTS.length));
-  const portN = (v) => (v === "strategies" ? D.bots.length : v === "lab" ? gates().filter((g) => g.checks).length : v === "rules" ? RULES.length : v === "costs" ? "$0 AI" : v === "machines" ? (D.raw.sys ? "ok" : "—") : v === "inside" ? `${D.bots.filter((b) => b.group !== "lab").length} bots` : v === "overview" ? "report" : "—");
+  const portX = (i, W) => small(W) ? Math.round(i < 4 ? W * (i * 2 + 1) / 8 : W * ((i - 4) * 2 + 1) / ((PORTS.length - 4) * 2)) : Math.round(W / 2 + (i - (PORTS.length - 1) / 2) * Math.min(140, (W - 60) / PORTS.length));
+  const portN = (v) => (v === "strategies" ? D.bots.length : v === "lab" ? gates().filter((g) => g.checks).length : v === "rules" ? RULES.length : v === "costs" ? "$0 AI" : v === "machines" ? (D.raw.sys ? "ok" : "—") : v === "inside" ? `${D.bots.filter((b) => b.group !== "lab").length} bots` : v === "overview" ? "report" : v === "board" && D.bots.length ? ((s) => `${s.ahead} of ${s.judged} ahead`)(C.board(D.bots)) : "—");
   function globeUi() {
     const ui = $("globeUi"), wrap = ui.parentElement, W = wrap.clientWidth, H = wrap.clientHeight, sp = D.spider || {}, run = sp.running, now = Date.now();
     const sig = (D.raw.signals && D.raw.signals.items) || [], trades7 = D.bots.flatMap((b) => b.trades).filter((t) => t.t && now - t.t < 7 * 864e5);
@@ -386,7 +385,7 @@
     const ly = (i, n) => Math.round(H / 2 - 34 - ((n - 1) * 88) / 2 + i * 88 - 30);
     ui.innerHTML = ""
       + `<div class="nowline" style="top:22px"><b>NOW</b>${h(run ? `the analyst: ${run.label}` : "the analyst is idle")}</div>`
-      + `<div class="nowline" style="bottom:22px"><b>CLICK THE GLOBE</b>to see the agents at work and how every bot is doing · <span class="dim">${h(run ? run.note || run.phase || "" : (sp.queue && sp.queue[0] ? "next: " + sp.queue[0].label : "nothing queued"))}</span></div>`
+      + `<div class="nowline" style="bottom:22px"><b>CLICK THE GLOBE</b>to see every bot at work and what they are telling each other · <span class="dim">${h(run ? run.note || run.phase || "" : (sp.queue && sp.queue[0] ? "next: " + sp.queue[0].label : "nothing queued"))}</span></div>`
       + PORTS.map(([v, l], i) => `<div class="gport" data-go="${v}" style="left:${portX(i, W)}px;top:${portY(i, W, H)}px">${h(l.toUpperCase())}<b>${portN(v)}</b></div>`).join("")
       + `<div class="colhead" style="left:24px;top:${ly(0, ins.length) - 22}px">ITEMS TODAY &nbsp; Σ ${flowTotal(ins)} <span class="dim">· ${h(flowStatus())}</span></div>`
       + ins.map((x, i) => `<div class="src gsrc" data-kind="${h(x.kind)}" title="Open these findings" style="left:24px;top:${ly(i, ins.length)}px"><small>${h(String(x.label).toUpperCase())}</small><b>${Number.isFinite(x.n) ? fmtN(x.n) : "—"}</b><canvas></canvas></div>`).join("")
@@ -436,7 +435,7 @@
       if (Math.hypot(x - cx, y - cy) <= R) enter();
     });
     const enter = () => { if (G.open) return; G.open = true; setTimeout(() => { if (D.view === "globe") show("inside"); G.open = false; G.z = 0; G.uiKey = ""; }, 650); };
-    cv.tabIndex = 0; cv.setAttribute("role", "button"); cv.setAttribute("aria-label", "Go inside the globe: agents and scoreboard"); cv.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enter(); } });
+    cv.tabIndex = 0; cv.setAttribute("role", "button"); cv.setAttribute("aria-label", "Go inside the globe: the robots"); cv.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enter(); } });
   })();
 
   // ---------------------------------------------------------------- BOT PAGE: one agent's research, then its numbers
@@ -453,7 +452,7 @@
   function botPage(light) {
     const a = agents().find((x) => x.id === D.botId && !x.open) || agents()[0]; if (!a) return;
     if (light && a.id !== "spider") { paintScreens(); return; }
-    const el = $("botPage"), head = `<div class="card"><div class="bothead"><button class="gback" style="position:static;margin-right:4px" id="bpBack">‹ agents</button><div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ff991f" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></div>
+    const el = $("botPage"), head = `<div class="card"><div class="bothead"><button class="gback" style="position:static;margin-right:4px" id="bpBack">‹ robots</button><div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ff991f" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></div>
       <div><h2>${h(a.name)}</h2><p>${h(a.role)}</p></div><div class="st"><span class="tag ${a.busy ? "warn" : a.status === "check failed" ? "bad" : ""}">${h(a.status)}</span><div style="margin-top:6px">${h(a.headline)}</div></div></div></div>`;
     let body = "";
     if (a.id === "spider") {
@@ -656,24 +655,17 @@
     }
   }
 
-  // ---------------------------------------------------------------- AGENT ROOM (2.5D, drawn in code)
-  // Four rows of four: research, traders, portfolios, management. A desk with its walls and chair takes 2.84 × 3.1, so
-  // seats 4.7 and 4.5 apart leave a walkway on every side.
-  const FLOOR = 8.9, ROOM_W = 31, ROOM_H = 23.5;
-  const SEATS = Object.fromEntries([["premarket", "brief", "scout", "research"], ["swing", "day", "quant", "news-wire"], ["pf-aggressive", "pf-average", "pf-safety", "risk"], ["spider", "coach", "hof", "fixer"]]
-    .flatMap((row, r) => row.map((id, i) => [id, [-7.05 + i * 4.7, -6.9 + r * 4.5]])));
-  // information that really passes between two desks; it moves only when the server recorded something passing
-  const ROOM_LINKS = [["spider", "swing", "research"], ["spider", "quant", "research"], ["spider", "brief"], ["risk", "swing", "risk"], ["risk", "day", "risk"], ["risk", "quant", "risk"], ["coach", "swing", "coach"], ["coach", "day", "coach"], ["coach", "quant", "coach"],
-    ["news-wire", "pf-aggressive", "headlines"], ["news-wire", "pf-average", "headlines"], ["news-wire", "pf-safety", "headlines"]];
+  // ---------------------------------------------------------------- THE ROBOTS: trading bots in one group, the heads in the other
+  // the support agents and main bots that have their own page
+  const SEATS = Object.fromEntries(["premarket", "brief", "scout", "research", "swing", "day", "quant", "news-wire", "pf-aggressive", "pf-average", "pf-safety", "risk", "spider", "coach", "hof", "fixer"].map((id) => [id, true]));
   function agents() {
     return agentList().map((a) => {
-      const [x, z] = SEATS[a.id];
       const work = D.raw.work?.enabled ? D.raw.work.desks?.[a.id] : null;
       const busy = a.busy || work?.state === "running";
       const status = busy ? "working" : work?.state === "error" ? "check failed" : work ? (D.raw.work.onDuty === false ? "outside work hours" : "scheduled") : "status unavailable";
       // the caption is the bot's own last logged action; for the support desks, what the running check is or what the last one found
       const mine = D.raw.screens?.bots?.[a.id]?.log?.[0], headline = mine ? mine.text : a.busy || a.b ? a.now : work ? (work.state === "running" ? work.task : work.summary || (work.nextAt ? "Next check at " + tm(work.nextAt).slice(0, 5) : "Hasn't run yet")) : a.now;
-      return { ...a, x, z, cube: a.id !== "spider", busy, status, work, headline };
+      return { ...a, busy, status, work, headline };
     });
   }
   function agentList() {
@@ -779,10 +771,6 @@
       now: k ? `${(k.fixed || []).length} fix${(k.fixed || []).length === 1 ? "" : "es"} in place · ${(k.noted || []).length} reviewed and left alone` : D.coachErr ? "Offline" : "Reviewing the other bots…",
       why: "VP of Finance: reviews every bot's trades, risk and charts, fixes what they're doing wrong by itself, and reports to you.", found: k && k.fixed && k.fixed[0] ? `Fixed: ${k.fixed[0].fix}` : "Nothing needed fixing.", next: "Re-reviews and re-fixes every 2 hours." };
   }
-  const room = { hits: [], drag: null };
-  function P(x, y, z, w, hh) { const a = D.rot, X = x * Math.cos(a) - z * Math.sin(a), Z = x * Math.sin(a) + z * Math.cos(a), s = Math.min(w / ROOM_W, hh / ROOM_H); return [w / 2 + (X - Z) * 0.87 * s, hh * 0.57 + (X + Z) * 0.5 * s - y * s, X + Z]; }
-  // draw flat 2D content (w × h local pixels) onto a 3D rectangle: o = top-left corner, ex = top-right, ey = bottom-left (all projected)
-  function onPlane(c, o, ex, ey, w, h, fn) { c.save(); c.transform((ex[0] - o[0]) / w, (ex[1] - o[1]) / w, (ey[0] - o[0]) / h, (ey[1] - o[1]) / h, o[0], o[1]); try { fn(c); } finally { c.restore(); } }
   function lineIn(c, vals, x, y, w, h, color, width = 2) {
     const v = vals.filter(Number.isFinite); if (v.length < 2) return false; const mn = Math.min(...v), mx = Math.max(...v), rg = mx - mn || 1;
     c.strokeStyle = color; c.lineWidth = width; c.beginPath(); v.forEach((q, i) => { const X = x + (i / (v.length - 1)) * w, Y = y + h - ((q - mn) / rg) * h; i ? c.lineTo(X, Y) : c.moveTo(X, Y); }); c.stroke(); c.lineWidth = 1; return true;
@@ -862,34 +850,7 @@
     c.textAlign = "left";
   }
   function clip(c, text, max) { let s = String(text ?? ""); if (c.measureText(s).width <= max) return s; s = s.slice(0, Math.max(1, Math.ceil(s.length * max / c.measureText(s).width) + 1)); while (s.length > 1 && c.measureText(s + "…").width > max) s = s.slice(0, -1); return s.trimEnd() + "…"; }
-  // The big wall: every bot's result on the left, and on the right what the bots just did, newest first. All from their records.
-  const wallBots = () => D.bots.filter((x) => x.group !== "lab"), botName = (id) => (D.bots.find((x) => x.id === id) || { name: id }).name;
-  function wallActions() {
-    const now = Date.now(), S = D.raw.screens, out = C.mapEvents({ bots: D.bots, auto: D.raw.auto, swing: D.raw.swing }, now).map((e) => ({ t: e.t, who: botName(e.to), what: e.what, trade: e.trade }));
-    for (const id of ["swing", "day", "quant"]) for (const l of (S && S.bots && S.bots[id] && S.bots[id].log) || []) if (l.t) out.push({ t: l.t, who: botName(id), what: l.text, now: l.now });
-    return out.sort((a, b) => b.t - a.t);
-  }
-  function drawWall(c, W, H) {
-    c.fillStyle = "#06080a"; c.fillRect(0, 0, W, H); c.strokeStyle = "rgba(255,153,31,.6)"; c.lineWidth = 4; c.strokeRect(2, 2, W - 4, H - 4); c.lineWidth = 1;
-    const all = wallBots(), tot = all.reduce((s, x) => s + (x.value || 0), 0), st = all.reduce((s, x) => s + (x.start || 0), 0), ses = D.raw.screens && D.raw.screens.session;
-    c.fillStyle = OR; c.font = "600 17px monospace"; c.fillText(`${ses ? (ses.open ? ses.name.toUpperCase() + " TRADING" : "PAUSED · " + String(ses.why).toUpperCase()) : "SESSION —"} · ${tm(Date.now())} ET`, 18, 28, W * 0.6);
-    c.textAlign = "right"; c.fillStyle = "#e8e8e8"; c.fillText(all.length ? `${all.length} BOTS ${money(tot)} PAPER ${pct(st ? tot / st - 1 : null, 2)}` : "—", W - 18, 28, W * 0.36); c.textAlign = "left";
-    const y0 = 52, cw = 235, rows = Math.max(1, Math.ceil(all.length / 2)), rh = Math.min(28, (H - y0 - 10) / rows);
-    all.slice().sort((a, b) => (b.ret ?? -9) - (a.ret ?? -9)).forEach((b, i) => { const x = 18 + Math.floor(i / rows) * cw, y = y0 + (i % rows) * rh + 14; c.font = "13px monospace"; c.fillStyle = "#e2e2e2"; c.fillText(clip(c, b.name, cw - 84), x, y); c.textAlign = "right"; c.fillStyle = !(b.fills ?? b.trades.length) ? "#777" : b.ret >= 0 ? UPC : DNC; c.fillText((b.fills ?? b.trades.length) ? pct(b.ret, 2) : "no trades", x + cw - 18, y); c.textAlign = "left"; });
-    const bx = 18 + 2 * cw + 10; c.strokeStyle = "#2a2016"; c.beginPath(); c.moveTo(bx - 10, y0 - 6); c.lineTo(bx - 10, H - 12); c.stroke();
-    c.fillStyle = "#9a9a9a"; c.font = "600 12px monospace"; c.fillText("WHAT THE BOTS JUST DID", bx, y0 + 4);
-    const acts = wallActions(), fit = Math.floor((H - y0 - 22) / 19); acts.slice(0, fit).forEach((e, i) => { const y = y0 + 24 + i * 19; c.font = "13px monospace"; c.fillStyle = "#7a7a7a"; c.fillText(tm(e.t).slice(0, 5), bx, y); c.fillStyle = OR; c.fillText(clip(c, e.who, 128), bx + 50, y); c.fillStyle = e.trade ? (/^(BUY|COVER)/.test(e.what) ? UPC : DNC) : "#dedede"; c.fillText(clip(c, e.what, W - bx - 200), bx + 185, y); });
-    if (!acts.length) { c.fillStyle = "#6a6a6a"; c.font = "13px monospace"; c.fillText("Nothing in the last 24 hours", bx, y0 + 28); }
-  }
-  // right wall: orders waiting to fill, the risk desk's live limits, and the headlines the news trader just read
-  function drawBoard(g) {
-    g.fillStyle = "#07090b"; g.fillRect(0, 0, 1400, 190); g.strokeStyle = "#2a2016"; g.strokeRect(1, 1, 1398, 188);
-    const col = (x, w2, title, lines) => { g.fillStyle = OR; g.font = "600 19px monospace"; g.fillText(title, x, 32); g.font = "17px monospace"; lines.slice(0, 5).forEach(([text, color], i) => { g.fillStyle = color || "#d8d8d8"; g.fillText(clip(g, text, w2 - 20), x, 62 + i * 27); }); };
-    const orders = wallBots().flatMap((b) => b.plans.map((o, i) => ({ i, l: [`${b.name}: ${o.side} ${o.sym}`, null] }))).sort((x, y) => x.i - y.i).map((x) => x.l), dk = D.raw.desk, st = dk && dk.state, pol = dk && dk.policy, news = ((D.raw.screens && D.raw.screens.news && D.raw.screens.news.items) || []);
-    col(20, 430, `ORDERS WAITING · ${orders.length}`, orders.length ? orders : [["None right now", "#8a8a8a"]]);
-    col(470, 400, "RISK DESK", dk ? [[`${String(dk.mode).toUpperCase()}: ${dk.reason || ""}`, dk.mode === "armed" ? UPC : OR], ...(st && pol ? [[`Lost today ${money(st.dailyLoss)} of ${money(pol.hardDaily)}`], [`Below peak ${money(st.drawdown)} of ${money(pol.peakStop)}`]] : [])] : [["No answer yet", "#8a8a8a"]]);
-    col(890, 500, "NEWS IT JUST READ", news.length ? news.map((n) => [`${n.sym ? n.sym + ": " : ""}${n.title}`, n.tone > 0 ? UPC : n.tone < 0 ? DNC : null]) : [["No headlines yet", "#8a8a8a"]]);
-  }
+  const wallBots = () => D.bots.filter((x) => x.group !== "lab");
   function hud() {
     const el = $("roomHud"); if (!el) return; const main = wallBots(), tot = main.reduce((s, x) => s + (x.value || 0), 0), st = main.reduce((s, x) => s + (x.start || 0), 0);
     const open = main.reduce((s, x) => s + x.positions.length, 0), today = Date.now() - 864e5, fills = main.reduce((s, x) => s + x.trades.filter((t) => t.t > today).length, 0);
@@ -900,121 +861,115 @@
       + cell("ANALYST", D.spider?.running || D.raw.work?.desks?.spider?.state === "running" ? "WORKING" : D.raw.work?.enabled ? "SCHEDULED" : "—", D.spider?.running ? "or" : "");
     if (el.innerHTML !== html) el.innerHTML = html;
   }
+  // What a robot can say: lines from its own records, newest first (C.robotLines). Never invented; with no record it says so.
+  const HEADS = ["hof", "risk", "coach", "spider", "brief", "premarket", "scout", "research", "fixer"];
+  // each bot's published rule and latest note, as the servers report them
+  function facts(id) { for (const j of [D.raw.dSwing, D.raw.dDay, D.raw.dQuant, D.raw.auto]) { const t = ((j && j.traders) || []).find((x) => x.id === id); if (t) return t; } return {}; }
+  function robots() {
+    const A = agents(), main = A.filter((a) => a.b).map((a) => ({ ...a, page: a.id })), have = new Set(main.map((a) => a.id));
+    const desk = wallBots().filter((b) => !have.has(b.id)).map((b) => ({ id: b.id, name: b.name.toUpperCase(), b, busy: false, page: null, headline: b.status || (b.positions.length ? `Watching ${b.positions.length} open` : "No trades yet") }));
+    const logs = (D.raw.screens && D.raw.screens.bots) || {}, acts = headActs(), say = (a) => { const f = facts(a.id); return C.robotLines({ bot: a.b, log: (logs[a.id] || {}).log, rule: f.summary, note: f.note, extra: a.b ? [] : [...acts.filter((x) => x.id === a.id).slice(0, 6).map((x) => ({ ...x, text: x.id === "risk" && x.why && !x.t ? `${x.text}. ${x.why}` : x.text })), ...screens(a).filter((x) => x.kind === "log" && x.title !== "LAST CHECK").flatMap((x) => x.lines)], fallback: a.b ? "" : /^Next check/.test(a.headline) ? a.now : a.headline }); };
+    const heads = HEADS.map((id) => A.find((a) => a.id === id)).filter(Boolean).map((a) => ({ ...a, page: a.id }));
+    return { traders: [...main, ...desk].map((a) => ({ ...a, lines: say(a) })), heads: heads.map((a) => ({ ...a, lines: say(a) })) };
+  }
+  const room = { hits: [], bots: null, at: 0, talk: [], next: 0, turn: 0, log: [] };
+  // how a robot looks right now (the robots themselves are in hq-robot.js)
+  function robot(c, a, s, t, talk) {
+    const did = a.b && (a.b.fills ?? a.b.trades.length), mood = did ? (a.b.ret >= 0 ? 1 : -1) : 0, out = talk.find((m) => m.from === a.id), inn = talk.find((m) => m.to === a.id), other = out ? out.to : inn ? inn.from : null, o = other && room.seat[other];
+    MDRobot.draw(c, { id: a.id, n: a.n, seed: a.n + 1, x: s.x, y: s.y, r: s.r, t, talking: !!out, listening: !!inn, hand: o && o.x > s.x ? 1 : 0, look: o ? Math.max(-1, Math.min(1, (o.x - s.x) / 160)) || 0.01 : 0, mood, tone: mood > 0 ? "72,230,142" : mood < 0 ? "255,98,98" : "255,166,54", line: a.b ? a.b.equity.map((q) => q.v) : null });
+  }
   function drawRoom() {
-    if (D.view !== "inside") return; const k = setup($("room")); if (!k) return; const { c, w, hh } = k, t = performance.now() / 1000, p = (x, y, z) => P(x, y, z, w, hh);
+    if (D.view !== "inside") return; const k = setup($("room")); if (!k) return; const { c, w, hh } = k, t = performance.now() / 1000;
     if (!drawRoom.hudAt || t - drawRoom.hudAt > 1) { drawRoom.hudAt = t; hud(); }
-    const bg = c.createRadialGradient(w / 2, hh * 0.45, 40, w / 2, hh / 2, w * 0.75); bg.addColorStop(0, "#15110b"); bg.addColorStop(1, "#030303"); c.fillStyle = bg; c.fillRect(0, 0, w, hh);
-    const quad = (pts, fill, stroke) => { c.beginPath(); pts.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.stroke(); } };
-    // floor: polished dark tiles, a fine grid and the orange rim
-    const F6 = FLOOR; quad([p(-F6, 0, -F6), p(F6, 0, -F6), p(F6, 0, F6), p(-F6, 0, F6)], "#0a0907");
-    c.strokeStyle = "rgba(255,153,31,.06)"; for (let i = -F6; i <= F6; i += 0.8) { let a = p(i, 0, -F6), b = p(i, 0, F6); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); a = p(-F6, 0, i); b = p(F6, 0, i); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
-    c.strokeStyle = "rgba(255,153,31,.5)"; c.lineWidth = 2; c.beginPath(); [[-F6, -F6], [F6, -F6], [F6, F6], [-F6, F6], [-F6, -F6]].forEach(([x, z], i) => { const q = p(x, 0, z); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.stroke(); c.lineWidth = 1;
-    // back walls: a video wall (left) and an LED ticker ribbon (right)
-    const back = p(-F6, 0, -F6)[2] < p(F6, 0, F6)[2];
-    if (back) {
-      quad([p(-F6, 0, -F6), p(-F6, 0, F6), p(-F6, 2.9, F6), p(-F6, 2.9, -F6)], "#0b0a09", "#2a2016");
-      quad([p(-F6, 0, -F6), p(F6, 0, -F6), p(F6, 2.9, -F6), p(-F6, 2.9, -F6)], "#0d0b09", "#2a2016");
-      onPlane(c, p(-F6, 2.7, 5.4), p(-F6, 2.7, -5.4), p(-F6, 0.35, 5.4), 1100, 300, (g) => drawWall(g, 1100, 300));
-      // ticker ribbon: every holding with its P&L, scrolling
-      const items = []; for (const b of wallBots()) for (const q of b.positions) if (Number.isFinite(q.pnl)) items.push(q);
-      onPlane(c, p(-5.6, 2.75, -F6), p(5.6, 2.75, -F6), p(-5.6, 2.35, -F6), 1400, 56, (g) => {
-        g.fillStyle = "#050505"; g.fillRect(0, 0, 1400, 56); g.strokeStyle = "rgba(255,153,31,.5)"; g.strokeRect(1, 1, 1398, 54); g.font = "600 26px monospace";
-        if (!items.length) { g.fillStyle = "#4a4a4a"; g.fillText("NO OPEN POSITIONS", 20, 38); return; }
-        const segs = items.map((q) => { const basis = Number.isFinite(q.value) ? q.value - q.pnl : null, pc = basis > 0 ? (q.pnl / basis) * 100 : null;
-          const money2 = "$" + Math.abs(q.pnl).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          return [q.sym + " ", (q.pnl >= 0 ? "▲ +" : "▼ −") + money2 + (pc != null ? ` (${pc >= 0 ? "+" : "−"}${Math.abs(pc).toFixed(2)}%)` : "") + "    ", q.pnl >= 0 ? UPC : DNC]; });
-        const width = segs.reduce((s, x) => s + g.measureText(x[0] + x[1]).width, 0); let x = 20 - ((t * 60) % Math.max(width, 1));
-        g.save(); g.beginPath(); g.rect(4, 2, 1392, 52); g.clip();
-        while (x < 1400) { for (const [a2, b2, col] of segs) { g.fillStyle = "#f2f2f2"; g.fillText(a2, x, 38); x += g.measureText(a2).width; g.fillStyle = col; g.fillText(b2, x, 38); x += g.measureText(b2).width; } if (width <= 0) break; }
-        g.restore();
-      });
-      onPlane(c, p(-5.6, 2.2, -F6), p(5.6, 2.2, -F6), p(-5.6, 1.15, -F6), 1400, 190, drawBoard);
-    }
-    const A = agents(), labels = []; room.hits = [];
-    if (back) for (const [id, ...pts] of [["wall-left", p(-F6, 2.7, 5.4), p(-F6, 0.35, -5.4)], ["wall-right", p(-5.6, 2.75, -F6), p(5.6, 1.15, -F6)]]) room.hits.push({ id, x0: Math.min(...pts.map((q) => q[0])), x1: Math.max(...pts.map((q) => q[0])), y0: Math.min(...pts.map((q) => q[1])), y1: Math.max(...pts.map((q) => q[1])) });
-    // spotlights under each desk, tinted by that bot's result
-    for (const a of A) { const q = p(a.x, 0, a.z + 0.3), r = Math.min(w / ROOM_W, hh / ROOM_H) * 2.4, tone = a.b ? (a.b.ret >= 0 ? "61,220,132" : "255,95,95") : "255,153,31";
-      const gr = c.createRadialGradient(q[0], q[1], 2, q[0], q[1], r); gr.addColorStop(0, `rgba(${tone},.16)`); gr.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = gr; c.beginPath(); c.ellipse(q[0], q[1], r, r * 0.5, 0, 0, Math.PI * 2); c.fill(); }
-    // who informs whom: a faint line per real link, with lights only when something passed in the last 10 minutes
-    const seat = Object.fromEntries(A.map((a) => [a.id, a])), ev = drawRoom.ev = drawRoom.evAt && t - drawRoom.evAt < 5 ? drawRoom.ev : (drawRoom.evAt = t, C.mapEvents({ bots: D.bots, auto: D.raw.auto, swing: D.raw.swing }, Date.now(), 10 * 60e3));
-    ROOM_LINKS.forEach(([from, to, via], n) => { const a = seat[from], b = seat[to]; if (!a || !b) return; const live = via && ev.some((e) => e.from === via && e.to === to), p1 = p(a.x, 0.05, a.z), p2 = p(b.x, 0.05, b.z);
-      c.setLineDash([3, 6]); c.strokeStyle = live ? "rgba(255,153,31,.55)" : "rgba(255,153,31,.16)"; c.beginPath(); c.moveTo(p1[0], p1[1]); c.lineTo(p2[0], p2[1]); c.stroke(); c.setLineDash([]);
-      if (live) for (let k2 = 0; k2 < 2; k2++) { const f = (t * 0.35 + n * 0.17 + k2 * 0.5) % 1, X = p1[0] + (p2[0] - p1[0]) * f, Y = p1[1] + (p2[1] - p1[1]) * f; c.fillStyle = OR; c.beginPath(); c.arc(X, Y, 2.4, 0, Math.PI * 2); c.fill(); } });
-    A.slice().sort((a, b) => p(a.x, 0, a.z)[2] - p(b.x, 0, b.z)[2]).forEach((a) => {
-      const dx = 1.3, dz = 0.65, top = 0.75, on = a.busy, sc = screens(a);
-      if (a.cube) { const px = dx + 0.12, b0 = a.z - dz - 0.55, f0 = a.z + dz + 0.25, ph = 1.05, wall = "rgba(34,30,26,.78)", edge = "rgba(255,153,31,.22)";
-        quad([p(a.x - px, 0, b0), p(a.x + px, 0, b0), p(a.x + px, ph, b0), p(a.x - px, ph, b0)], wall, edge);
-        for (const sx of [-px, px]) quad([p(a.x + sx, 0, b0), p(a.x + sx, 0, f0), p(a.x + sx, ph * 0.85, f0), p(a.x + sx, ph, b0)], wall, edge); }
-      // desk: body, side, glass top with an orange edge light
-      quad([p(a.x - dx, 0, a.z + dz), p(a.x + dx, 0, a.z + dz), p(a.x + dx, top, a.z + dz), p(a.x - dx, top, a.z + dz)], "#101010", "#2a2a2a");
-      quad([p(a.x + dx, 0, a.z - dz), p(a.x + dx, 0, a.z + dz), p(a.x + dx, top, a.z + dz), p(a.x + dx, top, a.z - dz)], "#0b0b0b", "#222");
-      const topPts = [[-dx, -dz], [dx, -dz], [dx, dz], [-dx, dz]].map(([x, z]) => p(a.x + x, top, a.z + z)); quad(topPts, "#181818", on ? OR : "#3a3a3a");
-      // name plate on the desk front: name and result
-      onPlane(c, p(a.x - dx + 0.12, top - 0.08, a.z + dz), p(a.x + dx - 0.12, top - 0.08, a.z + dz), p(a.x - dx + 0.12, top - 0.42, a.z + dz), 260, 40, (g) => {
-        g.fillStyle = "#050505"; g.fillRect(0, 0, 260, 40); g.strokeStyle = on ? "rgba(255,153,31,.6)" : "#2a2a2a"; g.strokeRect(0.5, 0.5, 259, 39);
-        g.font = "600 15px monospace"; g.fillStyle = on ? OR : "#bdbdbd"; g.fillText(a.name, 8, 26, a.b ? 172 : 244);
-        if (a.b) { g.textAlign = "right"; g.fillStyle = a.b.ret >= 0 ? UPC : DNC; g.fillText(pct(a.b.ret, 1), 252, 26); g.textAlign = "left"; } });
-      // keyboard
-      quad([p(a.x - 0.45, top + 0.01, a.z + 0.05), p(a.x + 0.45, top + 0.01, a.z + 0.05), p(a.x + 0.45, top + 0.01, a.z + 0.35), p(a.x - 0.45, top + 0.01, a.z + 0.35)], "#222", "#333");
-      // three monitors on stands, slightly angled, each showing real data
-      [-0.86, 0, 0.86].forEach((m, i) => {
-        const mw = 0.4, y0 = top + 0.18, y1 = top + 1.0, ang = m * 0.18, z = a.z - dz + 0.12 + Math.abs(m) * 0.12;
-        const L = [a.x + m - mw, z + ang * mw], R = [a.x + m + mw, z - ang * mw];
-        quad([p(a.x + m - 0.04, top, a.z - dz + 0.25), p(a.x + m + 0.04, top, a.z - dz + 0.25), p(a.x + m + 0.04, y0, z), p(a.x + m - 0.04, y0, z)], "#1a1a1a");
-        quad([p(L[0], y0 - 0.02, L[1] - 0.02), p(R[0], y0 - 0.02, R[1] - 0.02), p(R[0], y1 + 0.02, R[1] - 0.02), p(L[0], y1 + 0.02, L[1] - 0.02)], "#111", on ? "rgba(255,153,31,.4)" : "#2c2c2c");
-        if (sc[i]) onPlane(c, p(L[0], y1, L[1]), p(R[0], y1, R[1]), p(L[0], y0, L[1]), 200, 150, (g) => drawScreen(g, sc[i], 200, 150, on));
-      });
-      // the agent in a chair, facing the screens
-      const bob = a.busy ? Math.sin(t * 3 + a.x) * 0.04 : 0, sx = a.x, sz = a.z + dz + 0.6, r = Math.min(w / ROOM_W, hh / ROOM_H) * 0.26;
-      quad([p(sx - 0.35, 0.55, sz + 0.3), p(sx + 0.35, 0.55, sz + 0.3), p(sx + 0.35, 1.45, sz + 0.38), p(sx - 0.35, 1.45, sz + 0.38)], "#151515", "#2a2a2a"); // chair back
-      const head = p(sx, 1.3 + bob, sz), body = p(sx, 0.85 + bob, sz);
-      c.fillStyle = "#2b2b2b"; c.beginPath(); c.ellipse(body[0], body[1], r * 1.15, r * 1.3, 0, 0, Math.PI * 2); c.fill(); // jacket
-      c.fillStyle = "#d9d9d9"; c.beginPath(); c.moveTo(body[0] - r * 0.25, body[1] - r * 1.1); c.lineTo(body[0] + r * 0.25, body[1] - r * 1.1); c.lineTo(body[0], body[1] - r * 0.2); c.closePath(); c.fill(); // shirt
-      c.fillStyle = on ? OR : "#666"; c.fillRect(body[0] - r * 0.08, body[1] - r * 0.95, r * 0.16, r * 0.9); // tie
-      c.fillStyle = "#e8e8e8"; c.beginPath(); c.arc(head[0], head[1], r, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = on ? OR : "#7a7a7a"; c.lineWidth = 3; c.beginPath(); c.arc(head[0], head[1], r * 1.1, Math.PI * 1.05, Math.PI * 1.95); c.stroke(); c.lineWidth = 1; // headset
-      c.fillStyle = on ? OR : "#7a7a7a"; c.beginPath(); c.arc(head[0] - r * 1.05, head[1], r * 0.22, 0, Math.PI * 2); c.fill();
-      if (a.busy) { c.strokeStyle = "rgba(255,153,31,.45)"; c.beginPath(); c.arc(head[0], head[1], r * (1.6 + (t % 1)), 0, Math.PI * 2); c.stroke(); }
-      const lp = [head[0], head[1] - r * 2.6];
-      labels.push({ agent: a, at: lp });
-      const xs = [...topPts.map((q) => q[0]), head[0]], ys = [...topPts.map((q) => q[1]), head[1] + r * 2, lp[1] - 12];
-      room.hits.push({ id: a.id, x0: Math.min(...xs) - 12, x1: Math.max(...xs) + 12, y0: Math.min(...ys) - 60, y1: Math.max(...ys) });
+    if (!room.bots || t - room.at > 2) { room.at = t; room.bots = robots(); room.links = C.meshLinks(room.bots.traders.map((a) => a.id), room.bots.heads.map((a) => a.id)); }
+    const { traders, heads } = room.bots, all = [...traders, ...heads], logH = 92, L = C.meshLayout(traders.length, heads.length, w, hh - logH), at = {};
+    c.fillStyle = "#060504"; c.fillRect(0, 0, w, hh); room.hits = [];
+    [[L.a, "TRADING BOTS", traders], [L.b, "THE HEADS", heads]].forEach(([g, title, list], gi) => {
+      const gr = c.createRadialGradient(g.x + g.w / 2, g.y + g.h / 2, 10, g.x + g.w / 2, g.y + g.h / 2, Math.max(g.w, g.h) * 0.75); gr.addColorStop(0, gi ? "rgba(255,153,31,.13)" : "rgba(255,255,255,.06)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+      c.fillStyle = gr; c.strokeStyle = room.sel === (gi ? "heads" : "traders") || room.over === (gi ? "heads" : "traders") ? OR : "rgba(255,153,31,.28)"; c.beginPath(); c.roundRect(g.x, g.y, g.w, g.h, 16); c.fill(); c.stroke(); c.font = "600 11px monospace"; c.textAlign = "left"; c.fillStyle = OR; c.fillText(`${title} · ${list.length}`, g.x + 12, g.y + 18); if (g.w > 420) { c.textAlign = "right"; c.font = "10px monospace"; c.fillStyle = "#a39c92"; c.fillText(gi ? "click for what the heads decided ›" : "click for what the traders did ›", g.x + g.w - 12, g.y + 18); c.textAlign = "left"; }
+      list.forEach((a, i) => { a.n = i + gi * 20; a.lead = gi === 1; at[a.id] = { ...g.seats[i], r: g.r, a }; });
     });
-    // Labels go on top of everything, nearest desk first, and move up rather than cover each other. Each keeps to its own
-    // desk's width; what a desk is doing is on its page (click it) and in the bot map.
-    c.textAlign = "center"; const cell = Math.min(w / ROOM_W, hh / ROOM_H) * 4.7 * 1.55, big = cell > 120, fit = (text, max) => { if (c.measureText(text).width <= max) return text; let s = text; while (s.length > 1 && c.measureText(s + "…").width > max) s = s.slice(0, -1); return s.trimEnd() + "…"; };
-    const boxes = labels.slice().reverse().map(({ agent: a, at: [x, y] }) => { c.font = `600 ${big ? 11 : 9}px monospace`; const name = fit(a.name, Math.max(cell, 60)), nw = c.measureText(name).width; c.font = "11px sans-serif"; const line = big ? fit(a.headline, cell) : "", bw = Math.max(nw, line ? c.measureText(line).width : 0) + 10;
-      return { a, name, line, w: bw, h: line ? 30 : 14, x: Math.max(bw / 2 + 4, Math.min(w - bw / 2 - 4, x)), y: y - 12 }; });
-    C.spread(boxes).forEach((top, i) => { const b = boxes[i], y = Math.max(2, top); c.fillStyle = "rgba(6,6,6,.78)"; c.fillRect(b.x - b.w / 2, y, b.w, b.h);
-      c.font = `600 ${big ? 11 : 9}px monospace`; c.fillStyle = b.a.busy ? OR : b.a.status === "check failed" ? DN : "#d6d6d6"; c.fillText(b.name, b.x, y + 11);
-      if (b.line) { c.font = "11px sans-serif"; c.fillStyle = "#a8a8a8"; c.fillText(b.line, b.x, y + 25); } });
-    c.textAlign = "left";
-    // enlarge what the mouse is on, inside the part of the room that is on screen
-    const box = rc.getBoundingClientRect(), headH = 44, vTop = Math.max(0, headH - box.top), vBot = Math.min(hh, window.innerHeight - box.top), put = (h2, low) => (low ? vTop + 8 : Math.max(vTop + 8, vBot - h2 - 8));
-    if (!room.drag?.moved && /^wall/.test(room.over || "")) { const left = room.over === "wall-left", W0 = left ? 1100 : 1400, H0 = left ? 300 : 190, k2 = Math.min((w - 24) / W0, 1.2), y1 = put(H0 * k2, false); c.save(); c.translate((w - W0 * k2) / 2, y1); c.scale(k2, k2); (left ? (g) => drawWall(g, W0, H0) : drawBoard)(c); c.restore(); c.strokeStyle = OR; c.strokeRect((w - W0 * k2) / 2, y1, W0 * k2, H0 * k2); }
-    const over = !room.drag?.moved && A.find((a) => a.id === room.over); if (over) { const sc = screens(over).filter(Boolean), sw = Math.min(330, (w - 40) / sc.length - 8), sh = sw * 0.75, bw = sc.length * (sw + 8) + 12, seatY = p(over.x, 0, over.z)[1], x0 = (w - bw) / 2, y1 = put(sh + 36, seatY > (vTop + vBot) / 2);
-      c.fillStyle = "rgba(8,8,8,.96)"; c.fillRect(x0, y1, bw, sh + 36); c.strokeStyle = OR; c.strokeRect(x0, y1, bw, sh + 36); c.fillStyle = OR; c.font = "600 12px monospace"; c.fillText(clip(c, `${over.name} · ${over.headline}`, bw - 20), x0 + 10, y1 + 18);
-      sc.forEach((x, i) => { c.save(); c.translate(x0 + 10 + i * (sw + 8), y1 + 27); c.scale(sw / 260, sh / 195); drawScreen(c, x, 260, 195, over.busy); c.restore(); }); }
+    // every line carries data in both directions, all the time; what each message says is in the bubbles and the list below
+    const path = (l) => { const p = at[l.from], q = at[l.to], X1 = p.x, Y1 = p.y + p.r * 1.5, X2 = q.x, Y2 = q.y + q.r * 1.5, bend = l.cross ? 0.16 : 0.07; return { X1, Y1, X2, Y2, CX: (X1 + X2) / 2 + (Y1 - Y2) * bend, CY: (Y1 + Y2) / 2 - Math.abs(X2 - X1) * bend }; };
+    const on = (P, f) => { const u = 1 - f; return [u * u * P.X1 + 2 * u * f * P.CX + f * f * P.X2, u * u * P.Y1 + 2 * u * f * P.CY + f * f * P.Y2]; };
+    room.links.forEach((l, n) => { if (!at[l.from] || !at[l.to]) return; const P = path(l); c.strokeStyle = l.cross ? "rgba(255,153,31,.07)" : "rgba(255,170,70,.2)"; c.beginPath(); c.moveTo(P.X1, P.Y1); c.quadraticCurveTo(P.CX, P.CY, P.X2, P.Y2); c.stroke();
+      for (let d = 0; d < 2; d++) { const f0 = (t * (l.cross ? 0.22 : 0.42) + n * 0.137 + d * 0.5) % 1, f = d ? 1 - f0 : f0; for (let j = 0; j < 3; j++) { const q = on(P, Math.max(0, Math.min(1, f + (d ? 1 : -1) * j * 0.022))); c.fillStyle = `rgba(${d ? "255,226,180" : "255,153,31"},${(l.cross ? 0.55 : 0.95) - j * 0.24})`; c.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3); } } });
+    // the messages being read out: a new one starts about every half second, so there is never a gap
+    if (t > room.next && all.length > 1) { room.next = t + 0.55; const m = C.nextMessage(all, room.links, room.turn++, Date.now()); if (m && at[m.from] && at[m.to]) { room.talk.push({ ...m, t0: t }); room.log.unshift(m); room.log.length = Math.min(room.log.length, 12); } }
+    room.talk = room.talk.filter((m) => t - m.t0 < 2.4 && at[m.from] && at[m.to]); const talking = new Set(room.talk.flatMap((m) => [m.from, ...(t - m.t0 > 1.5 ? [m.to] : [])]));
+    for (const m of room.talk) { const P = path({ ...m, cross: at[m.from].a.lead !== at[m.to].a.lead }), f = Math.min(1, (t - m.t0) / 1.6), hot = m.tone === "up" ? UPC : m.tone === "down" ? DNC : OR; c.strokeStyle = hot; c.globalAlpha = 0.75 * (1 - Math.max(0, t - m.t0 - 1.6) / 0.8); c.lineWidth = 1.6; c.beginPath(); c.moveTo(P.X1, P.Y1); c.quadraticCurveTo(P.CX, P.CY, P.X2, P.Y2); c.stroke(); c.lineWidth = 1; c.globalAlpha = 1; if (f < 1) { m.at = on(P, f); m.hot = hot; } else { const q = at[m.to]; c.strokeStyle = hot; c.globalAlpha = Math.max(0, 1 - (t - m.t0 - 1.6) / 0.8); c.beginPath(); c.arc(q.x, q.y, q.r * (1.2 + (t - m.t0 - 1.6)), 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1; m.at = null; } }
+    room.seat = at;
+    for (const a of all) { const s = at[a.id]; robot(c, a, s, t, room.talk); const fs = s.cell < 62 ? 7.5 : s.cell < 84 ? 8.5 : 9.5; c.textAlign = "center"; c.font = `600 ${fs}px monospace`; { const lw = Math.min(s.cell - 2, c.measureText(a.name).width + 8); c.fillStyle = "rgba(8,7,5,.82)"; c.fillRect(s.x - lw / 2, s.y + s.r * 2.86 - fs + 5, lw, a.b ? fs + 14 : fs + 3); } c.fillStyle = talking.has(a.id) ? OR : room.over === a.id ? "#fff" : "#cfcfcf"; c.fillText(clip(c, a.name, s.cell - 4), s.x, s.y + s.r * 2.86 + 6);
+      if (a.b) { const did = a.b.fills ?? a.b.trades.length; c.font = `${fs}px monospace`; c.fillStyle = did ? (a.b.ret >= 0 ? UPC : DNC) : "#7d7d7d"; c.fillText(did ? pct(a.b.ret, 2) : "no trades", s.x, s.y + s.r * 2.86 + 17); }
+      if (s.cell > 118) { c.font = "10px sans-serif"; c.fillStyle = "#9a948b"; c.fillText(clip(c, a.headline, s.cell - 10), s.x, s.y + s.r * 2.86 + (a.b ? 29 : 18)); }
+      if (room.sel === a.id) { c.strokeStyle = OR; c.beginPath(); c.roundRect(s.x - s.cell / 2 + 3, s.y - s.r * 1.5, s.cell - 6, s.r * 4.4 + (s.cell > 118 ? 34 : 22), 12); c.stroke(); }
+      room.hits.push({ id: a.id, page: a.page, x0: s.x - s.cell / 2, x1: s.x + s.cell / 2, y0: s.y - s.r * 1.6, y1: s.y + s.r * 2.86 + 20 }); }
+    // each message on its way, with what it says
+    c.textAlign = "left"; const placed = []; for (const m of room.talk) { if (!m.at) continue; c.font = "10px monospace"; const text = clip(c, m.text, Math.min(300, w * 0.42)), bw = c.measureText(text).width + 14, bx = Math.max(4, Math.min(w - bw - 4, m.at[0] - bw / 2)); let by = Math.max(4, Math.min(hh - logH - 22, m.at[1] - 9)); for (const p of placed) if (Math.abs(p.y - by) < 20 && bx < p.x + p.w && p.x < bx + bw) by = p.y + 20; placed.push({ x: bx, y: by, w: bw });
+      c.fillStyle = "rgba(10,8,5,.94)"; c.strokeStyle = m.hot; c.beginPath(); c.roundRect(bx, by, bw, 18, 9); c.fill(); c.stroke(); c.fillStyle = "#f4f1ec"; c.fillText(text, bx + 7, by + 12.5); }
+    // the running list
+    for (const [g, id] of [[L.a, "traders"], [L.b, "heads"]]) room.hits.push({ id, x0: g.x, x1: g.x + g.w, y0: g.y, y1: g.y + g.h });
+    const y0 = hh - logH; c.fillStyle = "#0a0806"; c.fillRect(0, y0, w, logH); c.strokeStyle = "#2a2016"; c.beginPath(); c.moveTo(0, y0 + 0.5); c.lineTo(w, y0 + 0.5); c.stroke();
+    room.log.slice(0, 5).forEach((m, i) => { const y = y0 + 17 + i * 16, who = `${m.fromName} → ${m.toName}`; c.globalAlpha = 1 - i * 0.15; c.font = "600 10px monospace"; c.fillStyle = OR; const ww = Math.min(w * 0.42, 250), sw = clip(c, who, ww); c.fillText(sw, 10, y); c.font = "10px monospace"; c.fillStyle = m.tone === "up" ? UPC : m.tone === "down" ? DNC : "#d6d6d6"; c.fillText(clip(c, (m.t ? when(m.t) + " · " : "") + m.text, w - ww - 30), ww + 20, y); }); c.globalAlpha = 1;
+    // point at a robot: its screens, enlarged
+    const over = room.over && room.over !== room.sel && all.find((a) => a.id === room.over); if (over) { const list = (over.page || over.b ? screens(over) : []).filter(Boolean), n = Math.max(1, w < 520 ? Math.min(1, list.length) : list.length), sw = Math.min(300, (w - 40) / n - 8), sh = sw * 0.75, bw = n * (sw + 8) + 12, low = at[over.id].y > (hh - logH) / 2, x0 = (w - bw) / 2, y1 = low ? 8 : hh - logH - sh - 44;
+      c.fillStyle = "rgba(8,8,8,.97)"; c.fillRect(x0, y1, bw, sh + 36); c.strokeStyle = OR; c.strokeRect(x0, y1, bw, sh + 36); c.fillStyle = OR; c.font = "600 12px monospace"; c.fillText(clip(c, `${over.name} · ${over.headline}`, bw - 20), x0 + 10, y1 + 18);
+      list.slice(0, n).forEach((x, i) => { c.save(); c.translate(x0 + 10 + i * (sw + 8), y1 + 27); c.scale(sw / 260, sh / 195); drawScreen(c, x, 260, 195, over.busy); c.restore(); }); }
   }
-  const rc = $("room"), hitAt = (e) => { const r = rc.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return room.hits.slice().reverse().find((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1); };
-  rc.addEventListener("mousemove", (e) => { const k = hitAt(e); room.over = k ? k.id : null; }); rc.addEventListener("mouseleave", () => { room.over = null; });
-  rc.addEventListener("mousedown", (e) => { room.drag = { x: e.clientX, rot: D.rot, moved: false }; });
-  window.addEventListener("mousemove", (e) => { if (!room.drag) return; const dx = e.clientX - room.drag.x; if (Math.abs(dx) > 3) room.drag.moved = true; D.rot = room.drag.rot + dx / 240; });
-  window.addEventListener("mouseup", (e) => {
-    const d = room.drag; room.drag = null; if (!d || d.moved || e.target !== rc) return;
-    const hit = hitAt(e);
-    if (hit && !/^(open\d|wall)/.test(hit.id)) { D.botId = hit.id; D.tab = "overview"; show("bot"); }
-  });
-  function agentCard() {
-    const el = $("agent"), a = agents().find((x) => x.id === D.agent && !x.open); if (!a) { el.hidden = true; return; } el.hidden = false;
-    el.innerHTML = `<span class="state ${a.busy ? "" : "idle"}">${h(a.status.toUpperCase())}</span><h4>${h(a.name)}</h4><div class="role">${h(a.role)}</div>
-      <small>NOW</small><p class="now">${h(a.headline)}</p><small>WHY</small><p>${h(a.why || "—")}</p><small>FOUND</small><p>${h(a.found || "—")}</p><small>NEXT STEP</small><p>${h(a.next || "—")}</p>
-      <small>ON ITS SCREEN</small><canvas id="agentPic"></canvas><button class="back" id="agentBack">Back to the room · Esc</button>`;
-    $("agentBack").onclick = () => { D.agent = null; agentCard(); };
-    if (a.b && a.b.equity.length > 1) line($("agentPic"), [{ values: a.b.equity.map((q) => q.v), color: OR, fill: "rgba(255,153,31,.2)" }], { fmt: (v) => "$" + (v / 1000).toFixed(0) + "k" });
-    else { const k = setup($("agentPic")); if (k) { k.c.font = "11px monospace"; k.c.fillStyle = "#8a8a8a"; (a.jobs || []).slice(0, 6).forEach((j, i) => k.c.fillText(`${tm(j.started)} ${String(j.label).slice(0, 40)}`, 10, 18 + i * 17)); if (!(a.jobs || []).length) k.c.fillText("Nothing on screen yet", 10, 20); } }
+  const rc = $("room"), hitAt = (e) => { const r = rc.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return room.hits.find((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1); };
+  rc.addEventListener("mousemove", (e) => { const k = hitAt(e); room.over = k ? k.id : null; rc.style.cursor = k ? "pointer" : "default"; }); rc.addEventListener("mouseleave", () => { room.over = null; });
+  rc.addEventListener("click", (e) => { const hit = hitAt(e); if (!hit) return; pick(room.sel === hit.id ? null : hit.id); });
+  // ---- the panel beside the robots: what a group, or one robot, did and why. Everything in it comes from their own records.
+  function pick(id) { room.sel = id; room.over = null; sidePanel(true); }
+  const SHOWN = 40;
+  function traderActs() {
+    const logs = (D.raw.screens && D.raw.screens.bots) || {}, out = [];
+    for (const b of wallBots()) { for (const x of b.trades) if (x.t && x.sym) out.push({ t: x.t, id: b.id, who: b.name, text: `${x.side} ${x.sym}${x.price != null ? " at $" + x.price.toFixed(2) : ""}`, why: x.why, tone: /^(BUY|COVER)$/.test(x.side) ? "up" : "down" });
+      for (const x of (logs[b.id] || {}).log || []) if (x.t && !C.ROUTINE.test(x.text)) out.push({ t: x.t, id: b.id, who: b.name, text: x.text, why: x.why, tone: x.tone }); }
+    for (const e of (D.raw.auto && D.raw.auto.flow) || []) if (e.t && e.to && e.from !== "owner") { const b = D.bots.find((x) => x.id === e.to); if (b) out.push({ t: e.t, id: b.id, who: b.name, text: e.what }); }
+    return C.recent(out);
   }
-
+  function headActs() {
+    const out = [], dk = D.raw.desk, dr = D.raw.doctor || D.dr || {}, k = D.coach, sw = D.raw.swing, add = (id, who, text, t, why, tone) => { if (text) out.push({ id, who, text, t: t || null, why, tone }); };
+    if (dk) add("risk", "Risk desk", `Mode: ${dk.mode}`, null, dk.reason, dk.mode === "armed" ? "up" : "down");
+    for (const x of (k && k.fixed) || []) add("coach", "Coach", "Fixed: " + x.fix, x.t || x.at, x.why || x.problem);
+    for (const x of (sw && sw.teamwork && sw.teamwork.checks) || []) add("spider", "Analyst", `${x.verdict === "veto" ? "Blocked" : x.verdict === "ok" ? "Cleared" : "Warned about"} ${x.sym} for the swing bot`, x.t, x.note, x.verdict === "veto" ? "down" : null);
+    for (const x of finds().slice(0, 25)) add("spider", "Analyst", `${(x.tickers || [])[0] ? x.tickers[0] + ": " : ""}${x.headline}`, x.u, null, x.tone > 0 ? "up" : x.tone < 0 ? "down" : null);
+    for (const x of (dr.headOfFinance && dr.headOfFinance.log) || []) add("hof", "Head of Finance", x.text, x.t);
+    for (const x of (D.pm && D.pm.alerts) || []) add("premarket", "Pre-market desk", x.text, D.pm.report && D.pm.report.t);
+    for (const x of (D.gh && D.gh.fixes) || []) add("fixer", "Code fixer", x.msg, x.at);
+    const names = Object.fromEntries((room.bots ? room.bots.heads : []).map((a) => [a.id, a.name[0] + a.name.slice(1).toLowerCase()]));
+    for (const [id, x] of Object.entries((D.raw.work && D.raw.work.desks) || {})) if (names[id] && x.summary) add(id, names[id], x.summary, x.lastFinishedAt, x.task);
+    return C.recent(out);
+  }
+  const actRows = (list, empty) => list.length ? list.slice(0, SHOWN).map((x) => `<div class="act"><span class="at">${x.t ? h(when(x.t)) : "now"}</span><div><button type="button" data-pick="${h(x.id)}">${h(x.who)}</button> <span class="${x.tone === "up" ? "up" : x.tone === "down" ? "down" : ""}">${h(x.text)}</span>${x.why ? `<small>${h(x.why)}</small>` : ""}</div></div>`).join("") : `<div class="empty">${empty}</div>`;
+  const crew = (list) => list.map((a) => `<button type="button" class="crew" data-pick="${h(a.id)}"><b>${h(a.name)}</b>${a.b ? `<i class="${(a.b.fills ?? a.b.trades.length) ? cls(a.b.ret) : ""}">${(a.b.fills ?? a.b.trades.length) ? pct(a.b.ret, 2) : "no trades"}</i>` : ""}<span>${h(a.b ? a.headline : a.now || a.headline)}</span></button>`).join("");
+  function sideHtml(id) {
+    if (!room.bots) room.bots = robots(); const { traders, heads } = room.bots, sec = (t, inner, em = "") => `<h4>${t}${em ? ` <em>${em}</em>` : ""}</h4>${inner}`;
+    if (id === "traders") { const s = C.board(D.bots), wait = wallBots().flatMap((b) => b.plans.map((o) => ({ b, o })));
+      return { title: "Trading bots", html: `<p class="lead"><b>${s.ahead} of ${s.judged}</b> ahead of the S&amp;P 500 · <b>${s.profitable} of ${s.started}</b> making money · combined <b class="${cls(s.pnl)}">${money(s.pnl)}</b> on paper</p><p>These bots place the paper trades. Each follows its own written rules, so two can disagree about the same stock.</p>`
+        + sec("What they did, and why", actRows(traderActs(), "No trades or decisions recorded yet."), "newest first")
+        + sec("Orders waiting", wait.length ? wait.slice(0, 12).map(({ b, o }) => `<div class="act"><span class="at">${h(o.side)}</span><div><button type="button" data-pick="${h(b.id)}">${h(b.name)}</button> ${h(o.sym)}${o.why ? `<small>${h(o.why)}</small>` : ""}</div></div>`).join("") + (wait.length > 12 ? `<div class="note">and ${wait.length - 12} more</div>` : "") : '<div class="empty">None right now.</div>') + sec("Every trading bot", crew(traders)) + '<button type="button" class="btn" data-go="board">Open the full scoreboard</button>' }; }
+    if (id === "heads") { const att = C.attention({ rh: D.raw.rh, desks: { swing: D.raw.dSwing, day: D.raw.dDay, quant: D.raw.dQuant, "news and portfolio": D.raw.auto }, bots: D.bots.filter((b) => b.group === "desk"), my: D.raw.my, sys: D.raw.sys, doctor: D.raw.doctor, failed: D.failed || [] });
+      return { title: "The heads", html: "<p>The heads don't trade. They research, set the loss limits, review the trading bots and fix what goes wrong.</p>"
+        + (att.length ? sec("Needs your attention", att.map((a) => `<div class="att ${a.level}"><b>${h(a.title)}</b><span>${h(a.text)}</span>${a.go && a.go.url ? `<br><a href="${h(a.go.url)}">${h(a.go.label)}</a>` : ""}</div>`).join(""), String(att.length)) : "") + sec("What they decided, and why", actRows(headActs(), "Nothing recorded yet."), "newest first") + sec("Every head", crew(heads)) }; }
+    const a = [...traders, ...heads].find((x) => x.id === id); if (!a) return null; const b = a.b, acts = (b ? traderActs() : headActs()).filter((x) => x.id === id), did = b && (b.fills ?? b.trades.length), f = facts(id), full = a.why || (b && b.detail) || "";
+    return { title: a.name[0] + a.name.slice(1).toLowerCase(), back: b ? "traders" : "heads", html: `<p class="lead">${b ? (did ? `<b class="${cls(b.ret)}">${pct(b.ret, 2)}</b> since it started${b.benchRet != null ? ` · S&amp;P 500 ${pct(b.benchRet, 2)}` : ""} · ` : "No trades yet · ") + `account <b>${money(b.value)}</b>` : h(a.role || "")}</p>${b && a.role ? `<p>${h(a.role)}</p>` : ""}`
+      + sec("Right now", `<p>${h(a.headline)}</p>`) + (f.summary ? sec("How it decides", `<p>${h(f.summary)}</p>${f.source ? `<p class="note">Rules from ${h(f.source)}</p>` : ""}`) : "") + (full && full !== a.headline ? sec("Why", `<p>${h(full)}</p>`) : "")
+      + sec(b ? "What it did, and why" : "What it decided, and why", actRows(acts, "Nothing recorded yet."), "newest first")
+      + (b ? sec("What it holds", b.positions.length ? b.positions.map((q) => `<div class="row"><span>${h(q.sym)}${q.short ? " (short)" : ""}</span><span class="mono ${Number.isFinite(q.pnl) ? cls(q.pnl) : ""}">${Number.isFinite(q.pnl) ? money(q.pnl) : "—"}</span></div>`).join("") : '<div class="empty">All cash.</div>') : a.found && a.found !== "—" ? sec("Latest result", `<p>${h(a.found)}</p>`) : "")
+      + (a.next ? sec("What happens next", `<p>${h(a.next)}</p>`) : "") + `<button type="button" class="btn" data-full="${h(id)}">Open its full page</button>` };
+  }
+  function sidePanel(fresh) {
+    const el = $("side"), wrap = $("inside"), x = room.sel && sideHtml(room.sel); wrap.classList.toggle("open", !!x); el.hidden = !x; document.querySelectorAll("[data-group]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.group === room.sel || (x && x.back === b.dataset.group)))); if (!x) { el._html = ""; return; }
+    const html = `<div class="sh">${x.back ? `<button type="button" class="gback" data-pick="${x.back}">‹ ${x.back === "heads" ? "heads" : "traders"}</button>` : ""}<h3>${h(x.title)}</h3><button type="button" class="sx" aria-label="Close">×</button></div>${x.html}`;
+    if (el._html !== html) { el.innerHTML = html; el._html = html; } if (fresh) el.scrollTop = 0;
+  }
+  $("side").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; if (b.classList.contains("sx")) pick(null); else if (b.dataset.pick) pick(b.dataset.pick); else if (b.dataset.go) show(b.dataset.go);
+    else if (b.dataset.full) { const id = b.dataset.full; D.tab = "overview"; if (Object.hasOwn(SEATS, id)) { D.botId = id; show("bot"); } else { D.sel = id; show("strategies"); } } });
+  document.querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => pick(room.sel === b.dataset.group ? null : b.dataset.group)));
+  document.querySelectorAll(".in-nav [data-go]").forEach((b) => (b.onclick = () => show(b.dataset.go)));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && D.view === "inside" && room.sel) pick(null); });
   // ---------------------------------------------------------------- BOT MAP: what feeds each bot, what just passed, and how alike they are
   const M = { pick: null, seen: null, hist: null, histKey: "", histAt: 0 };
   const FEEDS_L = [["prices", "Live prices", "Yahoo's stream, Robinhood overnight"], ["headlines", "Headlines", "company news feeds, every 20 seconds"], ["scan", "S&P 500 scan", "every stock ranked, every 30 minutes"], ["research", "Analyst", "filings, earnings, macro"]];

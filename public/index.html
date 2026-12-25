@@ -1518,8 +1518,8 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
                 <button type="button" data-term-range="max" aria-pressed="false">All</button>
               </div>
               <div class="term-ranges" role="group" aria-label="Chart style">
-                <button type="button" data-term-style="candles" aria-pressed="true">Candles</button>
-                <button type="button" data-term-style="line" aria-pressed="false">Line</button>
+                <button type="button" data-term-style="line" aria-pressed="true">Line</button>
+                <button type="button" data-term-style="candles" aria-pressed="false">Candles</button>
               </div>
             </div>
           </div>
@@ -1647,7 +1647,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
         <div class="chart-head" style="justify-content:flex-end">
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <div class="seg" id="rangeSeg"></div>
-            <div class="seg" id="typeSeg"><button data-type="candle">Candles</button><button data-type="line">Line</button></div>
+            <div class="seg" id="typeSeg"><button data-type="line">Line</button><button data-type="candle">Candles</button></div>
           </div>
         </div>
         <div id="chart"></div>
@@ -1955,7 +1955,7 @@ html.viewonly .no-vo,html.viewonly #hCostToggle,html.viewonly .del{display:none!
 <script src="/quote-stream-core.js?v=2"></script>
 <script src="/doctor-client.js"></script>
 <script src="/instruments-core.js?v=2"></script>
-<script src="/terminal.js?v=3"></script>
+<script src="/terminal.js?v=4"></script>
 <script src="/global-globe-core.js?v=2"></script>
 <script src="/global-globe.js?v=2"></script>
 <script>
@@ -2039,7 +2039,7 @@ const S = {
   quotes: {}, news: null, seen: new Set(), firstLoad: true,
   notif: store.get("notif", false), lastOk: 0,
   perf: {}, sort: store.get("sort", {k:"changePct",d:-1}),
-  chartSym: null, chartRange: store.get("chartRange","6mo"), chartType: store.get("chartType","candle"),
+  chartSym: null, chartRange: store.get("chartRange","6mo"), chartType: store.get("chartLook","line"),
   port: [],                          // active portfolio's holdings [{symbol, shares, cost}]
   alerts: store.get("alerts", []),  // [{id, symbol, dir, price, hit}]
 };
@@ -2972,7 +2972,7 @@ async function loadChart(){
     volSeries=chart.addHistogramSeries({priceScaleId:"",priceFormat:{type:"volume"},lastValueVisible:false,priceLineVisible:false}); // no stray "0" tag on the price axis
     volSeries.priceScale().applyOptions({scaleMargins:{top:.82,bottom:0}});
     volSeries.setData(c.map(x=>({time:x.time,value:x.volume,color:x.ext?"rgba(255,153,31,.25)":x.close>=x.open?"rgba(33,195,122,.35)":"rgba(255,77,94,.35)"})));
-    if(h.extended&&c.some(x=>x.ext)) $("chartTitle").insertAdjacentHTML("beforeend",`<div class="xh" style="margin-top:2px">Includes pre-market &amp; after-hours · faded candles / orange volume = outside 9:30–4:00 ET</div>`);
+    if(h.extended&&c.some(x=>x.ext)) $("chartTitle").insertAdjacentHTML("beforeend",`<div class="xh" style="margin-top:2px">Includes pre-market &amp; after-hours · orange volume = outside 9:30–4:00 ET</div>`);
     chart.timeScale().fitContent();
   }else{
     $("chart").innerHTML=`<div style="padding:12px;height:100%">${spark(c.map(x=>x.close),"100%",400)}</div>`;
@@ -3002,7 +3002,7 @@ async function renderMinis(){
 }
 function openChart(s){ openQuote(s); }
 $("rangeSeg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.chartRange=b.dataset.range; if(!window.MARKET_LISTINGS?.[S.chartSym]) store.set("chartRange",S.chartRange); loadChart();};
-$("typeSeg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.chartType=b.dataset.type; store.set("chartType",S.chartType); loadChart();};
+$("typeSeg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.chartType=b.dataset.type; store.set("chartLook",S.chartType); loadChart();};
 /* (ticker box for charts now lives in the Research search bar) */
 
 /* ---------- Financial statements (SEC EDGAR) + DCF valuation ---------- */
@@ -4638,9 +4638,9 @@ async function pfcLoad(force){
   let first,lastV,ref,refLabel;
   if(one){
     const c=series[0].c, h=S.port.filter(x=>x.symbol===S.pfc.sel), sh=h.reduce((a,x)=>a+x.shares,0), avg=sh?h.reduce((a,x)=>a+x.cost*x.shares,0)/sh:0;
-    pfcMain=pfc.addCandlestickSeries({upColor:"#21c37a",downColor:"#ff4d5e",borderVisible:false,wickUpColor:"#21c37a",wickDownColor:"#ff4d5e"});
+    pfcMain=pfc.addBaselineSeries(baselineOpts(c[0].open)); // green above the start of the period, red below
     pfcMain.applyOptions({priceFormat:{type:"price",precision:2,minMove:.01}});
-    pfcMain.setData(c.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+    pfcMain.setData(c.map(({time,close})=>({time,value:close})));
     if(avg) pfcLine=pfcMain.createPriceLine({price:avg,color:"#ffa739",lineWidth:1,lineStyle:2,axisLabelVisible:true,title:"You paid"});
     first=c[0].open; lastV=c[c.length-1].close; S.pfc.data={one:true,c};
     $("pfcLegend").innerHTML=`<span>Price of ${esc(S.pfc.sel)}</span>${avg?'<span style="color:#ffa739">- - What you paid per share</span>':""}`;
@@ -4661,7 +4661,7 @@ async function pfcLoad(force){
 function pfcLive(){ // keep the newest point in step with live prices
   const d=S.pfc.data; if(!d||!pfcMain) return;
   let now;
-  if(d.one){ const q=ptQ(S.pfc.sel); const c=d.c[d.c.length-1]; if(q){ c.close=q.price; c.high=Math.max(c.high,q.price); c.low=Math.min(c.low,q.price); try{ pfcMain.update({time:c.time,open:c.open,high:c.high,low:c.low,close:c.close}); }catch{} } now=c.close; }
+  if(d.one){ const q=ptQ(S.pfc.sel); const c=d.c[d.c.length-1]; if(q){ c.close=q.price; c.high=Math.max(c.high,q.price); c.low=Math.min(c.low,q.price); try{ pfcMain.update({time:c.time,value:c.close}); }catch{} } now=c.close; }
   else { const p=d.pts[d.pts.length-1]; let v=0, ok=d.live; if(ok) for(const [s,sh] of Object.entries(d.hold)){ const q=S.quotes[s]; if(!q||q.error||q.price==null){ ok=false; break; } v+=q.price*sh; } if(ok){ p.value=v; try{ pfcMain.update(p); }catch{} } now=p.value; }
   pfcStat(now);
 }

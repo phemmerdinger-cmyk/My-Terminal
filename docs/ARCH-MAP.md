@@ -39,6 +39,7 @@
 | `cost-core.js`, `../dividend-core.js` | What a fill costs; dividends for every paper account and the S&P 500 (`benchOf`, `divTick` in server.js) |
 | `pf-tools.js`, `pf-tools-core.js` | My Portfolio: share of risk, target weights, return breakdown |
 | `../options-depth-core.js` | Expected move, volatility history, quarterly change, Fed meeting dates (server) |
+| `hq-robot.js`, `robots/*.webp`, `../tools/robots/` | The Bot HQ robots: live drawing, rendered pictures, and the 3D models and renderer that make them |
 | `hq.html` / `hq.js` / `hq-core.js` (desk screens and walls: root `hq-screens-core.js` via `/api/hq/screens`) | Bot HQ, a separate site: desk port 3001 or `MODE=hq` service (`handleHq` in server.js); overview, every bot in depth, agent room, spider, risk & costs |
 | `teamwork.js` | Morning brief pop-up (once a day + ☀ top-bar button) + Research "Why (bots)" card; lazy group `team` |
 | `lazy-core.js` | `MDLazyCore.GROUPS` (quant / studio / web / team script lists) + `createLoader`; `window.MDLazy` in index.html loads a group when `setTab` opens a tool |
