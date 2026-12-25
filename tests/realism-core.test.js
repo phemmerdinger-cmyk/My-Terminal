@@ -26,6 +26,20 @@ test("practice orders use the stock's own cost, refuse oversize ones and wait fo
   assert.equal(MYT.due(st, () => 100, () => true, () => now - 1), null); assert.equal(MYT.due(st, () => 100, () => true, () => now + 1), "ABC");
   const [r] = MYT.work(st, { ABC: { ...q, marketTime: now + 1000 } }, { now: now + 1500, open: true }); near(r.result.price, +(100 * (1 + C.rate({ ...q.liq, price: 100, dollars: 1000 }))).toFixed(2));
 });
+test("overnight: limit orders only, inside the 20% band, and stops wait for 4 AM", () => {
+  assert.deepEqual(MYT.nightBand(100, 110), { low: 80, high: 132 }); assert.deepEqual(MYT.nightBand(5), { low: 2, high: 8 }); assert.equal(MYT.nightBand(null), null);
+  const now = 1e12, day = { price: 100, marketTime: now, liq: { cls: "stock", sym: "ABC", adv: 1e10, vol: 0.02, session: "regular" } }, night = (price, t = now) => ({ price, marketTime: t, liq: { ...day.liq, session: "night", night: MYT.nightBand(100) } });
+  const st = MYT.fresh(now), buy = (o, q) => MYT.place(st, { side: "BUY", sym: "ABC", amount: 1000, ...o }, { now, open: true, quote: q });
+  const m = buy({}, night(100)); assert.equal(m.filled, false); assert.match(m.why, /limit orders only/);
+  assert.equal(MYT.work(st, { ABC: night(100, now + 1000) }, { now: now + 2000, open: true }).length, 0, "the market order keeps waiting");
+  assert.equal(MYT.work(st, { ABC: { ...day, marketTime: now + 3000 } }, { now: now + 4000, open: true }).length, 1, "and fills when the night is over");
+  assert.match(buy({ type: "limit", trigger: 130 }, night(100)).error, /between 80 and 120/);
+  assert.equal(buy({ type: "limit", trigger: 101 }, night(100)).filled, true); assert.equal(buy({ type: "limit", trigger: 119 }, night(125)).filled, false);
+  st.pending = []; st.positions.ABC.stop = 95; st.positions.ABC.target = 110;
+  assert.equal(MYT.work(st, { ABC: night(94, now + 5000) }, { now: now + 6000, open: true }).length, 0, "no stop overnight");
+  assert.equal(MYT.work(st, { ABC: night(130, now + 5000) }, { now: now + 6000, open: true }).length, 0, "nothing outside the band");
+  const [t] = MYT.work(st, { ABC: night(111, now + 7000) }, { now: now + 8000, open: true }); assert.equal(t.order.bracket, "target");
+});
 const bar = (time, open, high, low, close) => ({ time, open, high, low, close, volume: 1 });
 test("replay: fills at the next open, stop before target, gaps fill at the open", () => {
   const g = R.create({ bars: [bar(1, 10, 10, 10, 10), bar(2, 11, 11, 11, 11), bar(3, 11, 20, 5, 12), bar(4, 12, 12, 12, 12)], start: 1, equity: 1000, cost: 0 });

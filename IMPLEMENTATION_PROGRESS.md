@@ -569,3 +569,7 @@ Tests: `tests/home-core.test.js`, `tests/desk.test.js` (incl. privacy: 401 for v
 
 ### Session labels follow the 23-hour day (2026-12-23)
 - `MDInstruments.usSession()` (instruments-core.js) is the one session clock for page labels, with the holiday and 1 PM close list the server also uses. Pre-market, after-hours and overnight show green as "Open · <session> until <time>" on the Trade Desk, Research, the header and the NYSE page. Overnight without Robinhood prices says so.
+
+### Trading-hours page and overnight order rules (2026-12-23)
+- `public/market-hours.html` (public): the 23-hour day explained, with sources. The part between START and END can be pasted into any page. Linked from the Heatmap, the Trade Desk status and the order ticket.
+- My Trader overnight (9 PM-4 AM): limit orders only (others wait for 4 AM), no fills outside the 20% band (`nightBand`), stop losses act from 4 AM, take profits still work. Nothing fills in the 8-9 PM pause. Not modelled: wider bands for leveraged ETFs, exchanges cancelling unfilled night orders near 4 AM (ours keep waiting).

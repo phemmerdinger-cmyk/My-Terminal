@@ -74,6 +74,14 @@ function unreal(ord, q) {
     return !have ? `There are no shares of ${sym} to borrow right now, so it can't be shorted.` : want > have ? `Only ${have.toLocaleString("en-US")} shares of ${sym} can be borrowed right now.` : null; }
   return ord.side === "SHORT" && cls === "stock" && !CC.canShort(adv) ? `${sym} trades so little that a broker would rarely have shares to lend, so it can't be shorted here.` : null;
 }
+// ---- the exchanges' overnight rules (9 PM-4 AM ET, since Dec 6, 2026): limit orders only, and no trade more than 20% below the
+// lower or above the higher of two reference prices, the official close and the last trade by 7:30 PM. q.liq.night = { low, high }.
+function nightBand(close, late = null) {
+  const refs = [close, late].filter((x) => Number.isFinite(x) && x > 0); if (!refs.length) return null;
+  const lo = Math.min(...refs), hi = Math.max(...refs), min = close < 1 ? 1 : 3; return { low: Math.max(0, r4(lo - Math.max(lo * 0.2, min))), high: r4(hi + Math.max(hi * 0.2, min)) };
+}
+const nightOf = (q) => (q && q.liq && q.liq.night) || null, inBand = (n, p) => p >= n.low && p <= n.high;
+const nightOk = (ord, q) => { const n = nightOf(q); return !n || (ord.type === "limit" && inBand(n, q.price)); };
 // The most dollars an order can fill at once: a tenth of what really trades in a minute (q.liq.flow), else of a normal minute.
 const PIECE = 0.1, PIECE_EVERY = 60_000, SLOW = { pre: 0.05, post: 0.05, night: 0.02 };
 function roomFor(q) { const l = q && q.liq; if (!l || l.cls !== "stock") return Infinity; const min = l.flow > 0 ? l.flow : l.adv > 0 ? l.adv / 390 * (SLOW[l.session] || 1) : null; return min == null ? Infinity : Math.max(q.price, PIECE * min); }
@@ -136,8 +144,10 @@ function place(st, raw, { now = Date.now(), open = false, quote = null, within =
   const v = validate(st, raw); if (!v.ok) return v;
   const ord = { ...v.order, id: "o" + (++st.seq), at: now }, isOpen = isOpenFor(open)(ord.sym);
   const bad = unreal(ord, quote) || badBrackets(ord, ord.trigger ?? (quote && quote.price)); if (bad) return { ok: false, error: bad };
+  const night = nightOf(quote); if (night && ord.type === "limit" && !inBand(night, ord.trigger)) return { ok: false, error: `Overnight, ${ord.sym} can only trade between ${night.low} and ${night.high} (20% around the last prices). Choose a limit price inside that range.` };
+  if (night && ord.type !== "limit") { st.pending.push(ord); return { ok: true, filled: false, order: ord, why: `Overnight trading takes limit orders only, so this waits until pre-market opens at 4 AM ET${ord.trigger != null ? " and the price is reached" : ""}. To trade now, cancel it and set a limit price.` }; }
   const old = isOpen && ord.trigger == null && usable(quote, now) && now - quote.marketTime > within;
-  if (isOpen && !old && usable(quote, now) && reached(ord, quote)) { const f = fillPart(st, ord, quote, now), t = f.trade; if (f.error) return { ok: false, error: f.error }; attach(st, ord); if (f.rest) st.pending.push(f.rest); return { ok: true, filled: true, trade: t, ...(f.rest ? { rest: f.rest, why: `Filled ${t.shares} so far. The rest fills a piece at a time, because the order is large for how much ${ord.sym} trades.` } : {}) }; }
+  if (isOpen && !old && usable(quote, now) && nightOk(ord, quote) && reached(ord, quote)) { const f = fillPart(st, ord, quote, now), t = f.trade; if (f.error) return { ok: false, error: f.error }; attach(st, ord); if (f.rest) st.pending.push(f.rest); return { ok: true, filled: true, trade: t, ...(f.rest ? { rest: f.rest, why: `Filled ${t.shares} so far. The rest fills a piece at a time, because the order is large for how much ${ord.sym} trades.` } : {}) }; }
   st.pending.push(ord); return { ok: true, filled: false, order: ord, why: ord.trigger != null ? `Waiting for ${ord.sym} to reach ${ord.trigger}. The server watches it even with this page closed.` : old ? "It fills at the next trade, usually within seconds." : isOpen ? "No fresh price right now; it fills at the next fresh quote." : "The market is closed; it fills at the first fresh price after the next open." };
 }
 // called every minute: fill waiting orders with quotes stamped after they were placed, each in its own market's session.
@@ -160,16 +170,17 @@ function work(st, quotes, { now = Date.now(), open = false } = {}) {
     const q = quotes[sym]; if (!isOpen(sym) || !usable(q, now)) continue;
     const long = dirOf(p) === "long", side = long ? "SELL" : "COVER";
     if (st.pending.some((o) => o.sym === sym && o.side === side)) continue;
-    if (p.exit) { if (now - p.exit.partAt < PIECE_EVERY) continue; const f = fillPart(st, p.exit, q, now, p.exit.why); if (st.positions[sym]) st.positions[sym].exit = f.rest ? { ...f.rest, why: p.exit.why } : undefined; done.push({ order: { side, sym, auto: true }, result: f.trade }); continue; } // a stop or target that has started keeps going
+    const night = nightOf(q); if (night && !inBand(night, q.price)) continue;
+    if (p.exit) { if (now - p.exit.partAt < PIECE_EVERY || (night && !p.exit.limit)) continue; const f = fillPart(st, p.exit, q, now, p.exit.why); if (st.positions[sym]) st.positions[sym].exit = f.rest ? { ...f.rest, why: p.exit.why, limit: p.exit.limit } : undefined; done.push({ order: { side, sym, auto: true }, result: f.trade }); continue; } // a stop or target that has started keeps going
     const hitStop = p.stop != null && (long ? q.price <= p.stop : q.price >= p.stop), hitTp = p.target != null && (long ? q.price >= p.target : q.price <= p.target);
-    if (!hitStop && !hitTp) continue;
+    if ((!hitStop && !hitTp) || (night && hitStop)) continue; // a stop becomes a market order, which overnight trading doesn't take: it acts at 4 AM
     const say = hitStop ? `Stop loss: price ${q.price} reached the stop at ${p.stop}` : `Take profit: price ${q.price} reached the target at ${p.target}`, f = fillPart(st, { id: "x" + (++st.seq), side, sym, all: true, note: "" }, q, now, say), t = f.trade;
-    if (f.rest && st.positions[sym]) st.positions[sym].exit = { ...f.rest, why: say };
+    if (f.rest && st.positions[sym]) st.positions[sym].exit = { ...f.rest, why: say, limit: !hitStop };
     done.push({ order: { side, sym, auto: true, bracket: hitStop ? "stop" : "target" }, result: t });
   }
   for (const o of st.pending) {
     const q = quotes[o.sym];
-    if (!isOpen(o.sym) || !usable(q, now, o.at) || !reached(o, q) || (o.partAt && now - o.partAt < PIECE_EVERY)) { keep.push(o); continue; }
+    if (!isOpen(o.sym) || !usable(q, now, o.at) || !nightOk(o, q) || !reached(o, q) || (o.partAt && now - o.partAt < PIECE_EVERY)) { keep.push(o); continue; }
     const f = fillPart(st, o, q, now), t = f.trade; if (f.rest) keep.push(f.rest);
     if (!t.error) attach(st, o);
     if (t.error) st.trades.unshift({ id: ++st.seq, t: now, side: "REJECTED", sym: o.sym, note: t.error, placedAt: o.at });
@@ -272,4 +283,4 @@ function practice(st) {
   return { closed: c.length, avgWin: avg(w), avgLoss: avg(l), perTrade: avg(c), best: c.length ? r2(Math.max(...c.map((t) => t.pnl))) : null, worst: c.length ? r2(Math.min(...c.map((t) => t.pnl))) : null,
     stops: c.filter((t) => /^Stop loss/.test(t.auto || "")).length, targets: c.filter((t) => /^Take profit/.test(t.auto || "")).length, byHand: c.filter((t) => !t.auto).length };
 }
-module.exports = { due, practice, reached, quoteCcy, toUsd, fxTradable, setBrackets, tickFill, multOf, START, COST, MAX_QUOTE_AGE, BORROW_YR, SHORT_STOP, SIDES, fresh, usable, validate, place, work, cancel, value, mark, joinRace, raceView, stats, borrow, buyingPower, shortReserve };
+module.exports = { nightBand, due, practice, reached, quoteCcy, toUsd, fxTradable, setBrackets, tickFill, multOf, START, COST, MAX_QUOTE_AGE, BORROW_YR, SHORT_STOP, SIDES, fresh, usable, validate, place, work, cancel, value, mark, joinRace, raceView, stats, borrow, buyingPower, shortReserve };

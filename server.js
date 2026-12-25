@@ -2867,13 +2867,13 @@ async function mtUsd(qmap) {
   return out;
 }
 // Outside 9:30-4 a US stock trades (paper) at its newest real trade of that session: pre-market and after-hours from the free
-// feeds, 8 PM-4 AM from Robinhood's 24 Hour Market. My Trader keeps going 8-9 PM, when only the bots pause.
+// feeds, 9 PM-4 AM from Robinhood's 24 Hour Market. Nothing trades in the 8-9 PM pause, as on the exchanges.
 async function mtNight(qmap) {
-  const p = us23();
+  const p = us23(); if (!p.id) return qmap || {};
   if (p.ext && p.open && p.id !== "night") { const now = Date.now(), px = await priced23(qmap || {});
     return Object.fromEntries(Object.entries(px).map(([k, q]) => [k, q && q.extSession && PAPER.usableQuote(q, now) ? { ...q, nightSession: true } : (qmap || {})[k]])); }
   const out = {};
-  for (const [k, q] of Object.entries(qmap || {})) { const o = q && q.overnight; out[k] = o && o.fresh && o.price > 0 ? { ...q, price: o.price, marketTime: o.marketTime, delayMin: 0, nightSession: true } : q; }
+  for (const [k, q] of Object.entries(qmap || {})) { const o = q && q.overnight; out[k] = o && o.fresh && o.price > 0 ? { ...q, price: o.price, regularPrice: q.price, marketTime: o.marketTime, delayMin: 0, nightSession: true } : q; }
   return out;
 }
 function mtOpenFn(m, quotes = {}) {
@@ -2913,7 +2913,7 @@ if (DEPLOY.runJobs) setTimeout(() => { mtTick().catch((e) => diagErr("my", e)); 
 // once with its usual rules (open session, fresh quote). The once-a-minute pass stays as the backstop.
 const MT_WATCH = { at: 0, busy: false };
 if (DEPLOY.runJobs) setInterval(() => {
-  const now = Date.now(); if (!MT || MT_WATCH.busy || now - MT_WATCH.at < 1500) return;
+  const now = Date.now(); if (!MT || MT_WATCH.busy || now - MT_WATCH.at < (us23().id === "night" ? 30_000 : 1500)) return; // overnight a crossed stop waits for 4 AM, so don't recheck it every second
   if (!MYT.due(MT, (s) => { const t = live.last.get(s); return t && now - t.t < 60_000 ? t.p : null; }, (s) => !foreignSym(s) && !/=X$/.test(s), (s) => live.last.get(s)?.t || 0)) return;
   MT_WATCH.at = now; MT_WATCH.busy = true; mtTick().catch((e) => diagErr("my", e)).finally(() => { MT_WATCH.busy = false; });
 }, 500).unref();
@@ -2921,7 +2921,9 @@ const mtRace = (st) => { const rv = MYT.raceView(st), B = benchOf(rv.spx0, rv.si
 const mtLiq = async (q) => { const session = liqSession(); await bidAsk(Object.keys(q), 5000).catch(() => {}); shortsLoad(); await Promise.all(Object.entries(q).map(async ([s, x]) => { if (x && x.price > 0) try { q[s] = { ...x, liq: await termsOf(s, x, session) }; } catch { /* the flat rate is used */ } })); return q; };
 // Everything a fill needs to know about one symbol. flow: dollars really traded a minute lately, looked up only where it could limit an order.
 async function termsOf(s, x, session) {
-  const l = { ...(await liqOf(s, x)), session }; if (l.cls !== "stock" || !DIV.usStock(s)) return l; const half = halfOf(s, x.price), b = BIDASK.get(s), borrow = borrowOf(s);
+  const l = { ...(await liqOf(s, x)), session }; if (l.cls !== "stock" || !DIV.usStock(s)) return l;
+  if (session === "night") { const pm = x.postMarket, late = pm && pm.marketTime > 0 && etParts(new Date(pm.marketTime)).min <= 1170 ? pm.price : null; l.night = MYT.nightBand(x.regularPrice || x.price, late); }
+  const half = halfOf(s, x.price), b = BIDASK.get(s), borrow = borrowOf(s);
   if (half != null) Object.assign(l, { half, bid: b.bid, ask: b.ask, spreadFrom: b.source }); if (borrow) l.borrow = borrow;
   if (!(l.adv > 1.2e9) && session !== "night") { try { const v = (await dtBars(s)).filter((y) => Date.now() / 1000 - y.t < 660).slice(-10); if (v.length) l.flow = Math.max(v.at(-1).c * v.at(-1).v, v.reduce((a, y) => a + y.c * y.v, 0) / 10); } catch { /* a normal minute is used */ } }
   return l;
