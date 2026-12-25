@@ -35,3 +35,9 @@
 .hl-t td,.hl-t th{text-align:left!important;white-space:normal;overflow-wrap:anywhere}
 .hl-t td.num{white-space:nowrap}
 .fx-card:has(.hl-t){overflow:hidden}
+
+.hl-acts{display:flex;gap:8px}
+.hl-fk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:8px;font-size:12.5px}
+.hl-fk[hidden]{display:none}
+.hl-fk input{flex:1 1 220px;max-width:380px;min-width:0;padding:8px 10px;border:1px solid var(--line2);border-radius:6px;background:transparent;color:inherit;font:inherit}
+.hl-fk p{flex-basis:100%;margin:0;color:var(--muted)} .hl-fk p:empty{display:none}

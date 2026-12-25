@@ -93,6 +93,24 @@ function frankfurterQuote(sym, j) {
     note: `Daily reference rate published ${j.date || "—"}, not a live market price` };
 }
 
+// ---- FRED requests: the official API when a free key is set (the public CSV download refuses some cloud servers), else
+// the CSV download. fredCsvText turns either answer into the same "date,value" CSV, so callers need only one parser.
+const fredKeyShape = (k) => { const t = String(k == null ? "" : k).trim(); return /^[a-z0-9]{32}$/.test(t) ? t : ""; };
+function fredUrl(id, start, key) {
+  return key ? `https://api.stlouisfed.org/fred/series/observations?series_id=${id}${start ? `&observation_start=${start}` : ""}&file_type=json&api_key=${key}`
+    : `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}${start ? `&cosd=${start}` : ""}`;
+}
+function fredCsvText(id, body, key) {
+  if (!key) return body;
+  const rows = (JSON.parse(body).observations || []).map((o) => `${o.date},${o.value}`);
+  if (!rows.length) throw new Error("empty series");
+  return [`observation_date,${id}`, ...rows].join("\n");
+}
+// The federal funds rate by day as [{ d, r }] (r = 0.0414 for 4.14%), oldest first: FRED's DFF.
+function dffRates(csv) {
+  return String(csv || "").trim().split(/\r?\n/).slice(1).map((l) => l.split(",")).filter((c) => /^\d{4}-/.test(c[0]) && c[1] && Number.isFinite(+c[1])).map((c) => ({ d: c[0], r: +c[1] / 100 }));
+}
+
 // ---- FRED public CSV (no key): latest value of a daily series, e.g. DGS10 for the 10-year yield.
 const FRED_FOR = { "^IRX": "DTB3", "^FVX": "DGS5", "^TNX": "DGS10", "^TYX": "DGS30" };
 function fredLatest(csv) {
@@ -168,4 +186,4 @@ function prevCloseOf(meta) {
   if (!(price > 0) || !(prev > 0) || !Number.isFinite(pct) || pct <= -100 || Math.abs((price / prev - 1) * 100 - pct) <= 0.02) return prev;
   return +(price / (1 + pct / 100)).toFixed(price < 10 ? 4 : 2);
 }
-module.exports = { prevCloseOf, fillLastClose, staleMeta, last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredLatest, fredQuote, optionChain, tradingPeriods };
+module.exports = { prevCloseOf, fillLastClose, staleMeta, last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredKeyShape, fredUrl, fredCsvText, dffRates, fredLatest, fredQuote, optionChain, tradingPeriods };

@@ -111,3 +111,19 @@ require("node:test").test("a quote still showing the previous close gives way to
   assert.equal(staleMeta({ regularMarketPrice: 7318, regularMarketTime: 1797973200 }, reg, bar), null, "current quote is left alone");
   assert.equal(staleMeta({ regularMarketPrice: 7349.16, regularMarketTime: 1797886800 }, reg, null), null, "before the open there is nothing newer");
 });
+
+test("FRED: with a key every request uses the official API, and both answers read the same", () => {
+  const key = "a".repeat(32);
+  assert.match(M.fredUrl("DFF", "2026-12-01", ""), /^https:\/\/fred\.stlouisfed\.org\/graph\/fredgraph\.csv\?id=DFF&cosd=2026-12-01$/);
+  const u = new URL(M.fredUrl("DGS10", "", key)); assert.equal(u.hostname, "api.stlouisfed.org"); assert.equal(u.searchParams.get("api_key"), key); assert.equal(u.searchParams.has("observation_start"), false);
+  const json = JSON.stringify({ observations: [{ date: "2026-12-21", value: "4.31" }, { date: "2026-12-22", value: "." }, { date: "2026-12-23", value: "4.28" }] });
+  assert.deepEqual(M.fredLatest(M.fredCsvText("DGS10", json, key)), { date: "2026-12-23", value: 4.28, prev: 4.31 });
+  assert.equal(M.fredCsvText("DGS10", "raw csv", ""), "raw csv");
+  assert.throws(() => M.fredCsvText("DGS10", '{"observations":[]}', key));
+});
+
+test("Fed funds rate: FRED's answer is read by day, gaps skipped", () => {
+  const want = [{ d: "2026-12-21", r: 4.14 / 100 }, { d: "2026-12-22", r: 4.14 / 100 }];
+  assert.deepEqual(M.dffRates("observation_date,DFF\n2026-12-21,4.14\n2026-12-22,4.14\n2026-12-23,.\n"), want);
+  assert.deepEqual(M.dffRates("<html>blocked</html>"), []);
+});
