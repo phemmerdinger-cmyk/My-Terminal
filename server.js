@@ -117,10 +117,12 @@ setInterval(() => {
   if (cache.size > 6000) [...cache.entries()].filter(([, v]) => !v.promise).sort((a, b) => (a[1].at || 0) - (b[1].at || 0)).slice(0, cache.size - 5000).forEach(([k]) => cache.delete(k));
 }, 10 * 60e3).unref();
 
+// FRED is asked under the site's own name rather than a browser's
+const OWN_UA = "MyTerminal/1.0 (personal stock dashboard)", uaFor = (url) => (/^https:\/\/(fred|api)\.stlouisfed\.org\//.test(url) ? OWN_UA : UA);
 async function get(url, accept = "*/*", read = (res) => res.text()) {
   const go = async () => {
     const res = await fetch(url, {
-      headers: { "User-Agent": UA, Accept: accept, "Accept-Language": "en-US,en;q=0.9" },
+      headers: { "User-Agent": uaFor(url), Accept: accept, "Accept-Language": "en-US,en;q=0.9" },
       redirect: "follow",
       signal: AbortSignal.timeout(10000),
     });
@@ -1999,12 +2001,11 @@ async function bidAsk(syms, maxAge = 25_000) {
 }
 function halfOf(sym, price) { const b = BIDASK.get(sym), l = LIQ.get(sym); return b && Date.now() - b.at < 120_000 ? RT.halfSpread(b, price, CC.rate({ price, sym, adv: l && l.adv, vol: l && l.vol, session: liqSession() })) : null; }
 async function rateLoad() { // the federal funds rate, one per day
+  if (Date.now() - RATE.at < 6 * 3600e3 || Date.now() - (RATE.tried || 0) < 10 * 60e3) return RATE.list; RATE.tried = Date.now();
+  const since = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10), keep = (rows) => { if (rows.length) { RATE.list = rows; RATE.at = Date.now(); } };
+  try { keep(RT.effrRows(JSON.parse(await get(`https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate=${since}&endDate=${new Date().toISOString().slice(0, 10)}`, "application/json")))); } catch { /* FRED republishes the same rate */ }
   if (Date.now() - RATE.at < 6 * 3600e3) return RATE.list;
-  const day = (t) => new Date(t).toISOString().slice(0, 10), start = day(Date.now() - 120 * 864e5);
-  for (const read of [async () => MDC.dffRates(await fredText("DFF", start)),
-    async () => MDC.effrRates(JSON.parse(await getT(`https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate=${start}&endDate=${day(Date.now())}`, "application/json", 10_000)))]) {
-    try { const rows = await read(); if (rows.length) { RATE.list = rows; RATE.at = Date.now(); break; } } catch { /* try the New York Fed; with neither, interest waits for the rate */ }
-  }
+  try { const rows = MDC.dffRates(await fredText("DFF", since)); keep(rows); } catch { /* interest waits for the rate */ }
   return RATE.list;
 }
 const ffrOn = (day) => { const l = RATE.list; if (!l.length) return NaN; let r = l[0].r; for (const x of l) if (x.d <= day) r = x.r; return r; };
@@ -3467,7 +3468,7 @@ function dtOpen(sym, forecast, bar, observedAt) {
   const riskPerShare = Math.abs(px - fill.stop) + px * (2 * dtCost() + (idea.dir === "short" ? DT_FEE_SHORT : 0));
   const plannedRisk = forecast.approval.shares * forecast.approval.riskPerShare;
   const limited = DTB.guard(want, px, idea.dir, dtBook(), eq, { grossCap: DT_LEV, netCap: idea.stressed ? DT_NET / 2 : DT_NET });
-  const request = Math.floor(Math.min(limited, forecast.approval.shares, plannedRisk / riskPerShare));
+  const request = BS.fillShares({ limited, approved: forecast.approval.shares, plannedRisk, perShare: riskPerShare, maxRisk: DT_PILOT.entryRisk });
   if (request < 1) {
     tradeBotActivity.update("day", "blocked", "Day entry exceeded risk budget", "At the observed price the approval and exposure limits allowed fewer than one share.", { sym, event: true });
     return;
@@ -3687,7 +3688,7 @@ async function dtTick() {
           continue;
         }
         const riskPerShare = idea.stopDistance + last.c * (2 * dtCost() + (side < 0 ? DT_FEE_SHORT : 0));
-        const shares = Math.floor(Math.min(DTC.size(dtEquity(), last.c, idea.stop, DT_PARAMS.riskPct, DT_PILOT.entryGross) * earned("day").x * CA.sizeFactor(COACH_PLAN, "day") * CO.sizeFactor(OWNER, "day"), CO.maxTrade(OWNER, "day") / last.c));
+        const shares = BS.wholeShares({ full: DTC.size(dtEquity(), last.c, idea.stop, DT_PARAMS.riskPct, DT_PILOT.entryGross), factor: earned("day").x * CA.sizeFactor(COACH_PLAN, "day") * CO.sizeFactor(OWNER, "day"), cap: CO.maxTrade(OWNER, "day") / last.c });
         const ticket = deskRisk.reserve({ bot: "day", sym, sign: side, shares, price: last.c, riskPerShare,
           integer: true, pilotRoom: dtPilotRoom() });
         if (!ticket.shares) {
@@ -3932,10 +3933,10 @@ async function drIntentFacts(now, t, ph) {
   const qd = (QT.decisions || [])[0];
   return { now, phase: ph, today: t.day, etMin: t.min,
     quant: qtLoaded ? { start: QT.firstTrade || QT.start, lastTrade: lastT(QT.trades), pending: QT.pending, lastError: QT.lastError, cashPct, regime: qd ? qd.regime : null } : null,
-    day: dtLoaded ? { start: DT.start, lastTrade: lastT(DT.trades), recent: DRC.dayFunnel([...(DT.daily || []), DT.day], stratKey("day")), barsOk: BOTDIAG.day.barsOk - DR.base.barsOk, barsFail: BOTDIAG.day.barsFail - DR.base.barsFail, scans: (BOTDIAG.day.scans || 0) - DR.base.scans } : null,
+    day: dtLoaded ? { start: DT.start, lastTrade: lastT(DT.trades), barsOk: BOTDIAG.day.barsOk - DR.base.barsOk, barsFail: BOTDIAG.day.barsFail - DR.base.barsFail, scans: (BOTDIAG.day.scans || 0) - DR.base.scans, why: DRC.dayWhy({ strategy: (SM.MENU.day.find((s) => s.key === stratKey("day")) || {}).name, day: DT.day || {}, reason: BOTDIAG.day.desk }) } : null,
     swing: apLoaded ? { start: AP.start, lastTrade: lastT(AP.trades) } : null,
     spider: st ? { queue: (st.queue || []).length, idleMin: (now - DR.spider.at) / 60e3, onDuty: onDuty() && !st.ctrl.paused } : null,
-    sources: HEALTH.view().sources.map((x) => ({ name: x.name, ok: x.ok, fail: x.fail })), otherServer,
+    sources: HEALTH.view().sources.map((x) => ({ name: x.name, ok: x.ok, fail: x.fail, lastError: x.lastError })), otherServer,
     desk: (() => { try { const v = deskRisk.view(); return v ? { mode: v.mode, reason: v.reason } : null; } catch { return null; } })() };
 }
 let drRunning = null;
@@ -4894,7 +4895,7 @@ const secReady = secStore.get("sec").then((v) => { if (v && SEC_MAIL.test(v.emai
 // The FRED key pasted with the FK button on Data Health: checked with FRED, stored encrypted (like the Robinhood login),
 // used only on this server and never sent back to a browser.
 function fredKeyUse(key) { // start clean: retry FRED now and drop answers fetched without the key
-  FRED_KEY = key; fredDownUntil = 0; RATE.at = 0;
+  FRED_KEY = key; fredDownUntil = 0; RATE.at = 0; RATE.tried = 0;
   for (const k of [...cache.keys()]) if (/^(macro:|fred:|ec:PCEPILFE)/.test(k)) cache.delete(k);
 }
 secStore.get("fred").then((v) => { if (!v || !v.box) return; const key = MDC.fredKeyShape(BOX.isSealed(v.box) ? BOX.open(v.box, RH_SECRET) : v.box); if (key) fredKeyUse(key); })
@@ -4904,7 +4905,7 @@ async function fredKeySave(raw) {
   if (!key) return { ok: false, error: "That doesn't look like a FRED key. It has 32 lowercase letters and numbers." };
   let works = false;
   try {
-    const r = await fetch(MDC.fredUrl("DFF", new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10), key), { signal: AbortSignal.timeout(12_000) });
+    const r = await fetch(MDC.fredUrl("DFF", new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10), key), { headers: { "User-Agent": OWN_UA }, signal: AbortSignal.timeout(12_000) });
     if (r.status === 400) return { ok: false, error: "FRED says this key isn't valid. Copy it again from your FRED account. Nothing was changed." };
     works = r.ok;
   } catch { /* FRED didn't answer: keep the key and say so (never log the address, it holds the key) */ }
@@ -5389,7 +5390,7 @@ const MACRO = [
   { id: "USREC", name: "NBER recession (1 = in recession)", unit: "", freq: "Monthly", hidden: true, src: "NBER business-cycle dates via FRED" },
 ];
 async function getT(url, accept, ms, init) {
-  const r = await fetch(url, { ...(init || {}), headers: { "User-Agent": UA, Accept: accept || "*/*", ...((init && init.headers) || {}) }, signal: AbortSignal.timeout(ms || 20000) });
+  const r = await fetch(url, { ...(init || {}), headers: { "User-Agent": uaFor(url), Accept: accept || "*/*", ...((init && init.headers) || {}) }, signal: AbortSignal.timeout(ms || 20000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text();
 }
 getT = HEALTH.track(getT, (url) => url);

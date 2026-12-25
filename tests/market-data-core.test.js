@@ -122,9 +122,8 @@ test("FRED: with a key every request uses the official API, and both answers rea
   assert.throws(() => M.fredCsvText("DGS10", '{"observations":[]}', key));
 });
 
-test("Fed funds rate: the New York Fed's answer reads like FRED's, oldest first, gaps skipped", () => {
+test("Fed funds rate: FRED's answer is read by day, gaps skipped", () => {
   const want = [{ d: "2026-12-21", r: 4.14 / 100 }, { d: "2026-12-22", r: 4.14 / 100 }];
   assert.deepEqual(M.dffRates("observation_date,DFF\n2026-12-21,4.14\n2026-12-22,4.14\n2026-12-23,.\n"), want);
-  assert.deepEqual(M.effrRates({ refRates: [{ effectiveDate: "2026-12-22", percentRate: 4.14 }, { effectiveDate: "2026-12-21", percentRate: 4.14 }, { effectiveDate: "2026-12-18", percentRate: null }] }), want);
-  assert.deepEqual(M.effrRates({}), []); assert.deepEqual(M.dffRates("<html>blocked</html>"), []);
+  assert.deepEqual(M.dffRates("<html>blocked</html>"), []);
 });

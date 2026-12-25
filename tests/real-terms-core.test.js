@@ -42,3 +42,9 @@ test("My Trader: a big order fills in pieces and stays one trade; no shares to b
   assert.equal(st.positions.ABC, undefined, "a stop that has started keeps selling"); assert.equal(st.trades.length, 2); assert.match(st.trades[0].auto, /^Stop loss/);
   const none = q(); none.liq.borrow = { fee: null, shares: 0 }; assert.match(MYT.place(st, { side: "SHORT", sym: "ABC", shares: 5 }, { now, open: true, quote: none }).error, /no shares/i); const some = q(); some.liq.borrow = { fee: 0.42, shares: 1e5 }; MYT.place(st, { side: "SHORT", sym: "ABC", shares: 5 }, { now, open: true, quote: some }); near(st.positions.ABC.borrowYr, 0.42);
 });
+
+require("node:test")("the New York Fed's rate list becomes daily rates, oldest first", () => {
+  const E = require("../real-terms-core.js").effrRows, eq = require("node:assert/strict").deepEqual;
+  eq(E({ refRates: [{ effectiveDate: "2026-12-23", type: "EFFR", percentRate: 4 }, { effectiveDate: "2026-12-22", type: "EFFR", percentRate: 5 }, { effectiveDate: "2026-12-21", type: "EFFR" }, { effectiveDate: "2026-12-21", type: "OBFR", percentRate: 4 }] }), [{ d: "2026-12-22", r: 0.05 }, { d: "2026-12-23", r: 0.04 }]);
+  eq(E(null), []); eq(E({}), []);
+});

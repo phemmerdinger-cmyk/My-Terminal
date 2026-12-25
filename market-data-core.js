@@ -106,13 +106,9 @@ function fredCsvText(id, body, key) {
   if (!rows.length) throw new Error("empty series");
   return [`observation_date,${id}`, ...rows].join("\n");
 }
-// The federal funds rate by day as [{ d, r }] (r = 0.0414 for 4.14%), oldest first: FRED's DFF, or the New York Fed's
-// EFFR, which is where DFF comes from (business days only; the last rate carries over a weekend).
+// The federal funds rate by day as [{ d, r }] (r = 0.0414 for 4.14%), oldest first: FRED's DFF.
 function dffRates(csv) {
   return String(csv || "").trim().split(/\r?\n/).slice(1).map((l) => l.split(",")).filter((c) => /^\d{4}-/.test(c[0]) && c[1] && Number.isFinite(+c[1])).map((c) => ({ d: c[0], r: +c[1] / 100 }));
-}
-function effrRates(j) {
-  return ((j && j.refRates) || []).filter((x) => /^\d{4}-/.test(x.effectiveDate) && typeof x.percentRate === "number" && Number.isFinite(x.percentRate)).map((x) => ({ d: x.effectiveDate, r: x.percentRate / 100 })).sort((a, b) => (a.d < b.d ? -1 : 1));
 }
 
 // ---- FRED public CSV (no key): latest value of a daily series, e.g. DGS10 for the 10-year yield.
@@ -190,4 +186,4 @@ function prevCloseOf(meta) {
   if (!(price > 0) || !(prev > 0) || !Number.isFinite(pct) || pct <= -100 || Math.abs((price / prev - 1) * 100 - pct) <= 0.02) return prev;
   return +(price / (1 + pct / 100)).toFixed(price < 10 ? 4 : 2);
 }
-module.exports = { prevCloseOf, fillLastClose, staleMeta, last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredKeyShape, fredUrl, fredCsvText, dffRates, effrRates, fredLatest, fredQuote, optionChain, tradingPeriods };
+module.exports = { prevCloseOf, fillLastClose, staleMeta, last24h, createGate, TTL, searchRows, coinbaseProducts, coinbaseTick, coinbaseQuote, binanceUsSymbol, binanceUsQuote, frankfurterUrl, frankfurterQuote, FRED_FOR, fredKeyShape, fredUrl, fredCsvText, dffRates, fredLatest, fredQuote, optionChain, tradingPeriods };

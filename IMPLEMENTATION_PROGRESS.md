@@ -3,10 +3,9 @@
 Branch: `feat/desk-2.0-phase1` · Spec: the "Market Desk 2.0" directive (13 phases). Naming: the owner rejected "Mission Control" — the landing page is **Home**. Avoid grandiose names for new modules; prefer plain ones.
 
 ## Done
-### FRED backups and a clearer quiet-trader report (2026-12-24)
-- FRED (#88): every FRED request goes through `fredText` (server.js), so `FRED_API_KEY` now covers the Treasury-yield quotes, the Fed funds rate and the Strategy Lab's T-bill rate too, not only the macro charts. `rateLoad` had no backup, so cash interest and the 1.5× comparison had no rate while FRED refused the server; it now falls back to the New York Fed's EFFR (what FRED's DFF republishes). Pure parts in `market-data-core.js`, tested.
+### FK button: paste the FRED key on the site (2026-12-24)
+- FRED (#88): every FRED request goes through `fredText` (server.js), so `FRED_API_KEY` now covers the Treasury-yield quotes, the Fed funds rate and the Strategy Lab's T-bill rate too, not only the macro charts. Tested in `market-data-core.js`.
 - FK button (Data Health, owner only): paste the FRED key on the site instead of re-running the Oracle script. `POST /api/fred-key` checks it with FRED, stores it encrypted in `site-settings-v1` and never returns it; it takes effect at once and replaces `FRED_API_KEY`. Changing the site password means pasting it again. Tests: `tests/fred-key.test.js`.
-- Quiet day trader (#90): the finding's evidence now lists signals, orders queued, expired, risk-blocked and skipped for the last 5 days (`doctor-core.dayFunnel`, tested). Strategy, limits and the 3-day threshold are unchanged.
 
 ### Real account terms, taxes and the 1.5× comparison (2026-12-23, owner request)
 - **Rules** in `real-terms-core.js`; `ftp-get.js` reads Interactive Brokers' public short list (hourly). Short fees and shares to borrow are real; without the list (36 h) the modeled fee in `cost-core.js` returns.
@@ -588,3 +587,7 @@ Tests: `tests/home-core.test.js`, `tests/desk.test.js` (incl. privacy: 401 for v
 
 ### Market charts are green and red lines (2026-12-24)
 - Overview, Stock Research and one-holding Portfolio charts open as a line: green above the start of the period, red below (1D: yesterday's close on Stock Research). Candles are still a button on Overview and Stock Research. Trade Desk and Practice a Past Day keep candles.
+
+### Day trader's lost orders and FRED outages (2026-12-24)
+- Issue #90: a cut-back size (quarter, half) rounded SPY/QQQ/DIA orders to 0 shares, and a one-share order was dropped when the fill was a cent worse. `wholeShares` / `fillShares` in `bot-size-core.js` keep one share, still under the desk's per-trade risk limit. Replay of Dec 18-24 at quarter size, 5-minute opening range: 1 of 18 signals filled before, 16 after. The quiet-bot report now says what stopped the orders (`dayWhy`).
+- Issue #88: FRED is asked under the site's own name; the fed funds rate comes from the New York Fed first, FRED second, with a 10-minute wait after a failure. The report now includes the last error. Core PCE, GDP and credit spreads still need FRED (a free `FRED_API_KEY` if the live server stays refused).

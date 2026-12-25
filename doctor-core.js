@@ -83,16 +83,15 @@
     sources: { minSuccessPct: 50, minCalls: 10 },
   });
   const merge = (over) => { const o = {}; for (const k of Object.keys(EXPECT)) o[k] = { ...EXPECT[k], ...((over && over[k]) || {}) }; return o; };
+  // what stopped the day trader's orders in this session, from its own counters
+  function dayWhy({ strategy, day = {}, reason } = {}) {
+    const n = day.orbSignals || 0, parts = [[day.orbBlocked, "stopped by the risk desk"], [day.coachSkipped, "stopped by the Coach"], [day.ownerSkipped, "stopped by your instructions"], [day.expired, "not filled"], [day.orbEntries, "filled"]].filter(([k]) => k > 0).map(([k, s]) => `${k} ${s}`);
+    return `This session${strategy ? ` (${strategy})` : ""}: ${n} signal${n === 1 ? "" : "s"}${parts.length ? ", " + parts.join(", ") : ""}${reason ? `. Last reason: ${reason}` : ""}`;
+  }
   function weekdaysSince(t0, now) { // full weekdays between t0 and now (market holidays count, so it can nudge a day early)
     if (!(t0 > 0)) return Infinity; let n = 0;
     for (let d = new Date(t0); (d = new Date(d.getTime() + 864e5)) <= new Date(now);) { const wd = d.getUTCDay(); if (wd && wd !== 6) n++; }
     return n;
-  }
-  // Where the day trader's ideas stopped on its last 5 recorded days: signals seen, orders queued, orders that never
-  // filled, and signals turned away by the desk's risk limits, the owner's rules or the Coach. Counts only: this ends up in a public GitHub issue.
-  function dayFunnel(days, strategy) {
-    return { strategy: strategy || null, days: (days || []).filter((d) => d && d.d).slice(-5).map((d) => ({ day: d.d, signals: d.orbSignals || 0, queued: d.queued || 0,
-      expired: d.expired || 0, riskBlocked: d.orbBlocked || 0, ownerSkipped: d.ownerSkipped || 0, coachSkipped: d.coachSkipped || 0, trades: d.trades || 0, halted: !!d.halted })) };
   }
   // s = { now, phase, etMin, quant: {start, lastTrade, pending, lastError, cashPct, regime}, day: {start, lastTrade, barsOk, barsFail, scans},
   //       swing: {start, lastTrade}, spider: {queue, jobsSinceMin, onDuty}, sources: [{name, ok, fail}], otherServer: {host, ageMin} }
@@ -101,7 +100,7 @@
     const quiet = (bot, b, max, label) => {
       if (!b || !(b.start > 0)) return;
       const since = weekdaysSince(b.lastTrade || b.start, now);
-      if (since > max) out.push(f(`intent-${bot}-quiet`, "warn", "bots", "review", `${label} hasn't traded in ${since === Infinity ? "ever" : since + " weekdays"} (you expect a trade at least every ${max})`, { bot, weekdays: since, lastTrade: b.lastTrade || null, ...(b.recent ? { recent: b.recent } : {}) }));
+      if (since > max) out.push(f(`intent-${bot}-quiet`, "warn", "bots", "review", `${label} hasn't traded in ${since === Infinity ? "ever" : since + " weekdays"} (you expect a trade at least every ${max})${b.why ? `. ${b.why}` : ""}`, { bot, weekdays: since, lastTrade: b.lastTrade || null, ...(b.why ? { why: b.why } : {}) }));
     };
     quiet("quant", s.quant, E.quant.maxQuietWeekdays, "Quant trader");
     quiet("day", s.day, E.day.maxQuietWeekdays, "Day trader");
@@ -120,7 +119,7 @@
     if (sp && sp.onDuty && sp.queue > 0 && sp.idleMin >= E.spider.stuckMin) out.push(f("intent-spider-stuck", "warn", "spider", "review", `The Spider has ${sp.queue} research jobs waiting but finished none in ${Math.round(sp.idleMin)} min`, { queue: sp.queue, idleMin: Math.round(sp.idleMin) }));
     for (const x of s.sources || []) {
       const n = (x.ok || 0) + (x.fail || 0), pct = n ? (100 * (x.ok || 0)) / n : 100;
-      if (n >= E.sources.minCalls && pct < E.sources.minSuccessPct) out.push(f(`intent-source:${x.name}`, "warn", "data", "review", `${x.name} is answering only ${Math.round(pct)}% of requests (${x.fail} failed)`, { source: x.name, pct: Math.round(pct) }));
+      if (n >= E.sources.minCalls && pct < E.sources.minSuccessPct) out.push(f(`intent-source:${x.name}`, "warn", "data", "review", `${x.name} is answering only ${Math.round(pct)}% of requests (${x.fail} failed)`, { source: x.name, pct: Math.round(pct), ...(x.lastError ? { lastError: x.lastError } : {}) }));
     }
     if (s.desk && s.desk.mode === "locked") out.push(f("intent-desk-locked", "bug", "bots", "none", `${s.desk.reason || "The risk desk is locked"}: the swing bot, day trader and quant can't open any trade until you press "Review drawdown lock" (AI Lab)`, { mode: s.desk.mode }));
     if (s.otherServer && s.otherServer.ageMin < 15) out.push(f("intent-two-servers", "bug", "bots", "none", `Another server (${s.otherServer.host}) is running the same bots on the same saved data — suspend it so trades aren't doubled`, { host: s.otherServer.host }));
@@ -192,5 +191,5 @@
     return /^(github_pat_[A-Za-z0-9_]{40,255}|ghp_[A-Za-z0-9]{30,60})$/.test(t) ? t : null;
   }
 
-  return { githubTokenShape, phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, otherServer, dayBase, dayFunnel, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
+  return { githubTokenShape, phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, otherServer, dayBase, dayWhy, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
 });

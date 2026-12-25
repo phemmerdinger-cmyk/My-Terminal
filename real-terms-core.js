@@ -110,4 +110,6 @@ function levered({ start, points, value, sinceDay, today, ffr, x = 1.5 }) {
   for (const p of list) { const days = Math.max(0, Math.round((Date.parse(p.d) - Date.parse(last.d)) / DAY)), r = p.v / last.v - 1, fee = (x - 1) * marginRate(ffr(p.d)) * days / 360; paid += v * fee; v = Math.max(0, v * (1 + x * r - fee)); base = p.v / start; top = Math.max(top, v); worst = Math.min(worst, v / top - 1); plainTop = Math.max(plainTop, base); plainWorst = Math.min(plainWorst, base / plainTop - 1); last = p; if (!v) break; }
   return { x, ret: v - 1, worst, plainWorst, interest: r2(paid * start), days: list.length };
 }
-module.exports = { parseBorrow, halfSpread, ratioOf, parseSplitCalendar, splitCut, hasSplit, applySplits, unitsSince, cashRate, marginRate, interest, BRACKETS, ratesFor, gains, owed, afterTax, levered, nyDay };
+// the New York Fed's own effective federal funds rate (what FRED republishes as DFF), oldest first: [{ d, r }]
+const effrRows = (j) => ((j && j.refRates) || []).filter((x) => x.type === "EFFR" && /^\d{4}-\d\d-\d\d$/.test(x.effectiveDate) && Number.isFinite(x.percentRate)).map((x) => ({ d: x.effectiveDate, r: x.percentRate / 100 })).sort((a, b) => (a.d < b.d ? -1 : 1));
+module.exports = { effrRows, parseBorrow, halfSpread, ratioOf, parseSplitCalendar, splitCut, hasSplit, applySplits, unitsSince, cashRate, marginRate, interest, BRACKETS, ratesFor, gains, owed, afterTax, levered, nyDay };
