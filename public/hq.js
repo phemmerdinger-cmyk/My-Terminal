@@ -12,7 +12,7 @@
   const tm = (t) => (t ? new Date(t).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
   const when = (t) => (t ? new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
   const get = (p) => fetch(p, { credentials: "same-origin", cache: "no-store" }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); return j; });
-  const D = { raw: {}, bots: [], spider: null, view: "board", botId: null, sel: "swing", tab: "overview", rule: 0, agent: null, rot: 0.12 };
+  const D = { raw: {}, bots: [], spider: null, view: "globe", botId: null, sel: "swing", tab: "overview", rule: 0, agent: null, rot: 0.12 };
   const OR = "#ff991f", UP = "#3ddc84", DN = "#ff5a5a", AM = "#ffb85c", GR = "#cfcfcf";
 
   // ---------------------------------------------------------------- canvas helpers
@@ -40,16 +40,18 @@
 
   // ---------------------------------------------------------------- navigation
   document.querySelectorAll("nav.side [data-v]").forEach((b) => (b.onclick = () => show(b.dataset.v)));
+  const ALIAS = { board: "inside", room: "inside" }; let routed = false; // the scoreboard and the agent room are one page now; old links still work
   function show(v) {
-    if (v === "bot" && !Object.hasOwn(SEATS, D.botId)) v = "room";
+    v = ALIAS[v] || v; if (v === "bot" && !Object.hasOwn(SEATS, D.botId)) v = "inside";
     if (isFlowView(D.view) && !isFlowView(v)) resetFlowEvents();
     D.view = v;
     document.querySelectorAll("nav.side [data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
     document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
     document.body.classList.toggle("home", v === "globe");
-    $("backbar").hidden = v === "board" || v === "globe";
-    $("crumb").textContent = ({ globe: "Globe", overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", map: "Bot map", room: "Inside the globe", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
-    try { history.replaceState(null, "", "#" + v + (v === "bot" && D.botId ? "/" + D.botId : "")); } catch {}
+    $("backbar").hidden = v === "globe"; $("toGlobe").textContent = v === "inside" ? "‹ globe" : "‹ agents and scoreboard"; window.scrollTo(0, 0);
+    $("crumb").textContent = ({ globe: "Globe", overview: "Overview", lab: "Lab", research: "Research", strategies: "Strategies", rules: "Rulebook", map: "Bot map", inside: "Inside the globe", paper: "Paper & live", decisions: "Decisions", costs: "Costs", machines: "Machines", bot: "Agent" })[v] || "";
+    const to = "#" + v + (v === "bot" && D.botId ? "/" + D.botId : ""); // a history entry per page, so the browser's Back button steps back inside Bot HQ
+    try { if (location.hash !== to) history[routed && !ALIAS[location.hash.slice(1)] ? "pushState" : "replaceState"](null, "", to); } catch {} routed = true;
     render();
     if (isFlowView(v)) loadFlow();
   }
@@ -276,7 +278,7 @@
   // ---------------------------------------------------------------- render switch
   function render(light) {
     top(); tape(events());
-    if (D.view === "board") { if (!light) boardView(); }
+    if (D.view === "inside") { agentCard(); if (!light) boardView(); }
     else if (D.view === "overview") overview(light);
     else if (D.view === "globe") globeUi(light);
     else if (D.view === "bot") botPage(light);
@@ -285,14 +287,13 @@
     else if (D.view === "strategies" && !light) strategies();
     else if (D.view === "rules" && !light) rule();
     else if (D.view === "map") mapView();
-    else if (D.view === "room") agentCard();
     else if (D.view === "paper" && !light) paper();
     else if (D.view === "decisions" && !light) declog();
     else if (D.view === "costs" && !light) costs();
     else if (D.view === "machines" && !light) machines();
   }
 
-  // ---------------------------------------------------------------- SCOREBOARD (home): every bot, and what needs you
+  // ---------------------------------------------------------------- SCOREBOARD (right side, inside the globe): every bot, and what needs you
   function boardView() {
     const el = $("board"), had = D.bots.length; if (!had && !D.loadedAt) { el.innerHTML = '<div class="empty" role="status">Loading the bots…</div>'; return; }
     const s = C.board(D.bots), desks = { swing: D.raw.dSwing, day: D.raw.dDay, quant: D.raw.dQuant, "news and portfolio": D.raw.auto };
@@ -301,7 +302,7 @@
     const flow = D.raw.flow, out = (k) => { const x = flow && (flow.outputs || []).find((y) => y.key === k); return x ? x.count : null; }, read = flow ? (flow.inputs || []).reduce((a, x) => a + (x.count || 0), 0) : null, glob = flow && (flow.inputs || []).find((x) => x.key === "global");
     const link = (g) => !g ? "" : g.url ? `<br><a href="${h(g.url)}">${h(g.label)}</a>` : `<br><button type="button" data-go="${h(g.view || "")}" data-gb="${h(g.bot || "")}">${h(g.label || "See this bot")}</button>`;
     const html = `<div class="bd-h"><div><h1>${s.ahead} of ${s.judged} bots ahead of the S&amp;P 500</h1><p>${s.profitable} of ${s.started} making money${s.total > s.started ? ` · ${s.total - s.started} haven't traded yet` : ""} · combined ${money(s.pnl)} on paper · ${s.open} open position${s.open === 1 ? "" : "s"} · ${s.today} trade${s.today === 1 ? "" : "s"} today${sess ? ` · ${h(sess)} session` : ""}</p></div>
-      <div class="bd-nav">${[["globe", "Globe"], ["overview", "Overview"], ["strategies", "Strategies"], ["map", "Bot map"], ["room", "Agents"], ["research", "Research"], ["paper", "Positions"], ["decisions", "Decisions"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]].map(([v, l]) => `<button type="button" data-go="${v}">${l}</button>`).join("")}</div></div>
+      <div class="bd-nav">${[["globe", "Globe"], ["overview", "Overview"], ["strategies", "Strategies"], ["map", "Bot map"], ["research", "Research"], ["paper", "Positions"], ["decisions", "Decisions"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]].map(([v, l]) => `<button type="button" data-go="${v}">${l}</button>`).join("")}</div></div>
       <div class="bd-g"><div class="card"><div class="ch">Scoreboard <em>· best lead first · paper money, after modeled costs</em></div><div class="bd-t"><table><thead><tr><th>BOT</th><th class="opt">DESK</th><th>PROFIT</th><th>RETURN</th><th class="opt">S&amp;P, SAME DATES</th><th title="Percentage points ahead of the S&amp;P 500">LEAD</th><th class="opt">OPEN</th><th class="opt">TODAY</th></tr></thead><tbody>
         ${s.rows.map((r) => `<tr data-b="${h(r.id)}" tabindex="0" class="${r.tone === "wait" ? "wait" : ""}"><td>${h(r.name)}<small title="${h(r.status)}">${h(r.started ? r.status : "No trades yet")}</small></td><td class="opt">${h(r.desk)}</td><td class="${r.started ? cls(r.pnl) : ""}">${r.started ? money(r.pnl) : "—"}</td><td class="${r.started ? cls(r.ret) : ""}">${r.started ? pct(r.ret) : "—"}</td><td class="opt">${pct(r.bench)}</td><td class="${cls(r.lead)}">${pts(r.lead)}</td><td class="opt">${r.open}</td><td class="opt">${r.today}</td></tr>`).join("")}</tbody></table></div>
         <div class="cb"><div class="note" style="margin:0">Each bot is compared with the S&amp;P 500 since that bot started, so rows cover different dates. A few weeks of results can be luck. Click a row for its trades.</div></div></div>
@@ -369,11 +370,12 @@
 
   // ---------------------------------------------------------------- GLOBE (home): sources funnel in, results flow out, agents inside
   const G = { open: false, z: 0, pts: null, a: 0, nodes: [], hover: null, chips: [], uiKey: "" };
-  const PORTS = [["board", "Scoreboard"], ["overview", "Overview"], ["strategies", "Strategies"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]];
+  const PORTS = [["inside", "Agents"], ["overview", "Overview"], ["strategies", "Strategies"], ["lab", "Lab"], ["rules", "Rulebook"], ["costs", "Costs"], ["machines", "Machines"]];
+  const globeR = (w, hh) => Math.min(w * (small(w) ? 0.34 : 0.23), hh * (small(w) ? 0.26 : 0.355)), globeY = (hh) => hh / 2 - 34;
   const small = (W) => W < 760; // phone: two rows of three buttons, no side panels
   const portY = (i, W, H) => H - (small(W) ? (i < 4 ? 172 : 112) : 92);
   const portX = (i, W) => small(W) ? Math.round(i < 4 ? W * (i * 2 + 1) / 8 : W * ((i - 4) * 2 + 1) / 6) : Math.round(W / 2 + (i - (PORTS.length - 1) / 2) * Math.min(140, (W - 60) / PORTS.length));
-  const portN = (v) => (v === "strategies" ? D.bots.length : v === "lab" ? gates().filter((g) => g.checks).length : v === "rules" ? RULES.length : v === "costs" ? "$0 AI" : v === "machines" ? (D.raw.sys ? "ok" : "—") : v === "board" ? `${D.bots.filter((b) => b.group !== "lab").length} bots` : v === "overview" ? "report" : "—");
+  const portN = (v) => (v === "strategies" ? D.bots.length : v === "lab" ? gates().filter((g) => g.checks).length : v === "rules" ? RULES.length : v === "costs" ? "$0 AI" : v === "machines" ? (D.raw.sys ? "ok" : "—") : v === "inside" ? `${D.bots.filter((b) => b.group !== "lab").length} bots` : v === "overview" ? "report" : "—");
   function globeUi() {
     const ui = $("globeUi"), wrap = ui.parentElement, W = wrap.clientWidth, H = wrap.clientHeight, sp = D.spider || {}, run = sp.running, now = Date.now();
     const sig = (D.raw.signals && D.raw.signals.items) || [], trades7 = D.bots.flatMap((b) => b.trades).filter((t) => t.t && now - t.t < 7 * 864e5);
@@ -384,7 +386,7 @@
     const ly = (i, n) => Math.round(H / 2 - 34 - ((n - 1) * 88) / 2 + i * 88 - 30);
     ui.innerHTML = ""
       + `<div class="nowline" style="top:22px"><b>NOW</b>${h(run ? `the analyst: ${run.label}` : "the analyst is idle")}</div>`
-      + `<div class="nowline" style="bottom:22px"><b>CLICK THE GLOBE</b>to go inside, where the agents sit at their desks · <span class="dim">${h(run ? run.note || run.phase || "" : (sp.queue && sp.queue[0] ? "next: " + sp.queue[0].label : "nothing queued"))}</span></div>`
+      + `<div class="nowline" style="bottom:22px"><b>CLICK THE GLOBE</b>to see the agents at work and how every bot is doing · <span class="dim">${h(run ? run.note || run.phase || "" : (sp.queue && sp.queue[0] ? "next: " + sp.queue[0].label : "nothing queued"))}</span></div>`
       + PORTS.map(([v, l], i) => `<div class="gport" data-go="${v}" style="left:${portX(i, W)}px;top:${portY(i, W, H)}px">${h(l.toUpperCase())}<b>${portN(v)}</b></div>`).join("")
       + `<div class="colhead" style="left:24px;top:${ly(0, ins.length) - 22}px">ITEMS TODAY &nbsp; Σ ${flowTotal(ins)} <span class="dim">· ${h(flowStatus())}</span></div>`
       + ins.map((x, i) => `<div class="src gsrc" data-kind="${h(x.kind)}" title="Open these findings" style="left:24px;top:${ly(i, ins.length)}px"><small>${h(String(x.label).toUpperCase())}</small><b>${Number.isFinite(x.n) ? fmtN(x.n) : "—"}</b><canvas></canvas></div>`).join("")
@@ -396,13 +398,13 @@
     const cards = [...ui.querySelectorAll(".gsrc")];
     ins.forEach((x, i) => spark(cards[i].querySelector("canvas"), x.spark, GR));
     outs.forEach((x, i) => spark(cards[ins.length + i].querySelector("canvas"), x.spark, x.color));
-    G.flows = small(W) ? [] : [...ins.map((x, i) => ({ side: "input", key: x.key, x: 24 + 172, y: ly(i, ins.length) + 30, n: x.n, color: GR })), ...outs.map((x, i) => ({ side: "output", key: x.key, x: W - 24 - 172, y: ly(i, outs.length) + 30, n: x.n, color: x.color }))];
+    const cardW = cards.length ? cards[0].offsetWidth : 172; G.flows = small(W) ? [] : [...ins.map((x, i) => ({ side: "input", key: x.key, x: 24 + cardW, y: ly(i, ins.length) + 30, n: x.n, color: GR })), ...outs.map((x, i) => ({ side: "output", key: x.key, x: W - 24 - cardW, y: ly(i, outs.length) + 30, n: x.n, color: x.color }))];
     const back = $("gBack"); if (back) back.onclick = (e) => { e.stopPropagation(); G.open = false; G.uiKey = ""; globeUi(); };
   }
   function drawGlobe() {
     if (D.view !== "globe") return; const k = setup($("globeCv")); if (!k) return; const { c, w, hh } = k, t = performance.now() / 1000;
     G.z += ((G.open ? 1 : 0) - G.z) * 0.1; G.a += 0.003 + (D.spider && D.spider.running ? 0.003 : 0);
-    const cx = w / 2, cy = hh / 2 - 34, R = Math.min(w * 0.2, hh * 0.3) * (1 + 2.5 * G.z * G.z), busy0 = !!(D.spider && D.spider.running);
+    const cx = w / 2, cy = globeY(hh), R = globeR(w, hh) * (1 + 2.5 * G.z * G.z), busy0 = !!(D.spider && D.spider.running);
     // sources funnel into the globe; signals, checks and trades flow out of it
     const fade = 1 - G.z * 0.6;
     const live = activePulses(performance.now());
@@ -430,10 +432,11 @@
     const cv = $("globeCv"), pick = (e) => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return { x, y, node: G.nodes.find((n) => Math.hypot(n.x - x, n.y - y) < n.r) }; };
     cv.addEventListener("mousemove", (e) => { const { node } = pick(e); G.hover = node ? node.id : null; });
     cv.addEventListener("click", (e) => {
-      const { x, y, node } = pick(e), r = cv.getBoundingClientRect(), cx = r.width / 2, cy = r.height / 2 - 34, R = Math.min(r.width * 0.2, r.height * 0.3);
-      if (Math.hypot(x - cx, y - cy) > R || G.open) return;
-      G.open = true; setTimeout(() => { show("room"); G.open = false; G.z = 0; G.uiKey = ""; }, 650);
+      const { x, y, node } = pick(e), r = cv.getBoundingClientRect(), cx = r.width / 2, cy = globeY(r.height), R = globeR(r.width, r.height);
+      if (Math.hypot(x - cx, y - cy) <= R) enter();
     });
+    const enter = () => { if (G.open) return; G.open = true; setTimeout(() => { if (D.view === "globe") show("inside"); G.open = false; G.z = 0; G.uiKey = ""; }, 650); };
+    cv.tabIndex = 0; cv.setAttribute("role", "button"); cv.setAttribute("aria-label", "Go inside the globe: agents and scoreboard"); cv.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enter(); } });
   })();
 
   // ---------------------------------------------------------------- BOT PAGE: one agent's research, then its numbers
@@ -450,7 +453,7 @@
   function botPage(light) {
     const a = agents().find((x) => x.id === D.botId && !x.open) || agents()[0]; if (!a) return;
     if (light && a.id !== "spider") { paintScreens(); return; }
-    const el = $("botPage"), head = `<div class="card"><div class="bothead"><button class="gback" style="position:static;margin-right:4px" id="bpBack">‹ agent room</button><div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ff991f" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></div>
+    const el = $("botPage"), head = `<div class="card"><div class="bothead"><button class="gback" style="position:static;margin-right:4px" id="bpBack">‹ agents</button><div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#ff991f" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></div>
       <div><h2>${h(a.name)}</h2><p>${h(a.role)}</p></div><div class="st"><span class="tag ${a.busy ? "warn" : a.status === "check failed" ? "bad" : ""}">${h(a.status)}</span><div style="margin-top:6px">${h(a.headline)}</div></div></div></div>`;
     let body = "";
     if (a.id === "spider") {
@@ -481,7 +484,7 @@
     const live = screens(a).filter(Boolean);
     el.innerHTML = head + (live.length ? `<div class="card" style="margin-top:12px"><div class="ch">On its screens now <em>· what it last read and did</em></div><div class="cb bpscreens">${live.map((_, i) => `<canvas class="bpscr" data-scr="${i}"></canvas>`).join("")}</div></div>` : "") + deskWorkCard(a.work) + body;
     paintScreens();
-    $("bpBack").onclick = () => show("room");
+    $("bpBack").onclick = () => show("inside");
     if (a.id === "hof") loadDr(); else if (a.id === "premarket") loadPm(); else if (a.id === "fixer") loadGh();
     if (a.b && $("bpDetail")) { botDetail(a.b, $("bpDetail"), () => botPage()); const dup = $("bpDetail").querySelector(".head"); if (dup) dup.closest(".card").remove(); }
   }
@@ -898,7 +901,7 @@
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   function drawRoom() {
-    if (D.view !== "room") return; const k = setup($("room")); if (!k) return; const { c, w, hh } = k, t = performance.now() / 1000, p = (x, y, z) => P(x, y, z, w, hh);
+    if (D.view !== "inside") return; const k = setup($("room")); if (!k) return; const { c, w, hh } = k, t = performance.now() / 1000, p = (x, y, z) => P(x, y, z, w, hh);
     if (!drawRoom.hudAt || t - drawRoom.hudAt > 1) { drawRoom.hudAt = t; hud(); }
     const bg = c.createRadialGradient(w / 2, hh * 0.45, 40, w / 2, hh / 2, w * 0.75); bg.addColorStop(0, "#15110b"); bg.addColorStop(1, "#030303"); c.fillStyle = bg; c.fillRect(0, 0, w, hh);
     const quad = (pts, fill, stroke) => { c.beginPath(); pts.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.stroke(); } };
@@ -1096,11 +1099,11 @@
   const FRAME_MS = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches ? 83 : 33; let lastFrame = 0;
   function frame(now) { requestAnimationFrame(frame); if (now - lastFrame < FRAME_MS - 2) return; lastFrame = now; try { drawGlobe(); drawBrain(); drawRoom(); } catch (e) { console.warn(e); } }
   window.addEventListener("resize", () => render());
-  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (/^bot\/[a-z-]+$/.test(v)) { if (D.view !== "bot" || D.botId !== v.slice(4)) { D.botId = v.slice(4); show("bot"); } } else if (v !== D.view && document.getElementById("v-" + v)) show(v); });
-  get("/api/health").then((x) => { if (x.duty) { D.duty = x.duty; try { top(); } catch {} } if (x.mainUrl && /^https?:\/\//.test(x.mainUrl)) { $("backLink").href = x.mainUrl; $("backLink").hidden = false; } if (x.mode === "local") $("signOut").hidden = true; }).catch(() => {});
-  $("homeBtn").onclick = () => { G.open = false; show("board"); };
-  $("toGlobe").onclick = () => show("board");
-  const start = location.hash.slice(1); if (/^bot\/[a-z-]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["board", "globe", "overview", "lab", "research", "strategies", "rules", "map", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("board");
+  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (/^bot\/[a-z-]+$/.test(v)) { if (D.view !== "bot" || D.botId !== v.slice(4)) { D.botId = v.slice(4); show("bot"); } } else if ((ALIAS[v] || v) !== D.view && document.getElementById("v-" + (ALIAS[v] || v))) show(v); });
+  get("/api/health").then((x) => { if (x.duty) { D.duty = x.duty; try { top(); } catch {} } if (x.mainUrl && /^https?:\/\//.test(x.mainUrl)) $("homeLink").href = x.mainUrl; if (x.mode === "local") $("signOut").hidden = true; }).catch(() => {});
+  $("homeBtn").onclick = () => { G.open = false; show("globe"); };
+  $("toGlobe").onclick = () => show(D.view === "inside" ? "globe" : "inside");
+  const start = location.hash.slice(1); if (/^bot\/[a-z-]+$/.test(start)) { D.botId = start.slice(4); show("bot"); } else if (["inside", "board", "globe", "overview", "lab", "research", "strategies", "rules", "map", "room", "paper", "decisions", "costs", "machines"].includes(start)) show(start); else show("globe");
   loadBots(); loadSpider(); loadCoach(); loadPm(); loadGh(); setInterval(loadCoach, 10 * 60_000); setInterval(() => { if (!document.hidden) loadBots(); }, 10_000); setInterval(loadSpider, 5_000); setInterval(loadFlow, 1_000); // live research stream: new arrivals and results light the globe about every second
   requestAnimationFrame(frame);
 })();

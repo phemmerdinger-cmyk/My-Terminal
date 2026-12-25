@@ -161,17 +161,25 @@ body.home main{padding:0}
 @media (max-width:760px){.bd-nav{margin-left:0}.bd-t .opt{display:none}.bd-t th,.bd-t td:not(:first-child),.bd-t td{padding:9px 6px;font-size:12px}.bd-t td small{max-width:112px}.bd-t td:first-child{white-space:normal}}
 @media (max-width:1280px){.top .hs{display:none}}
 @media (max-width:760px){.globe .colhead{display:none}.gport{min-width:88px;padding:7px 6px}.shell{grid-template-columns:minmax(0,1fr)}nav.side{position:static;height:auto;display:flex;overflow-x:auto}nav.side h6,nav.side .foot{display:none}nav.side button{white-space:nowrap}.top .hs{display:none}.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.src{display:none}}
+/* top left: the website, then the globe */
+.tohome{display:flex;align-items:center;gap:8px;color:var(--text);text-decoration:none;letter-spacing:.14em;font-weight:600;white-space:nowrap;padding:4px 2px;border-radius:5px}.tohome:hover{color:var(--orange)}.tohome:hover .plus{border-color:var(--orange)}
+.tosep{color:var(--dim)}.tohq{background:none;border:0;padding:6px 2px;margin-right:6px;color:var(--muted);letter-spacing:.14em;cursor:pointer;white-space:nowrap}.tohq:hover{color:var(--orange)}
+.tohome:focus-visible,.tohq:focus-visible,.globe>canvas:focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
+/* inside the globe: agents left, scoreboard right */
+.inside{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;align-items:start}.in-a{position:sticky;top:56px;min-width:0}.in-b{min-width:0}
+.inside .room>canvas{height:calc(100vh - 290px);min-height:380px}.inside .roomhud{grid-template-columns:repeat(4,minmax(0,1fr))}
+.inside .bd-nav{margin-left:0}.inside .bd-g{grid-template-columns:minmax(0,1fr)}.inside .bd-a{display:contents}.inside .bd-a>.card:first-child{order:-1}.inside .bd-t .opt{display:none}.inside .bd-t td small{max-width:200px}
+@media (max-width:1100px){.inside{grid-template-columns:minmax(0,1fr)}.in-a{position:static}.inside .room>canvas{height:clamp(320px,75vw,640px);min-height:0}}
+@media (max-width:760px){.inside .roomhud{grid-template-columns:repeat(2,minmax(0,1fr))}.inside .bd-t td small{max-width:112px}}
 .bpscreens{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}.bpscr{width:100%;aspect-ratio:4/3;display:block}</style>
 </head>
 <body>
 <div class="top">
-  <span class="plus" title="Back to the globe" id="homeBtn" style="cursor:pointer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#ff991f" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.6 7h14.8M4.6 17h14.8"/></svg></span>
-  <span class="brand">MARKET DESK<span>//</span><b>BOT HQ</b></span>
+  <a class="tohome" id="homeLink" href="/" title="Back to the Market Desk website"><span class="plus"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#ff991f" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.6 7h14.8M4.6 17h14.8"/></svg></span>‹ MARKET DESK</a><span class="tosep">//</span><button type="button" class="tohq" id="homeBtn" title="Bot HQ globe">BOT HQ</button>
   <span class="pill hs" id="pSpider"><i></i><span>Analyst</span></span>
   <span class="pill hs" id="pBots"><i></i><span>Bots</span></span>
   <span class="pill hs" title="No paid AI runs in the bots or the analyst">AI BUDGET <b>$0</b> of $0 <span class="budget"></span> free data only</span>
   <span class="sp"></span>
-  <a class="pill hs" id="backLink" href="/" style="text-decoration:none" title="Back to Market Desk">‹ MARKET DESK</a>
   <span class="stat hs"><small>JOBS RUN</small><b id="sJobs">—</b></span>
   <span class="stat hs"><small>DECISIONS</small><b id="sDec">—</b></span>
   <span class="clock mono" id="clock">—</span>
@@ -188,7 +196,7 @@ body.home main{padding:0}
     <button data-v="strategies"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M2 13l4-4 3 2 5-6"/></svg>Strategies</button>
     <button data-v="rules"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M3 2h8l2 2v10H3z"/></svg>Rulebook<span class="badge" id="nRules">—</span></button>
     <button data-v="map"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="3" cy="4" r="1.6"/><circle cx="3" cy="12" r="1.6"/><circle cx="13" cy="8" r="1.6"/><path d="M4.6 4.6l6.8 2.8M4.6 11.4l6.8-2.8"/></svg>Bot map</button>
-    <button data-v="room"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="5" cy="6" r="2"/><circle cx="11" cy="6" r="2"/><path d="M2 13c0-2 2-3 3-3s3 1 3 3M8 13c0-2 2-3 3-3s3 1 3 3"/></svg>Agent room</button>
+    <button data-v="inside"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="5" cy="6" r="2"/><circle cx="11" cy="6" r="2"/><path d="M2 13c0-2 2-3 3-3s3 1 3 3M8 13c0-2 2-3 3-3s3 1 3 3"/></svg>Agent room</button>
     <h6>MONEY</h6>
     <button data-v="paper"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><rect x="2" y="4" width="12" height="8"/><path d="M2 7h12"/></svg>Paper &amp; live</button>
     <button data-v="decisions"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="6"/><path d="M5 8l2 2 4-4"/></svg>Decisions<span class="badge" id="nDec">—</span></button>
@@ -198,9 +206,8 @@ body.home main{padding:0}
     <div class="foot"><span id="footState">brain starting</span><a id="signOut" href="/logout">sign out</a></div>
   </nav>
   <main>
-    <div class="backbar" id="backbar" hidden><button class="gback" id="toGlobe" style="position:static">‹ scoreboard</button><span id="crumb"></span></div>
+    <div class="backbar" id="backbar" hidden><button class="gback" id="toGlobe" style="position:static">‹ globe</button><span id="crumb"></span></div>
     <div id="errBox"></div>
-    <section class="view" id="v-board"><div id="board"></div></section>
     <section class="view" id="v-overview">
       <div class="strip" id="strip"></div>
       <div class="card"><div class="ch">Brain core <em>· today · sources flow in, signals and trades come out</em><span class="r" id="brainState">● brain idle</span></div>
@@ -230,8 +237,10 @@ body.home main{padding:0}
     <section class="view" id="v-strategies"><div class="split"><div class="card slist" id="slist"></div><div id="sdetail"></div></div></section>
     <section class="view" id="v-rules"><div class="card"><div class="ch">Your check <em>· rule by rule: what the bots really do</em><span class="r" id="ruleN"></span></div><div class="cb" id="rule"></div></div></section>
     <section class="view" id="v-map"><div id="map"></div></section>
-    <section class="view" id="v-room"><div class="card"><div class="ch">Inside the globe <em>· every agent at its desk · point at a desk to see its screens, click it to open</em><span class="r">from the bots' latest scans</span></div><div class="cb room"><div class="roomhud" id="roomHud"></div><canvas id="room"></canvas><div class="agentcard" id="agent" hidden></div></div>
-      <div class="roomhint">drag: turn the room · click a desk: open that agent's research and numbers</div></div></section>
+    <section class="view" id="v-inside"><div class="inside">
+      <div class="in-a"><div class="card"><div class="ch">Agents <em>· point at a desk to see its screens, click it to open</em></div><div class="cb room"><div class="roomhud" id="roomHud"></div><canvas id="room"></canvas><div class="agentcard" id="agent" hidden></div></div>
+      <div class="roomhint">drag: turn the room · click a desk: open that agent's research and numbers</div></div></div>
+      <div class="in-b" id="board"></div></div></section>
     <section class="view" id="v-paper"><div class="card"><div class="ch">Paper &amp; live <em>· every open position · live trading: none (paper money only)</em></div><div class="cb" id="paper"></div></div></section>
     <section class="view" id="v-decisions"><div class="card"><div class="ch">Decisions <em>· made automatically: toughness gates, pre-buy vetoes, defense mode</em></div><div class="cb" id="declog"></div></div></section>
     <section class="view" id="v-costs"><div class="card"><div class="ch">Costs</div><div class="cb" id="costs"></div></div></section>
@@ -241,6 +250,6 @@ body.home main{padding:0}
 <script src="/doctor-client.js"></script>
 <script src="/hq-core.js"></script>
 <script src="/hq-rules.js"></script>
-<script src="/hq.js"></script>
+<script src="/hq.js?v=2"></script>
 </body>
 </html>

@@ -573,3 +573,6 @@ Tests: `tests/home-core.test.js`, `tests/desk.test.js` (incl. privacy: 401 for v
 ### Trading-hours page and overnight order rules (2026-12-23)
 - `public/market-hours.html` (public): the 23-hour day explained, with sources. The part between START and END can be pasted into any page. Linked from the Heatmap, the Trade Desk status and the order ticket.
 - My Trader overnight (9 PM-4 AM): limit orders only (others wait for 4 AM), no fills outside the 20% band (`nightBand`), stop losses act from 4 AM, take profits still work. Nothing fills in the 8-9 PM pause. Not modelled: wider bands for leveraged ETFs, exchanges cancelling unfilled night orders near 4 AM (ours keep waiting).
+
+### Bot HQ opens on the globe (2026-12-24)
+- `/hq` starts on the globe (`#globe`). Clicking it opens `#inside`: the agent room on the left, the scoreboard on the right (stacked under 1100px). Old `#board` and `#room` links go there. Top left: MARKET DESK links to the website at every width, BOT HQ to the globe. Views use pushState, so the browser's Back button works.
