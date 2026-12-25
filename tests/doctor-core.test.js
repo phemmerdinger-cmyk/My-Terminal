@@ -144,3 +144,12 @@ test("the GitHub token box accepts only real-looking GitHub tokens", () => {
   assert.equal(D.githubTokenShape(classic), classic);
   for (const bad of ["", null, "github_pat_short", "hello world", "8308-3226", fine + " extra", "sk-ant-api03-" + "x".repeat(40)]) assert.equal(D.githubTokenShape(bad), null, String(bad));
 });
+
+require("node:test")("a quiet day trader's report says what stopped its orders", () => {
+  const D = require("../doctor-core.js"), A = require("node:assert/strict"), now = Date.parse("2026-12-24T15:00:00Z");
+  const why = D.dayWhy({ strategy: "VWAP trend", day: { orbSignals: 4, orbBlocked: 3, expired: 1 }, reason: "Waiting for aligned desk prices" });
+  A.equal(why, "This session (VWAP trend): 4 signals, 3 stopped by the risk desk, 1 not filled. Last reason: Waiting for aligned desk prices");
+  A.equal(D.dayWhy({}), "This session: 0 signals");
+  const f = D.checkIntent({ now, day: { start: 1, lastTrade: now - 14 * 864e5, why } }).find((x) => x.key === "intent-day-quiet");
+  A.ok(f.text.endsWith(why)); A.equal(f.evidence.why, why);
+});

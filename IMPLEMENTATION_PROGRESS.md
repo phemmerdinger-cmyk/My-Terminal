@@ -583,3 +583,7 @@ Tests: `tests/home-core.test.js`, `tests/desk.test.js` (incl. privacy: 401 for v
 
 ### Market charts are green and red lines (2026-12-24)
 - Overview, Stock Research and one-holding Portfolio charts open as a line: green above the start of the period, red below (1D: yesterday's close on Stock Research). Candles are still a button on Overview and Stock Research. Trade Desk and Practice a Past Day keep candles.
+
+### Day trader's lost orders and FRED outages (2026-12-24)
+- Issue #90: a cut-back size (quarter, half) rounded SPY/QQQ/DIA orders to 0 shares, and a one-share order was dropped when the fill was a cent worse. `wholeShares` / `fillShares` in `bot-size-core.js` keep one share, still under the desk's per-trade risk limit. Replay of Dec 18-24 at quarter size, 5-minute opening range: 1 of 18 signals filled before, 16 after. The quiet-bot report now says what stopped the orders (`dayWhy`).
+- Issue #88: FRED is asked under the site's own name; the fed funds rate comes from the New York Fed first, FRED second, with a 10-minute wait after a failure. The report now includes the last error. Core PCE, GDP and credit spreads still need FRED (a free `FRED_API_KEY` if the live server stays refused).
