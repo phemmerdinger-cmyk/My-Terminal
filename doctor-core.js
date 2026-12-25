@@ -88,6 +88,12 @@
     for (let d = new Date(t0); (d = new Date(d.getTime() + 864e5)) <= new Date(now);) { const wd = d.getUTCDay(); if (wd && wd !== 6) n++; }
     return n;
   }
+  // Where the day trader's ideas stopped on its last 5 recorded days: signals seen, orders queued, orders that never
+  // filled, and signals turned away by the desk's risk limits, the owner's rules or the Coach. Counts only: this ends up in a public GitHub issue.
+  function dayFunnel(days, strategy) {
+    return { strategy: strategy || null, days: (days || []).filter((d) => d && d.d).slice(-5).map((d) => ({ day: d.d, signals: d.orbSignals || 0, queued: d.queued || 0,
+      expired: d.expired || 0, riskBlocked: d.orbBlocked || 0, ownerSkipped: d.ownerSkipped || 0, coachSkipped: d.coachSkipped || 0, trades: d.trades || 0, halted: !!d.halted })) };
+  }
   // s = { now, phase, etMin, quant: {start, lastTrade, pending, lastError, cashPct, regime}, day: {start, lastTrade, barsOk, barsFail, scans},
   //       swing: {start, lastTrade}, spider: {queue, jobsSinceMin, onDuty}, sources: [{name, ok, fail}], otherServer: {host, ageMin} }
   function checkIntent(s, overrides) {
@@ -95,7 +101,7 @@
     const quiet = (bot, b, max, label) => {
       if (!b || !(b.start > 0)) return;
       const since = weekdaysSince(b.lastTrade || b.start, now);
-      if (since > max) out.push(f(`intent-${bot}-quiet`, "warn", "bots", "review", `${label} hasn't traded in ${since === Infinity ? "ever" : since + " weekdays"} (you expect a trade at least every ${max})`, { bot, weekdays: since, lastTrade: b.lastTrade || null }));
+      if (since > max) out.push(f(`intent-${bot}-quiet`, "warn", "bots", "review", `${label} hasn't traded in ${since === Infinity ? "ever" : since + " weekdays"} (you expect a trade at least every ${max})`, { bot, weekdays: since, lastTrade: b.lastTrade || null, ...(b.recent ? { recent: b.recent } : {}) }));
     };
     quiet("quant", s.quant, E.quant.maxQuietWeekdays, "Quant trader");
     quiet("day", s.day, E.day.maxQuietWeekdays, "Day trader");
@@ -186,5 +192,5 @@
     return /^(github_pat_[A-Za-z0-9_]{40,255}|ghp_[A-Za-z0-9]{30,60})$/.test(t) ? t : null;
   }
 
-  return { githubTokenShape, phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, otherServer, dayBase, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
+  return { githubTokenShape, phase, checkQuote, checkChart, checkBots, checkServer, checkClient, checkAi, checkIntent, otherServer, dayBase, dayFunnel, EXPECT, mergeExpect: merge, weekdaysSince, healFor, issueFor };
 });

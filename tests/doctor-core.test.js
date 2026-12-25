@@ -144,3 +144,12 @@ test("the GitHub token box accepts only real-looking GitHub tokens", () => {
   assert.equal(D.githubTokenShape(classic), classic);
   for (const bad of ["", null, "github_pat_short", "hello world", "8308-3226", fine + " extra", "sk-ant-api03-" + "x".repeat(40)]) assert.equal(D.githubTokenShape(bad), null, String(bad));
 });
+
+test("a quiet day trader's finding shows where its ideas stopped, last 5 days", () => {
+  const now = Date.parse("2026-12-16T15:00:00Z"), days = Array.from({ length: 7 }, (_, i) => ({ d: "2026-12-" + (10 + i), orbSignals: 2, queued: 2, expired: 2, trades: 0 }));
+  const recent = D.dayFunnel([...days, null], "vwap");
+  assert.equal(recent.days.length, 5); assert.equal(recent.strategy, "vwap");
+  assert.deepEqual(recent.days[4], { day: "2026-12-16", signals: 2, queued: 2, expired: 2, riskBlocked: 0, ownerSkipped: 0, coachSkipped: 0, trades: 0, halted: false });
+  const x = D.checkIntent({ now, phase: "closed", day: { start: now - 30 * 864e5, lastTrade: now - 6 * 864e5, recent } }).find((f) => f.key === "intent-day-quiet");
+  assert.deepEqual(x.evidence.recent, recent);
+});

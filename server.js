@@ -130,6 +130,9 @@ async function get(url, accept = "*/*", read = (res) => res.text()) {
   return YAHOO_HOST.test(url) ? YGATE.run(go) : go();
 }
 get = HEALTH.track(get, (url) => url);
+let FRED_KEY = MDC.fredKeyShape(process.env.FRED_API_KEY); // free: fredaccount.stlouisfed.org/apikeys. One saved with the FK button (fredKeySave) replaces it.
+// Every FRED request goes through here, so a key fixes all of them. Always answers in the CSV download's format.
+const fredText = async (id, start, ms = 10_000) => { const key = FRED_KEY; return MDC.fredCsvText(id, await getT(MDC.fredUrl(id, start, key), key ? "application/json" : "text/csv", ms), key); };
 
 // ---------------------------------------------------------------- RSS / Atom parsing
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -553,7 +556,7 @@ async function quoteFallback(sym) {
     }
   }
   if (cls === "forex") { const pair = INST.forexPair(sym); if (!pair) return null; return MDC.frankfurterQuote(sym, JSON.parse(await cached(`fx:${pair.join("")}`, MDC.TTL.fx, () => get(MDC.frankfurterUrl(pair[0], pair[1]), "application/json")))); }
-  if (MDC.FRED_FOR[sym]) return MDC.fredQuote(sym, await cached(`fred:${MDC.FRED_FOR[sym]}`, MDC.TTL.fred, () => get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${MDC.FRED_FOR[sym]}`, "text/csv")));
+  if (MDC.FRED_FOR[sym]) return MDC.fredQuote(sym, await cached(`fred:${MDC.FRED_FOR[sym]}`, MDC.TTL.fred, () => fredText(MDC.FRED_FOR[sym])));
   return null;
 }
 async function yahooQuote(sym) {
@@ -1262,7 +1265,7 @@ async function instrumentView(sym) {
     details.referenceRate = ref.price; details.referenceNote = ref.note; sources.push("frankfurter");
   });
   if (MDC.FRED_FOR[sym]) await take("fred", async () => {
-    const f = MDC.fredLatest(await cached(`fred:${MDC.FRED_FOR[sym]}`, MDC.TTL.fred, () => get(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${MDC.FRED_FOR[sym]}`, "text/csv")));
+    const f = MDC.fredLatest(await cached(`fred:${MDC.FRED_FOR[sym]}`, MDC.TTL.fred, () => fredText(MDC.FRED_FOR[sym])));
     details.fredClose = f.value; details.fredDate = f.date; details.fredSeries = MDC.FRED_FOR[sym]; sources.push("fred");
   });
   if (q && q.price != null) inst.tickSize = inst.assetClass === "crypto" && inst.quoteIncrement ? inst.quoteIncrement : INST.tickSizeOf(inst, q.price);
@@ -1997,7 +2000,11 @@ async function bidAsk(syms, maxAge = 25_000) {
 function halfOf(sym, price) { const b = BIDASK.get(sym), l = LIQ.get(sym); return b && Date.now() - b.at < 120_000 ? RT.halfSpread(b, price, CC.rate({ price, sym, adv: l && l.adv, vol: l && l.vol, session: liqSession() })) : null; }
 async function rateLoad() { // the federal funds rate, one per day
   if (Date.now() - RATE.at < 6 * 3600e3) return RATE.list;
-  try { const rows = (await get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFF&cosd=" + new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10), "text/csv")).trim().split("\n").slice(1).map((l) => l.split(",")).filter((c) => /^\d{4}-/.test(c[0]) && c[1] && Number.isFinite(+c[1])).map((c) => ({ d: c[0], r: +c[1] / 100 })); if (rows.length) { RATE.list = rows; RATE.at = Date.now(); } } catch { /* interest waits for the rate */ }
+  const day = (t) => new Date(t).toISOString().slice(0, 10), start = day(Date.now() - 120 * 864e5);
+  for (const read of [async () => MDC.dffRates(await fredText("DFF", start)),
+    async () => MDC.effrRates(JSON.parse(await getT(`https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate=${start}&endDate=${day(Date.now())}`, "application/json", 10_000)))]) {
+    try { const rows = await read(); if (rows.length) { RATE.list = rows; RATE.at = Date.now(); break; } } catch { /* try the New York Fed; with neither, interest waits for the rate */ }
+  }
   return RATE.list;
 }
 const ffrOn = (day) => { const l = RATE.list; if (!l.length) return NaN; let r = l[0].r; for (const x of l) if (x.d <= day) r = x.r; return r; };
@@ -3925,7 +3932,7 @@ async function drIntentFacts(now, t, ph) {
   const qd = (QT.decisions || [])[0];
   return { now, phase: ph, today: t.day, etMin: t.min,
     quant: qtLoaded ? { start: QT.firstTrade || QT.start, lastTrade: lastT(QT.trades), pending: QT.pending, lastError: QT.lastError, cashPct, regime: qd ? qd.regime : null } : null,
-    day: dtLoaded ? { start: DT.start, lastTrade: lastT(DT.trades), barsOk: BOTDIAG.day.barsOk - DR.base.barsOk, barsFail: BOTDIAG.day.barsFail - DR.base.barsFail, scans: (BOTDIAG.day.scans || 0) - DR.base.scans } : null,
+    day: dtLoaded ? { start: DT.start, lastTrade: lastT(DT.trades), recent: DRC.dayFunnel([...(DT.daily || []), DT.day], stratKey("day")), barsOk: BOTDIAG.day.barsOk - DR.base.barsOk, barsFail: BOTDIAG.day.barsFail - DR.base.barsFail, scans: (BOTDIAG.day.scans || 0) - DR.base.scans } : null,
     swing: apLoaded ? { start: AP.start, lastTrade: lastT(AP.trades) } : null,
     spider: st ? { queue: (st.queue || []).length, idleMin: (now - DR.spider.at) / 60e3, onDuty: onDuty() && !st.ctrl.paused } : null,
     sources: HEALTH.view().sources.map((x) => ({ name: x.name, ok: x.ok, fail: x.fail })), otherServer,
@@ -4498,7 +4505,7 @@ const strategyLab = LAB.createStrategyLab({
     return { bars, raw, adjusted, fundamental };
   },
   bars: dtBars,
-  rates: (day) => getT(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS3MO&cosd=${+day.slice(0, 4) - 1}-01-01`, "text/csv", 3_500),
+  rates: (day) => fredText("DGS3MO", `${+day.slice(0, 4) - 1}-01-01`, 3_500),
   treasuryRates: async (day) => {
     const year = Number(day.slice(0, 4));
     const years = day.slice(5) < "01-09" ? [year, year - 1] : [year];
@@ -4884,6 +4891,27 @@ const SEC_DEFAULT = "Market Desk personal research project (github.com/phemmerdi
 let secMail = null; const secStore = paperStore("site-settings-v1", { url: UP_URL, token: UP_TOKEN });
 const secUa = () => process.env.SEC_USER_AGENT || (secMail ? `Market Desk ${secMail}` : SEC_DEFAULT);
 const secReady = secStore.get("sec").then((v) => { if (v && SEC_MAIL.test(v.email || "")) secMail = v.email; }).catch(() => {});
+// The FRED key pasted with the FK button on Data Health: checked with FRED, stored encrypted (like the Robinhood login),
+// used only on this server and never sent back to a browser.
+function fredKeyUse(key) { // start clean: retry FRED now and drop answers fetched without the key
+  FRED_KEY = key; fredDownUntil = 0; RATE.at = 0;
+  for (const k of [...cache.keys()]) if (/^(macro:|fred:|ec:PCEPILFE)/.test(k)) cache.delete(k);
+}
+secStore.get("fred").then((v) => { if (!v || !v.box) return; const key = MDC.fredKeyShape(BOX.isSealed(v.box) ? BOX.open(v.box, RH_SECRET) : v.box); if (key) fredKeyUse(key); })
+  .catch(() => console.error("The saved FRED key could not be read; paste it again with the FK button."));
+async function fredKeySave(raw) {
+  const key = MDC.fredKeyShape(raw);
+  if (!key) return { ok: false, error: "That doesn't look like a FRED key. It has 32 lowercase letters and numbers." };
+  let works = false;
+  try {
+    const r = await fetch(MDC.fredUrl("DFF", new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10), key), { signal: AbortSignal.timeout(12_000) });
+    if (r.status === 400) return { ok: false, error: "FRED says this key isn't valid. Copy it again from your FRED account. Nothing was changed." };
+    works = r.ok;
+  } catch { /* FRED didn't answer: keep the key and say so (never log the address, it holds the key) */ }
+  await secStore.set("fred", { box: RH_SECRET ? BOX.seal(key, RH_SECRET) : key });
+  fredKeyUse(key); if (works) rateLoad();
+  return { ok: true, works, durable: !!(UP_URL && UP_TOKEN) };
+}
 async function secContact(b) {
   if (b && b.clear) { secMail = null; await secStore.set("sec", {}); return { ok: true, set: !!process.env.SEC_USER_AGENT }; }
   const email = String(b && b.email || "").trim(); if (!SEC_MAIL.test(email)) return { ok: false, error: "Enter a valid email address." };
@@ -5367,16 +5395,9 @@ async function getT(url, accept, ms, init) {
 getT = HEALTH.track(getT, (url) => url);
 const weekly = (rows) => { const wk = new Map(); for (const r of rows) wk.set(Math.floor((Date.parse(r[0] + "T12:00:00Z") / 864e5 + 3) / 7), r); const out = [...wk.values()]; if (rows.length && out[out.length - 1] !== rows[rows.length - 1]) out.push(rows[rows.length - 1]); return out; };
 const yoy = (rows) => { const by = new Map(rows); return rows.map(([d, v]) => { const p = by.get(String(+d.slice(0, 4) - 1) + d.slice(4)); return p ? [d, +((v / p - 1) * 100).toFixed(2)] : null; }).filter(Boolean); };
-const FRED_KEY = /^[a-z0-9]{32}$/.test(process.env.FRED_API_KEY || "") ? process.env.FRED_API_KEY : ""; // free: fredaccount.stlouisfed.org/apikeys
 async function fredCsv(m) {
   const start = m.daily ? new Date(Date.now() - 31 * 365.25 * 864e5).toISOString().slice(0, 10) : "1960-01-01";
-  if (FRED_KEY) { // the official API; the public CSV download refuses some cloud servers
-    const j = JSON.parse(await getT(`https://api.stlouisfed.org/fred/series/observations?series_id=${m.id}&observation_start=${start}&file_type=json&api_key=${FRED_KEY}`, "application/json", 12000));
-    const got = (j.observations || []).filter((o) => o.value !== "" && o.value !== "." && isFinite(+o.value)).map((o) => [o.date, +o.value]);
-    if (!got.length) throw new Error("empty series");
-    return got;
-  }
-  const csv = await getT(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${m.id}&cosd=${start}`, "text/csv", 8000);
+  const csv = await fredText(m.id, start, FRED_KEY ? 12000 : 8000);
   let rows = csv.trim().split(/\r?\n/).slice(1).map((l) => l.split(",")).filter((r) => r[1] && r[1] !== "." && isFinite(+r[1])).map((r) => [r[0], +r[1]]);
   if (!rows.length) throw new Error("empty series");
   return rows;
@@ -5437,7 +5458,7 @@ async function macroFallback(id, have) {
   if (id === "FEDFUNDS") return { rows: await nyfedEffr(), src: "Federal Reserve Bank of New York, effective federal funds rate (monthly average)" };
   if (id === "UMCSENT") return { rows: await umichSentiment(), src: "Surveys of Consumers, University of Michigan (copyrighted, cited)" };
   if (id === "USREC") return { rows: nberMonthly(), src: "NBER business-cycle dates" };
-  throw new Error(FRED_KEY ? "FRED didn't answer and this series has no other free source" : "this series needs a free FRED key: set FRED_API_KEY");
+  throw new Error(FRED_KEY ? "FRED didn't answer and this series has no other free source" : "this series needs a free FRED key: add it with the FK button on Data Health");
 }
 let fredDownUntil = 0; // after one FRED failure, go straight to the agency sources for an hour
 async function macroSeries(m, have) {
@@ -6020,6 +6041,11 @@ async function handle(req, res) {
       if (u.pathname === "/api/pub/integrity") {
         const [sym] = parseList(u.searchParams.get("symbol"), 1); if (!sym) return send(res, 400, { error: "symbol required" });
         try { return send(res, 200, await integrityReport(sym)); } catch (e) { return send(res, 502, { error: "Couldn't validate " + sym + " right now (" + String(e.message || e) + ")." }); }
+      }
+      if (u.pathname === "/api/fred-key") { // owner-only (not public): saves the FRED key; there is no way to read it back
+        if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 405, { error: "Use the FK button on Data Health." });
+        let b = null; try { b = await readBody(req, 2000); } catch {}
+        try { const r = await fredKeySave(b && b.key); return send(res, r.ok ? 200 : 400, r); } catch { return send(res, 502, { error: "The key could not be saved. Try again." }); }
       }
       if (u.pathname === "/api/sec-contact") { // owner-only (not public): the contact SEC EDGAR asks for
         if (req.method !== "POST" || ["same-site", "cross-site"].includes(req.headers["sec-fetch-site"])) return send(res, 405, { error: "Use Data Health to set this." });
